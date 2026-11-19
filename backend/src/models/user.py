@@ -1,0 +1,33 @@
+from sqlalchemy import Column, String, Boolean, ForeignKey
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import relationship, Mapped, mapped_column
+import uuid
+
+from .base import Base, UUIDMixin, TimestampMixin, pg_enum
+from ..core.constants import UserRole
+
+class User(Base, UUIDMixin, TimestampMixin):
+    __tablename__ = "users"
+    
+    email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    full_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    manager_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    
+    user_roles: Mapped[list["UserRoleEntry"]] = relationship(
+        "UserRoleEntry", back_populates="user", cascade="all, delete-orphan"
+    )
+
+class UserRoleEntry(Base, UUIDMixin, TimestampMixin):
+    __tablename__ = "user_roles"
+    
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
+    enterprise_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    role: Mapped[str] = mapped_column(pg_enum(UserRole), nullable=False)
+    
+    user: Mapped["User"] = relationship("User", back_populates="user_roles")
+    
+    __table_args__ = (
+        {"unique_constraints": ["user_id", "role", "enterprise_id"]},
+    )

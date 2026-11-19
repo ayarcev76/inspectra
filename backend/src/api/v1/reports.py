@@ -1,0 +1,201 @@
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, func
+from typing import List, Optional
+from uuid import UUID
+from datetime import datetime, timedelta
+
+from ...core.dependencies import get_db
+from ...models.inspection import (
+    Inspection, InspectionItemAnswer, InspectionPhoto,
+    InspectionAssignment, MonthlyPlan, MonthlyPlanItem,
+)
+from ...models.checklist import ChecklistItem, ChecklistNormativeRef
+from ...core.constants import AnswerStatus
+
+router = APIRouter(prefix="/reports")
+
+
+@router.get("/weekly/{week_start}")
+async def get_weekly_report(
+    week_start: str,
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Получить сводку за неделю (отчетный период: понедельник — воскресенье).
+    week_start формат: YYYY-MM-DD
+    """
+    from datetime import datetime
+
+    start_date = datetime.strptime(week_start, "%Y-%m-%d")
+    end_date = start_date + timedelta(days=6)
+
+    # Общая статистика
+    result = await db.execute(
+        select(Inspection).where(
+            Inspection.started_at >= start_date,
+            Inspection.started_at <= end_date,
+        )
+    )
+    inspections = result.scalars().all()
+
+    total = len(inspections)
+    completed = sum(1 for i in inspections if i.status in ("completed", "submitted"))
+
+    # Статистика по ответам
+    total_answers = 0
+    pass_count = 0
+    fail_count = 0
+    na_count = 0
+
+    for inspection in inspections:
+        for ic in inspection.checklists:
+            for answer in ic.answers:
+                total_answers += 1
+                if answer.status == AnswerStatus.PASS.value:
+                    pass_count += 1
+                elif answer.status == AnswerStatus.FAIL.value:
+                    fail_count += 1
+                elif answer.status == AnswerStatus.NA.value:
+                    na_count += 1
+
+    # Процент прохождения
+    pass_rate = (pass_count / total_answers * 100) if total_answers > 0 else 0
+
+    # Нарушения по категориям
+    violations_by_category = {}
+    for inspection in inspections:
+        for ic in inspection.checklists:
+            for answer in ic.answers:
+                if answer.status == AnswerStatus.FAIL.value:
+                    # Получаем категорию из checklist_item
+                    item = await db.get(ChecklistItem, answer.checklist_item_id)
+                    if item and item.category:
+                        violations_by_category[item.category] = violations_by_category.get(item.category, 0) + 1
+
+    return {
+        "week_start": week_start,
+        "week_end": end_date.strftime("%Y-%m-%d"),
+        "total_inspections": total,
+        "completed_inspections": completed,
+        "pass_rate": round(pass_rate, 2),
+        "total_answers": total_answers,
+        "pass_count": pass_count,
+        "fail_count": fail_count,
+        "na_count": na_count,
+        "violations_by_category": violations_by_category,
+    }
+
+
+@router.get("/monthly/inspector/{inspector_id}")
+async def get_inspector_monthly_report(
+    inspector_id: str,
+    year: int = None,
+    month: int = None,
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Получить ежемесячный отчёт инспектора.
+    По умолчанию — текущий месяц.
+    """
+    from datetime import datetime
+
+    now = datetime.now()
+    if year is None:
+        year = now.year
+    if month is None:
+        month = now.month
+
+    # Определяем диапазон месяца
+    start_date = datetime(year, month, 1)
+    if month == 12:
+        end_date = datetime(year + 1, 1, 1) - timedelta(days=1)
+    else:
+        end_date = datetime(year, month + 1, 1) - timedelta(days=1)
+
+    # Инспекции этого инспектора
+    result = await db.execute(
+        select(Inspection).where(
+            Inspection.primary_inspector_id == UUID(inspector_id),
+            Inspection.started_at >= start_date,
+            Inspection.started_at <= end_date,
+        )
+    )
+    inspections = result.scalars().all()
+
+    total = len(inspections)
+    completed = sum(1 for i in inspections if i.status in ("completed", "submitted"))
+
+    # Статистика по ответам
+    total_answers = 0
+    pass_count = 0
+    fail_count = 0
+
+    for inspection in inspections:
+        for ic in inspection.checklists:
+            for answer in ic.answers:
+                total_answers += 1
+                if answer.status == AnswerStatus.PASS.value:
+                    pass_count += 1
+                elif answer.status == AnswerStatus.FAIL.value:
+                    fail_count += 1
+
+    pass_rate = (pass_count / total_answers * 100) if total_answers > 0 else 0
+
+    # Сводка по типам работ
+    by_type = {}
+    for inspection in inspections:
+        for ct in inspection.checklist_types:
+            by_type[ct] = by_type.get(ct, 0) + 1
+
+    return {
+        "inspector_id": inspector_id,
+        "year": year,
+        "month": month,
+        "period": f"{month:02d}/{year}",
+        "total_inspections": total,
+        "completed_inspections": completed,
+        "pass_rate": round(pass_rate, 2),
+        "total_answers": total_answers,
+        "pass_count": pass_count,
+        "fail_count": fail_count,
+        "inspections_by_type": by_type,
+    }
+
+
+@router.get("/dashboard/summary")
+async def get_dashboard_summary(db: AsyncSession = Depends(get_db)):
+    """Сводная статистика для дашборда руководителя."""
+    # Общее количество инспекций по статусам
+    result = await db.execute(
+        select(Inspection.status, func.count(Inspection.id))
+        .group_by(Inspection.status)
+    )
+    status_stats = dict(result.all())
+
+    # Последние 10 инспекций
+    result = await db.execute(
+        select(Inspection).order_by(Inspection.created_at.desc()).limit(10)
+    )
+    recent_inspections = result.scalars().all()
+
+    # Назначения по статусам
+    result = await db.execute(
+        select(InspectionAssignment.status, func.count(InspectionAssignment.id))
+        .group_by(InspectionAssignment.status)
+    )
+    assignment_stats = dict(result.all())
+
+    return {
+        "inspections_by_status": status_stats,
+        "assignments_by_status": assignment_stats,
+        "recent_inspections": [
+            {
+                "id": str(i.id),
+                "status": i.status,
+                "created_at": str(i.created_at),
+                "enterprise_id": str(i.enterprise_id),
+            }
+            for i in recent_inspections
+        ],
+    }
