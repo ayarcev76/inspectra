@@ -1,18 +1,18 @@
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
 import { Routes as RouterRoutes, Route, Navigate, Outlet } from 'react-router-dom';
 import AppLayout from './components/AppLayout';
 import RouteGuard from './components/RouteGuard';
 import LoadingScreen from './components/LoadingScreen';
 
-const LoginPage = lazy(() => import('./pages/LoginPage'));
-const RegisterPage = lazy(() => import('./pages/RegisterPage'));
-const DashboardPage = lazy(() => import('./pages/DashboardPage'));
-const ChecklistsPage = lazy(() => import('./pages/ChecklistsPage'));
-const InspectionsPage = lazy(() => import('./pages/InspectionsPage'));
-const InspectionDetailPage = lazy(() => import('./pages/InspectionDetailPage'));
-const PlatformsPage = lazy(() => import('./pages/PlatformsPage'));
-const UsersPage = lazy(() => import('./pages/UsersPage'));
-const RequestsPage = lazy(() => import('./pages/RequestsPage'));
+import LoginPage from './pages/LoginPage';
+import RegisterPage from './pages/RegisterPage';
+import DashboardPage from './pages/DashboardPage';
+import ChecklistsPage from './pages/ChecklistsPage';
+import InspectionsPage from './pages/InspectionsPage';
+import InspectionDetailPage from './pages/InspectionDetailPage';
+import PlatformsPage from './pages/PlatformsPage';
+import UsersPage from './pages/UsersPage';
+import RequestsPage from './pages/RequestsPage';
 
 export function Routes() {
   return (

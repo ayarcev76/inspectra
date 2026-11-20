@@ -2,8 +2,10 @@ import api from './client';
 import { Inspection, InspectionCreate } from '@/types/inspection';
 
 export async function getInspections(params?: { status?: string; search?: string; page?: number; limit?: number }) {
-  const response = await api.get<Inspection[]>('/inspections', { params });
-  return response.data;
+  const response = await api.get<any>('/inspections/', { params });
+  const data = response.data;
+  if (!data) return [];
+  return Array.isArray(data) ? data : (data.items || []);
 }
 
 export async function getInspectionById(id: string) {

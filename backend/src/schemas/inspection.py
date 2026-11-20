@@ -34,7 +34,8 @@ class InspectionOut(BaseModel):
     completed_at: Optional[datetime] = None
     submitted_at: Optional[datetime] = None
     created_at: datetime
-    checklists: List[Any] = []
+    score: Optional[int] = Field(default=None)
+    violations_count: Optional[int] = Field(default=None)
 
     model_config = {"from_attributes": True}
 
@@ -43,7 +44,7 @@ class InspectionListResponse(BaseModel):
     total: int
     skip: int
     limit: int
-    items: List[Any]
+    items: List[InspectionOut]
 
 
 # === Inspection Checklist ===

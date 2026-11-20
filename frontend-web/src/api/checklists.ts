@@ -2,8 +2,10 @@ import api from './client';
 import { Checklist, ChecklistCreate } from '@/types/checklist';
 
 export async function getChecklists(params?: { skip?: number; limit?: number; is_active?: boolean }) {
-  const response = await api.get<Checklist[]>('/checklists', { params });
-  return response.data;
+  const response = await api.get<any>('/checklists/', { params });
+  const data = response.data;
+  if (!data) return [];
+  return Array.isArray(data) ? data : (data.items || []);
 }
 
 export async function getChecklistById(id: string) {

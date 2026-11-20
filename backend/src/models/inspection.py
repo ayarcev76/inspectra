@@ -8,7 +8,7 @@ from ..core.constants import InspectionStatus, AnswerStatus, NAType, ChecklistTy
 
 class Inspection(Base, UUIDMixin, TimestampMixin):
     __tablename__ = "inspections"
-    
+
     enterprise_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     department_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     primary_inspector_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
@@ -19,13 +19,17 @@ class Inspection(Base, UUIDMixin, TimestampMixin):
     started_at: Mapped[DateTime | None] = mapped_column(DateTime, nullable=True)
     completed_at: Mapped[DateTime | None] = mapped_column(DateTime, nullable=True)
     submitted_at: Mapped[DateTime | None] = mapped_column(DateTime, nullable=True)
-    
+    score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    violations_count: Mapped[int | None] = mapped_column(Integer, default=0)
+
     checklists: Mapped[list["InspectionChecklist"]] = relationship(
         "InspectionChecklist", back_populates="inspection", cascade="all, delete-orphan"
     )
     assignment: Mapped["InspectionAssignment | None"] = relationship(
         "InspectionAssignment", back_populates="inspection", uselist=False
     )
+
+    model_config = {"from_attributes": True}
 
 class InspectionChecklist(Base, UUIDMixin, TimestampMixin):
     __tablename__ = "inspection_checklists"

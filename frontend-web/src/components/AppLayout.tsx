@@ -68,7 +68,8 @@ export default function AppLayout({ children }: AppLayoutProps) {
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const { user, logout } = authStore();
   const { sidebarCollapsed, toggleSidebar } = uiStore();
-  const visibleItems = getVisibleNavItems(user?.role);
+  const userRole = (user as any)?.role;
+  const visibleItems = getVisibleNavItems(userRole);
 
   const handleLogout = () => {
     logout();

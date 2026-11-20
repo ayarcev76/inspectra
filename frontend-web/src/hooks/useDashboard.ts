@@ -24,7 +24,8 @@ export function useDashboard() {
   return useQuery({
     queryKey: ['dashboard'],
     queryFn: async () => {
-      const inspections = await getInspections({ limit: 100 });
+      const response = await getInspections({ limit: 100 });
+      const inspections = Array.isArray(response) ? response : response.items || [];
 
       const total = inspections.length;
       const inProgress = inspections.filter((i) => i.status === 'in_progress').length;
@@ -41,7 +42,7 @@ export function useDashboard() {
       const avgScore =
         scored.length > 0
           ? Math.round(
-              scored.reduce((sum, i) => sum + ((i as any).score, 0), 0) / scored.length
+              scored.reduce((sum, i) => sum + ((i as any).score || 0), 0) / scored.length
             )
           : 0;
 
