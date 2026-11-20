@@ -26,6 +26,7 @@ import {
   ExitToApp as LogoutIcon,
   ChevronLeft as ChevronLeftIcon,
   ChevronRight as ChevronRightIcon,
+  Assignment as AssignmentIcon,
 } from '@mui/icons-material';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { authStore } from '@/stores/authStore';
@@ -47,6 +48,7 @@ const navItems: NavItem[] = [
   { label: 'Инспекции', icon: <AssessmentIcon />, path: '/inspections' },
   { label: 'Чек-листы', icon: <ChecklistIcon />, path: '/checklists' },
   { label: 'Площадки', icon: <BusinessIcon />, path: '/platforms' },
+  { label: 'Заявки', icon: <AssignmentIcon />, path: '/requests', roles: ['admin'] },
   { label: 'Пользователи', icon: <PeopleIcon />, path: '/users', roles: ['admin', 'manager'] },
 ];
 

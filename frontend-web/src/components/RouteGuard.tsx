@@ -21,7 +21,8 @@ export default function RouteGuard({ children, requiredRole }: RouteGuardProps) 
   }
 
   if (requiredRole && user?.role !== requiredRole) {
-    return <Navigate to="/" replace />;
+    // Сохраняем целевую страницу для редиректа после авторизации
+    return <Navigate to="/requests" replace />;
   }
 
   return <>{children}</>;

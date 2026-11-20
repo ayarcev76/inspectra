@@ -34,7 +34,7 @@ async def login(body: LoginRequest, db: AsyncSession = Depends(get_db)):
     return {
         "access_token": create_access_token({"sub": str(user.id), "role": primary_role}),
         "refresh_token": create_refresh_token({"sub": str(user.id)}),
-        "user": {"id": str(user.id), "email": user.email, "full_name": user.full_name},
+        "user": {"id": str(user.id), "email": user.email, "full_name": user.full_name, "role": primary_role},
     }
 
 

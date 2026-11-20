@@ -15,6 +15,7 @@ interface AuthState {
   logout: () => void;
   setError: (error: string | null) => void;
   setUser: (user: User) => void;
+  setTokens: (tokens: { access_token: string; refresh_token: string }) => void;
 }
 
 export const authStore = create<AuthState>()(
@@ -27,41 +28,22 @@ export const authStore = create<AuthState>()(
       isLoading: false,
       error: null,
 
+      setTokens: (tokens: { access_token: string; refresh_token: string }) => {
+        set({
+          accessToken: tokens.access_token,
+          refreshToken: tokens.refresh_token,
+        });
+      },
+
       login: async (credentials: LoginCredentials) => {
         set({ isLoading: true, error: null });
         try {
-          let response: LoginResponse;
-
-          try {
-            response = await loginApi(credentials);
-          } catch {
-            // Mock authorization as fallback
-            response = {
-              user: {
-                id: '1',
-                email: credentials.email,
-                full_name: credentials.email === 'admin@inspectra.ru'
-                  ? 'Иванов Алексей Петрович'
-                  : credentials.email === 'manager@inspectra.ru'
-                    ? 'Петрова Мария Сергеевна'
-                    : 'Пользователь ' + credentials.email.split('@')[0],
-                role: credentials.email === 'admin@inspectra.ru' ? 'admin' : 'manager',
-                status: 'active',
-                created_at: new Date().toISOString(),
-                updated_at: new Date().toISOString(),
-              },
-              tokens: {
-                access_token: 'mock-access-token',
-                refresh_token: 'mock-refresh-token',
-                expires_in: 3600,
-              },
-            };
-          }
+          const response = await loginApi(credentials);
 
           set({
             user: response.user,
-            accessToken: response.tokens.access_token,
-            refreshToken: response.tokens.refresh_token,
+            accessToken: response.access_token,
+            refreshToken: response.refresh_token,
             isAuthenticated: true,
             isLoading: false,
             error: null,

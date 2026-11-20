@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate, useLocation, Link as RouterLink } from 'react-router-dom';
 import {
   Container,
   Box,
@@ -54,6 +54,8 @@ export default function LoginPage() {
   const onSubmit = async (data: LoginFormData) => {
     try {
       await login(data);
+      // Сбрасываем кэш localStorage — старые записи могут содержать user без role
+      localStorage.removeItem('inspectra-auth');
       toastStore.getState().addToast({ message: 'Авторизация успешна', type: 'success' });
       navigate(from, { replace: true });
     } catch (err: unknown) {
@@ -170,6 +172,13 @@ export default function LoginPage() {
           >
             {isLoading ? 'Вход...' : 'Войти'}
           </Button>
+
+          <Typography variant="body2" sx={{ textAlign: 'center' }}>
+            Нет аккаунта?{' '}
+            <Link component={RouterLink} to="/register" sx={{ fontWeight: 600 }}>
+              Подать заявку на регистрацию
+            </Link>
+          </Typography>
 
           <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center' }}>
             Демо: admin@inspectra.ru / password

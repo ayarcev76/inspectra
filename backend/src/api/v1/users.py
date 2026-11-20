@@ -1,13 +1,50 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
+from sqlalchemy.orm import selectinload
 from typing import List
+from uuid import UUID
 
 from ...core.dependencies import get_db
 from ...models.user import User, UserRoleEntry
 from ...schemas.user import UserCreate, UserOut, UserUpdate, UserRoleCreate, UserListResponse
+from ...api.deps import get_current_user
+from ...api.v1.registration import get_admin_user
+from ...core.security import hash_password
 
 router = APIRouter(prefix="/users")
+
+
+async def _get_user_with_roles(db: AsyncSession, user_id: UUID) -> User | None:
+    """Загрузить пользователя с ролями."""
+    result = await db.execute(
+        select(User)
+        .where(User.id == user_id)
+        .options(selectinload(User.user_roles))
+    )
+    return result.scalar_one_or_none()
+
+
+def _user_dict(user: User) -> dict:
+    return {
+        "id": str(user.id),
+        "email": user.email,
+        "full_name": user.full_name,
+        "manager_email": user.manager_email,
+        "is_active": user.is_active,
+        "created_at": user.created_at.isoformat() if user.created_at else None,
+        "updated_at": user.updated_at.isoformat() if user.updated_at else None,
+        "user_roles": [
+            {
+                "id": str(r.id),
+                "user_id": str(r.user_id),
+                "enterprise_id": str(r.enterprise_id) if r.enterprise_id else None,
+                "role": r.role,
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+            }
+            for r in (user.user_roles or [])
+        ],
+    }
 
 
 @router.get("/", response_model=UserListResponse)
@@ -15,13 +52,20 @@ async def list_users(
     skip: int = 0,
     limit: int = 100,
     db: AsyncSession = Depends(get_db),
+    _auth=Depends(get_current_user),
 ):
     """Получить список всех пользователей."""
     count_stmt = select(func.count()).select_from(User)
     count_result = await db.execute(count_stmt)
     total = count_result.scalar_one()
 
-    stmt = select(User).offset(skip).limit(limit).order_by(User.created_at.desc())
+    stmt = (
+        select(User)
+        .options(selectinload(User.user_roles))
+        .offset(skip)
+        .limit(limit)
+        .order_by(User.created_at.desc())
+    )
     result = await db.execute(stmt)
     users = result.scalars().all()
 
@@ -29,52 +73,67 @@ async def list_users(
         "total": total,
         "skip": skip,
         "limit": limit,
-        "items": users,
+        "items": [_user_dict(u) for u in users],
     }
 
 
-@router.get("/{user_id}", response_model=UserOut)
-async def get_user(user_id: str, db: AsyncSession = Depends(get_db)):
+@router.get("/{user_id}", response_model=dict)
+async def get_user(
+    user_id: str,
+    db: AsyncSession = Depends(get_db),
+    _auth=Depends(get_current_user),
+):
     """Получить пользователя по ID."""
-    from uuid import UUID
-    user = await db.get(User, UUID(user_id))
+    user = await _get_user_with_roles(db, UUID(user_id))
     if not user:
         raise HTTPException(status_code=404, detail="Пользователь не найден")
-    return user
+    return _user_dict(user)
 
 
-@router.post("/", response_model=UserOut, status_code=201)
+@router.post("/", response_model=dict, status_code=201)
 async def create_user(
     body: UserCreate,
     db: AsyncSession = Depends(get_db),
+    admin_data=Depends(get_admin_user),
 ):
-    """Создать нового пользователя."""
-    # Проверяем уникальность email
+    """Создать нового пользователя (только для админов)."""
     result = await db.execute(select(User).where(User.email == body.email))
     if result.scalar_one_or_none():
         raise HTTPException(status_code=400, detail="Пользователь с таким email уже существует")
 
     user = User(
         email=body.email,
-        password_hash=body.password,  # will be hashed in service
+        password_hash=hash_password(body.password),
         full_name=body.full_name,
         manager_email=body.manager_email,
     )
     db.add(user)
     await db.flush()
     await db.refresh(user)
-    return user
+    await db.commit()
+
+    # Вернём без user_roles — их пока нет
+    return {
+        "id": str(user.id),
+        "email": user.email,
+        "full_name": user.full_name,
+        "manager_email": user.manager_email,
+        "is_active": user.is_active,
+        "created_at": user.created_at.isoformat() if user.created_at else None,
+        "updated_at": user.updated_at.isoformat() if user.updated_at else None,
+        "user_roles": [],
+    }
 
 
-@router.put("/{user_id}", response_model=UserOut)
+@router.put("/{user_id}", response_model=dict)
 async def update_user(
     user_id: str,
     body: UserUpdate,
     db: AsyncSession = Depends(get_db),
+    admin_data=Depends(get_admin_user),
 ):
-    """Обновить пользователя."""
-    from uuid import UUID
-    user = await db.get(User, UUID(user_id))
+    """Обновить пользователя (только для админов)."""
+    user = await _get_user_with_roles(db, UUID(user_id))
     if not user:
         raise HTTPException(status_code=404, detail="Пользователь не найден")
 
@@ -82,19 +141,23 @@ async def update_user(
         setattr(user, field, value)
 
     await db.flush()
+    await db.commit()
     await db.refresh(user)
-    return user
+
+    # После refresh user.user_roles может быть загружено
+    return _user_dict(user)
 
 
 @router.delete("/{user_id}", status_code=204)
 async def delete_user(
     user_id: str,
     db: AsyncSession = Depends(get_db),
+    admin_data=Depends(get_admin_user),
 ):
-    """Удалить пользователя."""
-    from uuid import UUID
-    user = await db.get(User, UUID(user_id))
+    """Удалить пользователя (только для админов)."""
+    user = await _get_user_with_roles(db, UUID(user_id))
     if not user:
         raise HTTPException(status_code=404, detail="Пользователь не найден")
 
     await db.delete(user)
+    await db.commit()
