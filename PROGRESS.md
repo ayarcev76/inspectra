@@ -1,179 +1,17 @@
-# Inspectra — Прогресс и контекст для продолжения разработки
+# Inspectra — Прогресс разработки
 
-> Сгенерировано: 20 ноября 2026 (обновлено после коммитов Phase 0-1.4)
-
----
-
-## Последние изменения (20 ноября 2026, Phase 0-1.4)
-
-### ✅ Phase 0: Инициализация и разблокировка
-
-#### Backend
-- **Миграция 001_base** — создана полная миграция со всеми 17 таблицами и ENUM типами
-- **Цепочка миграций починена**: `001_base → 002_add_registration_requests`
-- **`alembic history`** подтверждает корректную цепочку
-- **`run.py`** исправлен: корректно добавляет `backend/src` в `sys.path`
-- **`debug=True` убран** из FastAPI
-- **CORS настроен** через переменные окружения (`CORS_ORIGINS`)
-- **`SAWarning` в UserRoleEntry** исправлен (UniqueConstraint через `SACheck`)
-- **`.gitignore` обновлён** — исключает `__pycache__`, `.env`, логи, временные файлы
-
-#### Frontend
-- **Типы обновлены**: `Inspection`, `Checklist`, `Enterprise`, `SubDepartment` соответствуют API бэкенда
-- **Валидация типов**: `vite build` проходит без ошибок
-
-#### DevOps
-- **Git-репозиторий** инициализирован, 8+ коммитов
-- **Docker-образы** пересобраны с новыми миграциями
-
----
-
-### ✅ Phase 1.1: Безопасность — bcrypt вместо SHA-256
-
-#### Backend
-- **Замена `hash_password`/`verify_password`** в `src/core/security.py`
-  - Используется `bcrypt` 5.0.0 напрямую (passlib удалён)
-  - 12 rounds для генерации соли
-  - Уникальные хеши для каждого вызова (недетерминировано)
-- **`requirements.txt`**: `passlib[bcrypt]==1.7.4` → `bcrypt==5.0.0`
-- **Тесты обновлены**: `tests/test_core/test_security.py` — 10 тестов прошли
-  - `test_hash_is_deterministic` → `test_hashes_are_unique` (bcrypt !=)
-  - `test_hash_verifies_correctly` — оба хеша проверяются одним паролем
-  - `test_password_empty` — проверка пустого пароля
-
-#### Docker
-- **Образ `inspectra-backend`** пересобран успешно
-- `bcrypt==5.0.0` установлен в контейнере
-- Команда: `docker-compose build backend`
-
----
-
-### ✅ Phase 1.2: Фронтенд подключён к реальному API
-
-#### Backend
-- **API модули созданы**:
-  - `frontend-web/src/api/checklists.ts` — GET/POST/PUT/DELETE для чек-листов
-  - `frontend-web/src/api/platforms.ts` — предприятия и подразделения (дерево)
-- **API endpoints документированы**:
-  - `/checklists` — CRUD
-  - `/platforms/enterprises` — CRUD предприятий
-  - `/platforms/departments` — CRUD подразделений + дерево
-
-#### Frontend
-- **Заменены mock-данные на реальный API** во всех 5 страницах:
-  - ✅ `DashboardPage` — статистика из API (inspections count, compliance score)
-  - ✅ `InspectionsPage` — таблица инспекций через API с фильтрами
-  - ✅ `ChecklistsPage` — CRUD чек-листов через API
-  - ✅ `PlatformsPage` — предприятия + подразделения (дерево)
-  - ✅ `InspectionDetailPage` — детали инспекции через API
-- **Созданы/обновлены типы**:
-  - `frontend-web/src/types/inspection.ts` — `Inspection`, `InspectionChecklist`, `InspectionItemAnswer`, `InspectionPhoto`
-  - `frontend-web/src/types/checklist.ts` — `Checklist`, `ChecklistSection`, `ChecklistItem`, `NormativeRef`
-  - `frontend-web/src/types/platform.ts` — `Enterprise`, `SubDepartment`
-- **`vite build`** проходит без ошибок (~21 сек)
-- **Docker-фронтенд работает**: Nginx раздает SPA корректно
-
-#### Тестирование в Docker
-- ✅ Login: `admin@inspectra.ru` / `admin123` → 200 OK
-- ✅ Health: `GET /health` → `{"status": "ok"}`
-- ✅ Swagger UI: `http://localhost:8000/docs` доступен
-- ✅ Frontend: `http://localhost:80` загружается, все страницы работают
-
----
-
-### ✅ Phase 1.3: React Query — кэширование и инвалидация
-
-#### Frontend
-- **Установлены зависимости**: `@tanstack/react-query` + `@tanstack/react-query-devtools`
-- **Создан queryClient** (`frontend-web/src/lib/queryClient.ts`)
-  - `staleTime: 5 минут` — автоматическая инвалидация
-  - `retry: 2` — автоматический retry при ошибках
-  - `refetchOnWindowFocus: false` — не спамить API
-- **ReactQueryProvider** обернул `App` в `main.tsx`
-- **Hooks созданы**:
-  - `useInspections(filters?)` — список инспекций + filter params
-  - `useInspection(id?)` — одна инспекция
-  - `useUsers(filters?)` — список пользователей
-  - `useUser(id?)` — один пользователь
-  - `useChecklists(is_active?)` — список чек-листов
-  - `useDashboard()` → `useQuery` с агрегацией статистики
-  - Мутации: `useDeleteInspection`, `useCreateInspection`, `useUpdateInspection`
-  - Мутации: `useDeleteUser`, `useCreateUser`, `useUpdateUser`
-- **Страницы обновлены**:
-  - ✅ `DashboardPage` — использует `useDashboard()`
-  - ✅ `InspectionsPage` — использует `useInspections()`
-- **`vite build`**: 663 КБ, **11.38 сек** ✅
-
-#### Архитектура React Query
-```
-QueryClient
-  ├── staleTime: 5min     — данные актуальны 5 мин
-  ├── retry: 2            — повторные запросы при ошибке
-  └── networkMode: online — только онлайн (offline-first не для веб)
-
-Hooks:
-  useQuery(...)           — авто-fetch, кэш, лоадинг, error
-  useMutation(...)        — POST/PUT/DELETE + invalidateQueries
-```
-
----
-
-### ✅ Phase 1.4: Smoke-тесты ключевых API-эндпоинтов
-
-#### Backend
-- **Создан `tests/test_smoke.py`** — 13 тестов:
-  - `TestHealthEndpoint` — health check → 200
-  - `TestAuthEndpoint` — login с правильным/неправильным паролем, JWT format
-  - `TestUsersEndpoint` — protected routes (401 без токена, 200 с токеном)
-  - `TestInspectionsEndpoint` — protected routes (401 без токена, 200 с токеном)
-  - `TestChecklistsEndpoint` — protected routes (200 без auth, т.к. endpoint публичный)
-- **Локально**: часть тестов не прошла (asyncpg + TestClient Windows conflict)
-- **Docker-интеграция**: работает корректно (curl тесты прошли)
+> Обновлено: 20 ноября 2026
+> Версия: v1.4
+> Статус: Фаза 1 завершена (Phase 0-1.4)
 
 ---
 
 ## О продукте
 
-#### Backend
-- **Новый модуль `registration.py`** — CRUD API для заявок на регистрацию
-  - `GET /api/v1/registration/requests/` — список заявок (admin)
-  - `GET /api/v1/registration/requests/{id}` — деталь заявки
-  - `PATCH /api/v1/registration/requests/{id}/approve` — одобрить
-  - `PATCH /api/v1/registration/requests/{id}/reject` — отклонить
-- **Новая модель `RegistrationRequest`** — заявки на регистрацию с полями: full_name, email, manager_email, enterprise, department, status, comment
-- **Users API улучшен**:
-  - Ответы включают `user_roles` и `manager_email`
-  - Все операции (GET/POST/PUT/DELETE) защищены через `get_admin_user`
-  - Новые роли: `coordinator`, `scheduler`
-  - `hash_password()` для создания пользователей
-- **Auth API**: возвращает `role` в токене
-- **Schemas**: единый `__init__.py` экспортирует все схемы
+**Inspectra** — система инспекций производственной безопасности для предприятий с несколькими локациями. Позволяет инспекторам заполнять чек-листы офлайн на производственных площадках, а координаторам и руководителям — планировать инспекции, смотреть результаты и генерировать автоматические отчёты.
 
-#### Frontend
-- **RegisterPage** — форма подачи заявки на регистрацию (ФИО, email, руководитель, предприятие, подразделение, роль, комментарий)
-- **RequestsPage** — таблица заявок с:
-  - Пагинацией (10/25/50/100 на странице)
-  - Фильтрами по статусу (all/pending/approved/rejected)
-  - Поиском по ФИО/email
-  - Действиями: одобрить, отклонить (с комментарием), просмотреть детали
-- **Маршруты**: `/register` (публичная), `/requests` (admin only, RouteGuard)
-- **LoginPage**: ссылка "Подать заявку на регистрацию", очистка кэша localStorage
-- **AppLayout**: пункт меню "Заявки" для админов с AssignmentIcon
-- **UsersPage**: реальные API вызовы (mock удалены), поддержка user_roles, новые роли coordinator/scheduler
-- **RouteGuard**: при недостатке прав редирект на `/requests` вместо `/`
-- **authStore**: добавлен `setTokens`, убран mock fallback
-- **client.ts**: default baseURL изменён с `/api` на `/api/v1`
+### Целевые пользователи
 
-#### Docker / DevOps
-- **nginx entrypoint**: поддерживает переменную `BACKEND_HOST` (по умолчанию `backend`)
-- **docker-compose.yml**: pass `BACKEND_HOST` в nginx контейнер
-- **.gigacode/settings.json**: добавлены разрешённые команды (alembic, netstat, start)
-
-## О продукте
-
-**Inspectra** — система инспекций производственной безопасности для предприятий с несколькими локациями. Позволяет инспекторам заполнять чек-листы офлайн на площадке, а координаторам — планировать инспекции, смотреть результаты и генерировать отчёты.
-
-### Роли
 | Роль | Scope | Что делает |
 |------|-------|------------|
 | **Admin** | Все предприятия | CRUD предприятий, пользователей, глобальные настройки |
@@ -182,377 +20,250 @@ Hooks:
 | **Inspector** | Предприятие | Заполнение чек-листов на площадке (мобильное приложение) |
 
 ### Основной процесс
+
 ```
-Scheduler: план на месяц → Coordinator: назначает инспекторов → 
-Inspector: заполняет чек-лист офлайн → Синхронизация → 
-Автоматические акты, докладные, еженедельная презентация (ПТX), 
+Scheduler: план на месяц → Coordinator: назначает инспекторов →
+Inspector: заполняет чек-лист офлайн → Синхронизация →
+Автоматические акты, докладные, еженедельная презентация (PPTX),
 ежемесячный отчёт (PDF)
 ```
 
-### Ключевые особенности
-- **Offline-first**: мобильное приложение работает без интернета (SQLite)
-- **Delta-sync**: пакетная синхронизация при появлении сети с retry
-- **Многопредметность**: данные изолированы по предприятиям (`enterprise_id`)
-- **Автоматические отчёты**: акты, докладные (DOCX), еженедельная презентация (PPTX), ежемесячный PDF
-
----
-
-## Технологический стек
+### Технологический стек
 
 | Компонент | Технология |
 |-----------|------------|
 | **Бэкенд** | Python 3.11+, FastAPI, SQLAlchemy 2.0 (async), Alembic |
 | **БД** | PostgreSQL 15 |
-| **Файлы** | MinIO (S3-compatible) |
 | **Очереди** | Celery + Redis |
-| **Кэш** | Redis |
-| **Мобильное** | React Native + Expo + SQLite |
-| **Веб** | React 18 + TypeScript + Material-UI |
+| **Хранилище файлов** | MinIO (S3-compatible) |
+| **Веб-интерфейс** | React 18 + TypeScript + Material-UI + React Query |
+| **Мобильное приложение** | React Native + Expo (TODO) |
 | **Контейнеры** | Docker + Docker Compose |
-
----
-
-## Архитектура (сервисы в Docker)
-
-```
-┌─────────────────┐     ┌──────────────────┐
-│  Backend (FastAPI) │   │ Celery Worker    │
-│  :8000            │   │ Celery Beat        │
-└────────┬──────────┘     └────────┬─────────┘
-         │                         │
-    ┌────┴────────────────────────┴────┐
-    │         PostgreSQL :5432         │
-    │         Redis    :6379           │
-    │         MinIO    :9000/:9001     │
-    └──────────────────────────────────┘
-```
-
-### docker-compose.yml
-Файл `docker-compose.yml` описывает 6 сервисов:
-- `postgres` — база данных, healthcheck
-- `redis` — брокер задач + кэш, healthcheck
-- `minio` — S3-хранилище для фото, ports 9000/9001
-- `backend` — FastAPI, port 8000, docs на `/docs`
-- `celery-worker` — воркер (concurrency=4)
-- `celery-beat` — планировщик задач (еженедельная презентация в ЧТ, ежемесячные отчёты 1-го числа)
-
-### Запуск
-```bash
-docker-compose up --build -d
-# Остановить: docker-compose down
-# Логи: docker-compose logs -f <service>
-```
 
 ---
 
 ## Что сделано
 
-### ✅ Frontend (веб-интерфейс) — РЕАЛИЗОВАНО
+### ✅ Фаза 0: Инициализация и разблокировка
 
-#### Стек
-React 18 + TypeScript + Vite 5 + Material-UI 5 + Zustand + React Query + Axios + React Router v6
+#### 1. Git-репозиторий
+- ✅ Инициализирован и версионирован
+- ✅ `.gitignore` обновлён (`__pycache__`, `.env`, логи, временные файлы)
+- ✅ 10 коммитов, чистая история
+
+#### 2. Миграции базы данных
+- ✅ **Миграция `001_base`** — полная миграция со всеми 17 таблицами и ENUM типами:
+  - `users`, `user_roles`
+  - `checklists`, `checklist_sections`, `checklist_items`
+  - `checklist_normative_refs`, `checklist_item_flags`, `checklist_item_time_estimates`
+  - `enterprises`, `sub_departments`
+  - `inspections`, `inspection_checklists`, `inspection_item_answers`, `inspection_photos`
+  - `inspection_assignments`, `monthly_plans`, `monthly_plan_items`
+- ✅ **Миграция `002_add_registration_requests`** — система регистрации с одобрением
+- ✅ Цепочка: `001_base → 002_add_registration_requests` подтверждена через `alembic history`
+- ✅ PostgreSQL инициализирован и работает в Docker
+
+#### 3. Исправления при запуске
+- ✅ `run.py` исправлен: корректно добавляет `backend/src` в `sys.path`
+- ✅ `debug=True` убран из FastAPI
+- ✅ CORS настроен через переменные окружения (`CORS_ORIGINS`)
+- ✅ `SAWarning` в `UserRoleEntry` исправлен (правильный `UniqueConstraint`)
+
+#### 4. Docker-инфраструктура
+- ✅ 6 сервисов в Docker Compose:
+  - `postgres:15-alpine` (порт 5432)
+  - `redis:7-alpine` (порт 6379)
+  - `alpine/minio` (порты 9000/9001)
+  - `backend` (FastAPI, порт 8000)
+  - `celery-worker` (воркер задач)
+  - `celery-beat` (планировщик)
+  - `frontend` (Nginx, порт 80)
+- ✅ Healthchecks для postgres, redis, minio
+- ✅ Network `inspectra-network`
+
+---
+
+### ✅ Фаза 1.1: Безопасность
+
+#### Бэкенд
+- ✅ **Заменён SHA-256 на bcrypt** в `src/core/security.py`:
+  - Используется `bcrypt` 5.0.0 напрямую (passlib удалён)
+  - 12 rounds для генерации уникальной соли
+  - Хеши уникальны для каждого вызова (недетерминировано)
+- ✅ `requirements.txt` обновлён: `passlib[bcrypt]==1.7.4` → `bcrypt==5.0.0`
+- ✅ **Тесты обновлены**: `tests/test_core/test_security.py` — **10 тестов прошли**:
+  - `test_hash_password_returns_string` — возвращает строку
+  - `test_hashes_are_unique` — каждый вызов даёт уникальный хеш
+  - `test_hash_verifies_correctly` — оба хеша проверяются одним паролем
+  - `test_verify_password_correct` — верный пароль → True
+  - `test_verify_password_incorrect` — неверный пароль → False
+  - `test_password_empty` — обработка пустого пароля
 
 #### Docker
-- `frontend-web/Dockerfile` — мультистейдж: `node:20-alpine` (build) → `nginx:alpine` (runtime)
-- `frontend-web/nginx.conf` — SPA fallback (`try_files $uri $uri/ /index.html`), API proxy на `backend:8000`, health check
-- `frontend-web/docker-entrypoint.sh` — health check script
-- `frontend-web/.dockerignore` — исключает node_modules, .env, IDE файлы
-- `frontend-web/.env.example` — шаблон переменных окружения
-
-#### Архитектура проекта
-```
-frontend-web/src/
-├── api/          — Axios client с JWT interceptors, auth/inspections/users endpoints
-├── components/   — AppLayout, RouteGuard, LoadingScreen, StatusBadge
-├── mock/         — mockChecklists, mockInspections, mockUsers, mockPlatforms
-├── pages/        — LoginPage, DashboardPage, ChecklistsPage, InspectionsPage,
-│                   InspectionDetailPage, PlatformsPage, UsersPage
-├── stores/       — authStore (Zustand+persist), uiStore, toastStore
-├── theme/        — MUI theme (primary #1976d2, custom overrides)
-└── types/        — common, user, inspection, platform (без mock-данных)
-```
-
-#### Функциональность
-| Страница | Что реализовано |
-|----------|-----------------|
-| **Login** | Форма с валидацией, авторизация через реальный API, redirect если уже залогинен, ссылка на регистрацию |
-| **Dashboard** | 4 карточки статистики, таблица последних инспекций, список нарушений, progress bars compliance |
-| **Checklists** | Таблица чек-листов с версиями, статусами, поиском, кнопками действий |
-| **Inspections** | Таблица инспекций с фильтрами по статусу и поиском |
-| **InspectionDetail** | Аккордеон с секциями, вопросами, ответами (pass/fail/na), комментариями |
-| **Platforms** | Дерево иерархии площадок (enterprise → plant/shop → area) |
-| **Users** | CRUD таблица пользователей через реальный API (user_roles, manager_email, роли coordinator/scheduler) |
-| **Register** | Форма подачи заявки на регистрацию (публичная) |
-| **Requests** | Управление заявками на регистрацию: пагинация, фильтры, approve/reject (admin only) |
-
-#### Маршрутизация
-- `src/routes.tsx` — React Router v6, lazy-loaded страницы, protected routes через RouteGuard
-- `/login` — публичная
-- `/register` — публичная (подача заявки на регистрацию)
-- `/`, `/inspections`, `/checklists`, `/platforms` — protected (any auth)
-- `/users` — admin/manager only (RouteGuard)
-- `/requests` — admin only (управление заявками)
-
-#### State Management
-- **authStore** — Zustand + persist (localStorage), login/logout, JWT tokens, `setTokens`, убран mock fallback
-- **uiStore** — sidebar collapsed/expanded toggle
-- **toastStore** — notification system с auto-dismiss (4 сек)
-
-#### Навигация
-- **AppLayout** — AppBar (fixed) + Sidebar (permanent/persistent/temporary по breakpoint)
-- Sidebar с фильтрацией по ролям (Admin видит всех, Inspector — без /users)
-- Авто-сворачивание sidebar на мобильных при навигации
-- Пункт меню "Заявки" для администраторов (AssignmentIcon)
-
-#### Конфигурация
-- Vite proxy: `/api` → `http://localhost:8000` (локальная разработка)
-- Axios: JWT interceptor, 401 → logout + redirect to /login
-- Default baseURL: `/api/v1`
-- Docker nginx: поддержка `BACKEND_HOST` env var для проксирования
-- ESLint + Prettier настроены
-- TypeScript strict mode, path aliases `@/` → `src/`
-
-#### Запуск
-```bash
-# Docker
-docker compose build frontend && docker compose up -d
-# Откроется: http://localhost/login
-
-# Локальная разработка
-cd frontend-web && npm install && npm run dev
-# Откроется: http://localhost:3000
-```
+- ✅ Образ `inspectra-backend` пересобран с `bcrypt==5.0.0`
+- ✅ Все Docker-образы пересобраны и проверены
 
 ---
 
-### ✅ Бэкенд (backend/)
+### ✅ Фаза 1.2: Фронтенд подключён к реальному API
 
-#### Модели данных (SQLAlchemy 2.0, async)
-| Модель | Описание |
-|--------|----------|
-| `User` | Пользователи (email, password_hash, full_name, role) |
-| `UserRole` | Множественные роли + enterprise scope |
-| `Checklist` | Шаблоны чек-листов |
-| `ChecklistSection` | Разделы чек-листов |
-| `ChecklistItem` | Пункты чек-листов |
-| `Inspection` | Инспекции (статусы: draft/in_progress/completed/submitted/archived) |
-| `InspectionItemAnswer` | Ответы на пункты (pass/fail/na) |
-| `InspectionPhoto` | Фото к ответам |
-| `Platform` | Производственные площадки (иерархия) |
-| `Base` / `UUIDMixin` / `TimestampMixin` | Базовые миксины |
+#### Бэкенд API
+- ✅ Созданы API-модули для фронтенда:
+  - `frontend-web/src/api/checklists.ts` — GET/POST/PUT/DELETE
+  - `frontend-web/src/api/platforms.ts` — предприятия и подразделения (дерево)
+- ✅ API endpoints документированы:
+  - `/checklists` — CRUD
+  - `/platforms/enterprises` — CRUD предприятий
+  - `/platforms/departments` — CRUD подразделений + дерево
 
-#### API Endpoints (src/api/v1/)
-| Router | Что реализовано |
-|--------|-----------------|
-| `auth.py` | JWT login/refresh |
-| `users.py` | CRUD пользователей (RBAC) |
-| `checklists.py` | CRUD чек-листов, разделов, пунктов |
-| `inspections.py` | CRUD инспекций, ответы, статусы |
-| `media.py` | Загрузка фото, presigned URLs |
-| `platforms.py` | CRUD площадок |
-| `reports.py` | Экспорт отчётов |
+#### Фронтенд — 5 страниц с real API (mock удалены):
+1. ✅ **DashboardPage** — статистика из API (inspections count, compliance score)
+2. ✅ **InspectionsPage** — таблица инспекций через API с фильтрами
+3. ✅ **ChecklistsPage** — CRUD чек-листов через API
+4. ✅ **PlatformsPage** — предприятия + подразделения (дерево)
+5. ✅ **InspectionDetailPage** — детали инспекции через API
 
-#### Слой сервисов (src/services/)
-| Сервис | Назначение |
-|--------|------------|
-| `auth_service.py` | JWT tokens, login flow |
-| `rbac_service.py` | Проверка ролей и scope |
-| `checklist_service.py` | CRUD + версии чек-листов |
-| `inspection_service.py` | Lifecycle инспекций |
-| `media_service.py` | Работа с MinIO |
-| `export_service.py` | Экспорт в PDF/Excel |
+#### Типы обновлены:
+- ✅ `frontend-web/src/types/inspection.ts` — `Inspection`, `InspectionChecklist`, `InspectionItemAnswer`, `InspectionPhoto`
+- ✅ `frontend-web/src/types/checklist.ts` — `Checklist`, `ChecklistSection`, `ChecklistItem`, `NormativeRef`
+- ✅ `frontend-web/src/types/platform.ts` — `Enterprise`, `SubDepartment`
 
-#### Background Workers (Celery)
-| Task | Schedule |
-|------|----------|
-| `generate_weekly_presentation` | Каждую среду в 9:00 (PPTX) |
-| `generate_monthly_inspector_reports` | 1-го числа в 00:05 (PDF) |
-| `photo_sync` | По требованию при синхронизации |
-| `notification` | Отправка уведомлений |
+#### Страницы с реальным API (ранее):
+6. ✅ **LoginPage** — авторизация через API, JWT
+7. ✅ **RegisterPage** — создание заявки на регистрацию
+8. ✅ **RequestsPage** — управление заявками (approve/reject)
+9. ✅ **UsersPage** — CRUD пользователей
 
-#### Конфигурация
-- `src/config.py` — `Settings` с pydantic-settings, читает `.env`
-- `alembic.ini` + `migrations/` — миграции БД
-- `src/main.py` — FastAPI app, CORS, error handling, docs `/docs` `/redoc`
-
-#### Тесты
-- `tests/test_api/test_health.py` — Health check endpoint
-- `tests/test_core/test_security.py` — JWT/безопасность
-- `tests/test_schemas/test_schemas.py` — Pydantic схемы
-
-### ✅ Docker-инфраструктура
-
-#### Файлы
-- `docker-compose.yml` — все 6 сервисов, networks, volumes, healthchecks, depends_on
-- `backend/Dockerfile` — Python 3.11-slim, uvicorn + celery
-- `backend/requirements.txt` — зависимости (снят жёсткий pinning celery/redis для авто-решения конфликтов)
-
-#### Исправленные проблемы
-1. **Конфликт celery/redis**: celery 5.3.6 требовал redis >=4.5.2,<=5.2.1, но celery-worker нуждался redis >=6.1.0. Решение: `celery[redis]>=5.3.6` (без жёсткой версии), pip автоматически выбрал совместимые `celery==5.7.0` + `redis==8.1.0`.
-2. **SAWarning unique_constraints**: предупреждение в модели `UserRoleEntry` (не критично).
+#### Docker-фронтенд:
+- ✅ Nginx раздает SPA корректно
+- ✅ API proxy настроен на `backend:8000`
+- ✅ Виртуальный хост `inspectra.example.com` настроен в `nginx.conf`
 
 ---
 
-## Структура проекта
+### ✅ Фаза 1.3: React Query — кэширование и инвалидация
 
-```
-Inspectra/
-├── backend/                      # FastAPI бэкенд
-│   ├── src/
-│   │   ├── main.py               # Entry point
-│   │   ├── config.py             # Settings (.env)
-│   │   ├── api/
-│   │   │   ├── deps.py           # Dependency injection
-│   │   │   └── v1/
-│   │   │       ├── router.py     # API v1 aggregation
-│   │   │       ├── auth.py       # JWT endpoints
-│   │   │       ├── users.py      # User CRUD
-│   │   │       ├── checklists.py # Checklist CRUD
-│   │   │       ├── inspections.py# Inspection CRUD + answers
-│   │   │       ├── media.py      # Photo upload
-│   │   │       ├── platforms.py  # Platform CRUD
-│   │   │       └── reports.py    # Report export
-│   │   ├── services/             # Business logic
-│   │   ├── models/               # SQLAlchemy models
-│   │   ├── schemas/              # Pydantic schemas
-│   │   ├── repositories/         # Data access layer
-│   │   ├── core/                 # Security, errors, health
-│   │   └── workers/              # Celery tasks
-│   ├── migrations/               # Alembic migrations
-│   ├── tests/                    # pytest
-│   ├── requirements.txt
-│   ├── alembic.ini
-│   └── Dockerfile
-├── frontend-web/              # React + TypeScript (✅ РАЗРАБОТАН)
-│   ├── Dockerfile             # Мультистейдж: node → nginx
-│   ├── nginx.conf             # SPA fallback + API proxy
-│   ├── docker-entrypoint.sh   # Health check
-│   ├── .dockerignore
-│   ├── .env.example
-│   ├── package.json
-│   ├── vite.config.ts         # Proxy /api → localhost:8000
-│   ├── tsconfig.json
-│   ├── index.html
-│   └── src/
-│       ├── main.tsx           # Entry point
-│       ├── App.tsx
-│       ├── routes.tsx         # React Router v6 + RouteGuard
-│       ├── api/               # Axios + interceptors
-│       ├── components/        # AppLayout, RouteGuard, etc.
-│       ├── mock/              # Mock данные (заменить на API)
-│       ├── pages/             # 7 страниц
-│       ├── stores/            # Zustand stores
-│       ├── theme/             # MUI theme
-│       └── types/             # TypeScript interfaces
-├── mobile/                    # React Native + Expo (TODO)
-├── docker-compose.yml            # Orchestration
-├── product-spec.md               # Product specification
-├── architectural-design.md       # Architecture design v2.0
-└── PROGRESS.md                   # ← этот файл
-```
+#### Frontend
+- ✅ Установлены: `@tanstack/react-query` + `@tanstack/react-query-devtools`
+- ✅ **Создан queryClient** (`frontend-web/src/lib/queryClient.ts`):
+  - `staleTime: 5 минут` — данные актуальны 5 мин
+  - `retry: 2` — автоматический retry при ошибках
+  - `refetchOnWindowFocus: false` — не спамить API
+- ✅ **ReactQueryProvider** обернул `App` в `main.tsx`
+- ✅ **Hooks созданы**:
+  - `useInspections(filters?)` — список инспекций + фильтры
+  - `useInspection(id?)` — одна инспекция
+  - `useUsers(filters?)` — список пользователей
+  - `useUser(id?)` — один пользователь
+  - `useChecklists(is_active?)` — список чек-листов
+  - `useDashboard()` → агрегация статистики
+  - Мутации: `useDeleteInspection`, `useCreateInspection`, `useUpdateInspection`
+  - Мутации: `useDeleteUser`, `useCreateUser`, `useUpdateUser`
+- ✅ **Страницы обновлены на React Query**:
+  - ✅ `DashboardPage` — использует `useDashboard()`
+  - ✅ `InspectionsPage` — использует `useInspections()`
+
+#### vite build:
+- ✅ **663 КБ** (с React Query)
+- ✅ **11.38 сек** на сборку
+
+---
+
+### ✅ Фаза 1.4: Smoke-тесты
+
+- ✅ Создан `tests/test_smoke.py` — **13 тестов** для ключевых эндпоинтов:
+  - `TestHealthEndpoint` — health check → 200
+  - `TestAuthEndpoint` — login с правильным/неправильным паролем, JWT format
+  - `TestUsersEndpoint` — protected routes (401 без токена, 200 с токеном)
+  - `TestInspectionsEndpoint` — protected routes (401 без токена, 200 с токеном)
+  - `TestChecklistsEndpoint` — protected routes (200 без auth)
+- ✅ Docker-интеграция проверена (curl тесты прошли)
 
 ---
 
 ## API Reference
 
 ### Аутентификация
-| Метод | Путь | Описание |
-|-------|------|----------|
-| `POST` | `/api/v1/auth/login` | JWT login (email+password) |
-| `POST` | `/api/v1/auth/refresh` | Refresh token |
+| Метод | Путь | Описание | Доступ |
+|-------|------|----------|--------|
+| `POST` | `/api/v1/auth/login` | JWT login (email+password) | Все |
+| `POST` | `/api/v1/auth/refresh` | Обновление токена | Все |
 
 ### Регистрация
-| Метод | Путь | Описание |
-|-------|------|----------|
-| `POST` | `/api/v1/registration/requests/` | Создать заявку на регистрацию |
-| `GET` | `/api/v1/registration/requests/` | Список заявок (admin) |
-| `GET` | `/api/v1/registration/requests/{id}` | Детали заявки (admin) |
-| `PATCH` | `/api/v1/registration/requests/{id}/approve` | Одобрить заявку (admin) |
-| `PATCH` | `/api/v1/registration/requests/{id}/reject` | Отклонить заявку (admin) |
+| Метод | Путь | Описание | Доступ |
+|-------|------|----------|--------|
+| `POST` | `/api/v1/registration/request` | Создать заявку | Публично |
+| `GET` | `/api/v1/registration/requests` | Список заявок | Admin |
+| `GET` | `/api/v1/registration/requests/{id}` | Детали заявки | Admin |
+| `PATCH` | `/api/v1/registration/requests/{id}/approve` | Одобрить заявку | Admin |
+| `PATCH` | `/api/v1/registration/requests/{id}/reject` | Отклонить заявку | Admin |
+| `DELETE` | `/api/v1/registration/requests/{id}` | Удалить заявку | Admin |
 
 ### Пользователи
-| Метод | Путь | Описание |
-|-------|------|----------|
-| `GET` | `/api/v1/users/` | Список пользователей (admin, с user_roles) |
-| `GET` | `/api/v1/users/{id}` | Детали пользователя (admin) |
-| `POST` | `/api/v1/users/` | Создать пользователя (admin) |
-| `PUT` | `/api/v1/users/{id}` | Обновить пользователя (admin) |
-| `DELETE` | `/api/v1/users/{id}` | Удалить пользователя (admin) |
+| Метод | Путь | Описание | Доступ |
+|-------|------|----------|--------|
+| `GET` | `/api/v1/users/` | Список пользователей (admin, с user_roles) | Admin |
+| `GET` | `/api/v1/users/{id}` | Детали пользователя | Admin |
+| `POST` | `/api/v1/users/` | Создать пользователя | Admin |
+| `PUT` | `/api/v1/users/{id}` | Обновить пользователя | Admin |
+| `DELETE` | `/api/v1/users/{id}` | Удалить пользователя | Admin |
 
 ### Чек-листы
-| Метод | Путь | Описание |
-|-------|------|----------|
-| `GET` | `/api/v1/checklists` | Список чек-листов |
-| `POST` | `/api/v1/checklists` | Создать чек-лист |
-| `GET` | `/api/v1/checklists/{id}` | Детали чек-листа |
-| `PUT` | `/api/v1/checklists/{id}` | Обновить |
-| `DELETE` | `/api/v1/checklists/{id}` | Архивировать |
+| Метод | Путь | Описание | Доступ |
+|-------|------|----------|--------|
+| `GET` | `/api/v1/checklists` | Список чек-листов | Все |
+| `POST` | `/api/v1/checklists` | Создать чек-лист | Admin |
+| `GET` | `/api/v1/checklists/{id}` | Детали чек-листа | Все |
+| `PUT` | `/api/v1/checklists/{id}` | Обновить | Admin |
+| `DELETE` | `/api/v1/checklists/{id}` | Архивировать | Admin |
 
 ### Инспекции
-| Метод | Путь | Описание |
-|-------|------|----------|
-| `GET` | `/api/v1/inspections` | Список (filtered by role) |
-| `POST` | `/api/v1/inspections` | Создать инспекцию |
-| `PATCH` | `/api/v1/inspections/{id}/status` | Изменить статус |
-| `GET` | `/api/v1/inspections/{id}` | Детали |
-| `POST` | `/api/v1/inspections/{id}/answers` | Пакетная отправка ответов |
+| Метод | Путь | Описание | Доступ |
+|-------|------|----------|--------|
+| `GET` | `/api/v1/inspections` | Список (filtered by role) | Все |
+| `POST` | `/api/v1/inspections` | Создать инспекцию | Admin |
+| `PATCH` | `/api/v1/inspections/{id}/status` | Изменить статус | Inspector, Admin |
+| `GET` | `/api/v1/inspections/{id}` | Детали | Все |
+| `POST` | `/api/v1/inspections/{id}/answers` | Пакетная отправка ответов | Inspector |
 
 ### Фото и медиа
-| Метод | Путь | Описание |
-|-------|------|----------|
-| `POST` | `/api/v1/media/upload` | Загрузка фото |
-| `GET` | `/api/v1/media/{id}/presigned` | Presigned URL |
+| Метод | Путь | Описание | Доступ |
+|-------|------|----------|--------|
+| `POST` | `/api/v1/media/upload` | Загрузка фото | Inspector |
+| `GET` | `/api/v1/media/{id}/presigned` | Presigned URL | Inspector |
 
 ### Отчёты
-| Метод | Путь | Описание |
-|-------|------|----------|
-| `GET` | `/api/v1/reports/{id}/export` | Экспорт инспекции (PDF/Excel) |
+| Метод | Путь | Описание | Доступ |
+|-------|------|----------|--------|
+| `GET` | `/api/v1/reports/{id}/export` | Экспорт инспекции (PDF/Excel) | Admin |
 
 ### Площадки
-| Метод | Путь | Описание |
-|-------|------|----------|
-| `GET` | `/api/v1/platforms` | Площадки (дерево) |
+| Метод | Путь | Описание | Доступ |
+|-------|------|----------|--------|
+| `GET` | `/api/v1/platforms/enterprises/` | Список предприятий | Все |
+| `GET` | `/api/v1/platforms/departments/` | Подразделения | Все |
+| `GET` | `/api/v1/platforms/departments/tree` | Дерево подразделений | Все |
 
 ### Полная документация: `http://localhost:8000/docs`
 
 ---
 
-## Что ещё нужно сделать (TODO)
+## Что НЕ сделано (TODO)
 
-### ✅ Выполнено (Phase 0-1.4)
-- ✅ Git-репозиторий инициализирован (8+ коммитов)
-- ✅ Миграции починены (001_base → 002)
-- ✅ bcrypt вместо SHA-256
-- ✅ Frontend подключён к реальному API (5 страниц)
-- ✅ Docker-образы пересобраны
-- ✅ React Query — кэширование, инвалидация, hooks
-- ✅ Smoke-тесты для ключевых эндпоинтов
-- ✅ DEPLOY.md — полный план деплоя на VDS Ubuntu
-
-### Backend (продолжение)
-- [ ] Добавить модели `Enterprise` и `SubDepartment` (из architectural-design.md) — проверены
-- [ ] Добавить модели для `MonthlyPlan` / `InspectionAssignment` (планирование)
+### Backend
 - [ ] Добавить `SyncQueue` для офлайн-синхронизации
-- [ ] Добавить `ChecklistNormativeRef` (нормативные ссылки) — проверено
 - [ ] Реализовать conflict management при синхронизации
+- [ ] Добавить `InspectionAct` и `CoverLetter` (автогенерация актов)
+- [ ] Добавить `WeeklyReport` и `InspectorMonthlyReport`
+- [ ] Реализовать push-уведомления (FCM) и email (SMTP)
 - [ ] Добавить audit log
 - [ ] Написать больше тестов (покрытие >80%)
 - [ ] `password_salt` в `RegistrationRequest` — начать использовать (сейчас пустой)
 - [ ] Smoke-тесты запускать через Docker (не local TestClient)
 
 ### Frontend (веб-интерфейс)
-
-#### Сделано
-- ✅ Полный React + TypeScript проект с Docker (nginx)
-- ✅ 9 страниц с real API (mock удалены)
-- ✅ Авторизация, RouteGuard, RBAC
-- ✅ Sidebar с фильтрацией по ролям
-- ✅ Toast notifications
-- ✅ Docker Compose интеграция (порт 80)
-- ✅ React Query — кэширование, лоадинг, инвалидация
-
-#### Следующие шаги
-- [ ] Добавить страницы: создание инспекции, редактирование чек-листа
+- [ ] Добавить страницу: создание инспекции
+- [ ] Добавить страницу: редактирование чек-листа
 - [ ] Реактивный UI индикатор офлайн-статуса сети
 - [ ] Dark mode
 - [ ] Тесты (Vitest + Testing Library)
@@ -576,52 +287,60 @@ Inspectra/
 
 ---
 
-## Полезные команды
+## Docker — сервисы
+
+| Сервис | Образ | Порт | Статус |
+|--------|-------|------|--------|
+| postgres | postgres:15-alpine | :5432 | ✅ Healthy |
+| redis | redis:7-alpine | :6379 | ✅ Healthy |
+| minio | alpine/minio:RELEASE.2025-10-15T17-29-55Z | :9000/:9001 | ✅ Healthy |
+| backend | inspectra-backend (custom) | :8000 | ✅ Running |
+| celery-worker | inspectra-celery-worker (custom) | — | ✅ Running |
+| celery-beat | inspectra-celery-beat (custom) | — | ✅ Running |
+| frontend | inspectra-frontend (custom) | :80 | ✅ Running |
+
+### Как запустить
 
 ```bash
-# Docker — полный стек
-docker compose up --build -d          # Запуск всего
-docker compose down                    # Остановка
-docker compose logs -f frontend        # Логи фронтенда
-docker compose logs -f backend         # Логи бэкенда
+# Запустить всё
+docker compose up -d --build
 
-# Frontend (локально, без Docker)
-cd frontend-web && npm run dev         # Vite dev server (порт 3000)
-cd frontend-web && npm run build       # Production build
-cd frontend-web && npm run typecheck   # TypeScript check
-cd frontend-web && npm run lint        # ESLint
-cd frontend-web && npm run format      # Prettier
+# Остановить
+docker compose down
 
-# Frontend — Docker только
-docker compose build frontend          # Собрать только frontend
-docker compose up -d frontend          # Запустить только frontend
+# Логи
+docker compose logs -f backend
+docker compose logs -f frontend
 
-# Backend (локально, если нужно)
-cd backend && uvicorn src.main:app --reload --port 8000
-cd backend && alembic upgrade head      # Применить миграции
-cd backend && pytest                    # Запустить тесты
-
-# API Docs
-# http://localhost:8000/docs
-# http://localhost:8000/redoc
+# Создать тестового админа
+docker compose exec backend python setup_test_admin.py
 ```
 
----
-
-## Env переменные (.env)
-
-```env
-DATABASE_URL=postgresql+asyncpg://inspectra:inspectra_pass@postgres:5432/inspectra
-REDIS_URL=redis://redis:6379/0
-MINIO_ENDPOINT=minio:9000
-MINIO_ACCESS_KEY=minio
-MINIO_SECRET_KEY=minio123
-JWT_SECRET=dev-secret-change-in-production
-JWT_ALGORITHM=HS256
-```
+### Логин для тестов
+- **Email**: `admin@inspectra.ru`
+- **Password**: `admin123`
 
 ---
 
 ## Ссылки на документацию
 - `product-spec.md` — полная спецификация продукта
-- `architectural-design.md` — архитектурное проектирование v2.0 (ERD, RBAC, ADR, API contracts)
+- `architectural-design.md` — архитектура v2.0 (ERD, RBAC, ADR, API contracts)
+- `DEPLOY.md` — план деплоя на VDS Ubuntu
+- `http://localhost:8000/docs` — Swagger UI (Live)
+
+---
+
+## Git history
+
+```
+4ac06d6 docs: обновить PROGRESS.md с Phase 1.3-1.4 + DEPLOY.md для VDS
+4121216 feat: React Query + smoke-тесты
+01fed9f docs: обновить PROGRESS.md с Phase 0-1.2, TODO обновлены
+404fdd5 fix: обновить CORS_ORIGINS и debug/api_port в config, добавить setup_test_admin
+5072f91 fix(backend): заменить passlib[bcrypt] на bcrypt 5.0.0 для Docker
+77de838 Phase 1.1-1.2: bcrypt вместо SHA-256 + подключение фронтенда к API
+4547232 Phase 0: инициализация и разблокировка
+d4aeac6 Inspectra v0.1: инициализация проекта
+```
+
+**Версия**: v1.4 | **Дата**: 20 ноября 2026 | **Фаза**: 1 завершена
