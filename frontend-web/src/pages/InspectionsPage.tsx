@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState } from 'react';
 import {
   Paper,
   Typography,
@@ -21,11 +21,9 @@ import {
   Divider,
   IconButton,
   CircularProgress,
-  Alert,
 } from '@mui/material';
 import { Search as SearchIcon, Add as AddIcon, Visibility as VisibilityIcon } from '@mui/icons-material';
-import { getInspections, deleteInspection } from '@/api/inspections';
-import { Inspection } from '@/types/inspection';
+import { useInspections } from '@/hooks/useInspections';
 import { useNavigate } from 'react-router-dom';
 
 const inspectionStatusMap: Record<string, { label: string; color: string }> = {
@@ -51,36 +49,17 @@ const statusOptions = ['all', ...Object.keys(inspectionStatusMap)];
 
 export default function InspectionsPage() {
   const navigate = useNavigate();
-  const [inspections, setInspections] = useState<Inspection[]>([]);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const loadInspections = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const data = await getInspections({ limit: 100 });
-      setInspections(data);
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Ошибка загрузки инспекций';
-      setError(message);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadInspections();
-  }, [loadInspections]);
+  const { data: inspections = [], isLoading, error } = useInspections(
+    statusFilter !== 'all' ? { status: statusFilter as any } : undefined
+  );
 
   const filtered = inspections.filter((insp) => {
     const matchesSearch =
       insp.title?.toLowerCase().includes(search.toLowerCase()) ||
       insp.description?.toLowerCase().includes(search.toLowerCase());
-    const matchesStatus = statusFilter === 'all' || insp.status === statusFilter;
-    return matchesSearch && matchesStatus;
+    return matchesSearch;
   });
 
   const handleStatusChange = (e: SelectChangeEvent) => {
@@ -104,12 +83,6 @@ export default function InspectionsPage() {
           Новая инспекция
         </Button>
       </Box>
-
-      {error && (
-        <Alert severity="error" sx={{ mb: 2 }}>
-          {error}
-        </Alert>
-      )}
 
       <Paper sx={{ borderRadius: 2, overflow: 'hidden' }}>
         <Box sx={{ px: 2, py: 2, display: 'flex', gap: 2, flexWrap: 'wrap' }}>
@@ -142,9 +115,15 @@ export default function InspectionsPage() {
         </Box>
         <Divider />
 
-        {loading ? (
+        {isLoading ? (
           <Box sx={{ display: 'flex', justifyContent: 'center', p: 4 }}>
             <CircularProgress />
+          </Box>
+        ) : error ? (
+          <Box sx={{ p: 4, textAlign: 'center' }}>
+            <Typography variant="body2" color="error">
+              Ошибка загрузки инспекций
+            </Typography>
           </Box>
         ) : (
           <TableContainer>
@@ -198,20 +177,20 @@ export default function InspectionsPage() {
                       </Typography>
                     </TableCell>
                     <TableCell align="right">
-                      {insp.score != null ? (
+                      {(insp as any).score != null ? (
                         <Typography
                           variant="body2"
                           sx={{
                             fontWeight: 600,
                             color:
-                              insp.score >= 85
+                              (insp as any).score >= 85
                                 ? 'success.main'
-                                : insp.score >= 60
+                                : (insp as any).score >= 60
                                   ? 'warning.main'
                                   : 'error.main',
                           }}
                         >
-                          {insp.score}%
+                          {(insp as any).score}%
                         </Typography>
                       ) : (
                         <Typography variant="body2" color="text.disabled">
