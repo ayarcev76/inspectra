@@ -1,9 +1,9 @@
 # Dependencies
 node_modules/
 package-lock.json
+__pycache__/
 
 # Python
-__pycache__/
 *.py[cod]
 *.pyo
 *.pyd
@@ -15,6 +15,7 @@ venv/
 dist/
 build/
 .eggs/
+*.egg
 
 # IDE
 .vscode/
@@ -25,6 +26,7 @@ build/
 # Environment
 .env
 .env.local
+.env.*.local
 
 # MinIO data
 data/
@@ -32,6 +34,37 @@ data/
 # OS
 .DS_Store
 Thumbs.db
+*.pem
 
 # Logs
 *.log
+logs/
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+
+# OpenAPI specs
+openapi*.json
+
+# Debug/test scripts in root (keep them, but ignore temp files)
+*.txt
+error.txt
+import_debug.txt
+load_debug.txt
+routes.txt
+test_output.txt
+registration_test.txt
+
+# Alembic
+alembic.ini
+
+# Docker
+*.pid
+
+# MyPy
+.mypy_cache/
+
+# Jupyter
+.ipynb_checkpoints
