@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import {
   Paper,
   Typography,
@@ -19,40 +19,58 @@ import {
   ListItemIcon,
   Collapse,
   IconButton,
+  CircularProgress,
+  Alert,
 } from '@mui/material';
 import {
   Business,
-  LocationOn,
-  Phone,
-  Person,
   ChevronRight,
   ChevronLeft,
 } from '@mui/icons-material';
-import { mockPlatforms } from '@/mock/platform';
+import { getEnterprises, getDepartments, getDepartmentsTree } from '@/api/platforms';
+import type { Enterprise, SubDepartment } from '@/types/platform';
 
-interface PlatformNode {
-  platform: typeof mockPlatforms[0];
-  children: typeof mockPlatforms[0][];
+function DepartmentTreeItem({
+  parent_id,
+  departments,
+  level = 0,
+}: {
+  parent_id: string | null;
+  departments: SubDepartment[];
+  level?: number;
+}) {
+  const children = departments
+    .filter((d) => d.parent_id === parent_id)
+    .sort((a, b) => a.order_index - b.order_index);
+
+  return (
+    <>
+      {children.map((dept) => (
+        <DepartmentNode key={dept.id} dept={dept} departments={departments} level={level} />
+      ))}
+    </>
+  );
 }
 
-function PlatformListItem({ platform, level = 0 }: { platform: typeof mockPlatforms[0]; level?: number }) {
+function DepartmentNode({
+  dept,
+  departments,
+  level = 0,
+}: {
+  dept: SubDepartment;
+  departments: SubDepartment[];
+  level?: number;
+}) {
   const [expanded, setExpanded] = useState(false);
-  const hasChildren = platform.children && platform.children.length > 0;
+  const hasChildren = departments.some((d) => d.parent_id === dept.id);
   const paddingLeft = level * 24 + 24;
 
   return (
     <>
-      <ListItem
-        disablePadding
-        sx={{
-          pl: paddingLeft,
-        }}
-      >
+      <ListItem disablePadding sx={{ pl: paddingLeft }}>
         <ListItemButton
           onClick={() => hasChildren && setExpanded(!expanded)}
-          sx={{
-            '&:hover': { backgroundColor: '#f5f5f5' },
-          }}
+          sx={{ '&:hover': { backgroundColor: '#f5f5f5' } }}
         >
           {hasChildren && (
             <ListItemIcon sx={{ minWidth: 0, mr: 1 }}>
@@ -61,19 +79,20 @@ function PlatformListItem({ platform, level = 0 }: { platform: typeof mockPlatfo
               </IconButton>
             </ListItemIcon>
           )}
-          {!hasChildren && <ListItemIcon sx={{ minWidth: 0, mr: 1 }}><Business fontSize="small" color="action" /></ListItemIcon>}
+          {!hasChildren && (
+            <ListItemIcon sx={{ minWidth: 0, mr: 1 }}>
+              <Business fontSize="small" color="action" />
+            </ListItemIcon>
+          )}
           <ListItemText
-            primary={platform.name}
+            primary={dept.name}
             primaryTypographyProps={{ fontSize: '0.875rem' }}
           />
-          <Chip label={platform.code} size="small" variant="outlined" />
         </ListItemButton>
       </ListItem>
       {hasChildren && (
         <Collapse in={expanded} timeout="auto">
-          {platform.children!.map((child) => (
-            <PlatformListItem key={child.id} platform={child} level={level + 1} />
-          ))}
+          <DepartmentTreeItem parent_id={dept.id} departments={departments} level={level + 1} />
         </Collapse>
       )}
     </>
@@ -81,26 +100,115 @@ function PlatformListItem({ platform, level = 0 }: { platform: typeof mockPlatfo
 }
 
 export default function PlatformsPage() {
+  const [enterprises, setEnterprises] = useState<Enterprise[]>([]);
+  const [departments, setDepartments] = useState<SubDepartment[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [selectedEnterpriseId, setSelectedEnterpriseId] = useState<string | null>(null);
+
+  const loadData = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const [entData, deptData] = await Promise.all([
+        getEnterprises(true),
+        getDepartments({ active_only: true }),
+      ]);
+      setEnterprises(entData);
+      setDepartments(deptData);
+      if (entData.length > 0 && !selectedEnterpriseId) {
+        setSelectedEnterpriseId(entData[0].id);
+      }
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Ошибка загрузки данных';
+      setError(message);
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedEnterpriseId]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  const visibleDepartments = selectedEnterpriseId
+    ? departments.filter((d) => d.enterprise_id === selectedEnterpriseId)
+    : [];
+
+  if (loading) {
+    return (
+      <Box sx={{ display: 'flex', justifyContent: 'center', p: 4 }}>
+        <CircularProgress />
+      </Box>
+    );
+  }
+
   return (
     <Box>
       <Typography variant="h5" sx={{ fontWeight: 600, mb: 3 }}>
-        Площадки
+        Площадки (предприятия и подразделения)
       </Typography>
+
+      {error && (
+        <Alert severity="error" sx={{ mb: 2 }}>
+          {error}
+        </Alert>
+      )}
 
       <Grid container spacing={3}>
         <Grid item xs={12} md={5}>
           <Paper sx={{ borderRadius: 2, overflow: 'hidden' }}>
             <Box sx={{ px: 2, py: 2 }}>
               <Typography variant="h6" sx={{ fontWeight: 600 }}>
-                Иерархия площадок
+                Иерархия подразделений
               </Typography>
             </Box>
             <Divider />
+
+            <Box sx={{ px: 2, py: 1 }}>
+              <Typography variant="body2" sx={{ mb: 1, fontWeight: 500 }}>
+                Предприятие:
+              </Typography>
+              {enterprises.map((ent) => (
+                <Chip
+                  key={ent.id}
+                  label={ent.name}
+                  size="small"
+                  variant={selectedEnterpriseId === ent.id ? 'filled' : 'outlined'}
+                  onClick={() => setSelectedEnterpriseId(ent.id)}
+                  sx={{ mr: 0.5, mb: 0.5 }}
+                />
+              ))}
+              {enterprises.length === 0 && (
+                <Typography variant="body2" color="text.disabled">
+                  Нет предприятий
+                </Typography>
+              )}
+            </Box>
+
+            <Divider />
+
             <Box sx={{ maxHeight: 400, overflow: 'auto' }}>
               <List sx={{ py: 1 }}>
-                {mockPlatforms.map((platform) => (
-                  <PlatformListItem key={platform.id} platform={platform} />
-                ))}
+                {selectedEnterpriseId ? (
+                  <DepartmentTreeItem
+                    parent_id={null}
+                    departments={visibleDepartments}
+                  />
+                ) : (
+                  <ListItem>
+                    <Typography variant="body2" color="text.disabled">
+                      Выберите предприятие
+                    </Typography>
+                  </ListItem>
+                )}
+                {selectedEnterpriseId && visibleDepartments.length === 0 && (
+                  <ListItem>
+                    <Typography variant="body2" color="text.disabled">
+                      Нет подразделений
+                    </Typography>
+                  </ListItem>
+                )}
               </List>
             </Box>
           </Paper>
@@ -110,7 +218,7 @@ export default function PlatformsPage() {
           <Paper sx={{ borderRadius: 2, overflow: 'hidden' }}>
             <Box sx={{ px: 2, py: 2 }}>
               <Typography variant="h6" sx={{ fontWeight: 600 }}>
-                Список площадок
+                Подразделения
               </Typography>
             </Box>
             <Divider />
@@ -119,61 +227,44 @@ export default function PlatformsPage() {
                 <TableHead>
                   <TableRow>
                     <TableCell>Название</TableCell>
-                    <TableCell>Код</TableCell>
-                    <TableCell>Адрес</TableCell>
-                    <TableCell>Контакт</TableCell>
+                    <TableCell>Предприятие</TableCell>
+                    <TableCell align="center">Порядок</TableCell>
                     <TableCell>Статус</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {mockPlatforms.map((platform) => (
-                    <TableRow key={platform.id} hover>
-                      <TableCell>
-                        <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                          {platform.name}
+                  {visibleDepartments.map((dept) => {
+                    const enterprise = enterprises.find((e) => e.id === dept.enterprise_id);
+                    return (
+                      <TableRow key={dept.id} hover>
+                        <TableCell>
+                          <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                            {dept.name}
+                          </Typography>
+                        </TableCell>
+                        <TableCell>
+                          <Chip label={enterprise?.name || '—'} size="small" variant="outlined" />
+                        </TableCell>
+                        <TableCell align="center">{dept.order_index}</TableCell>
+                        <TableCell>
+                          <Chip
+                            label={dept.is_active ? 'Активно' : 'Неактивно'}
+                            size="small"
+                            color={dept.is_active ? 'success' : 'default'}
+                          />
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                  {visibleDepartments.length === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={4} align="center">
+                        <Typography variant="body2" color="text.secondary">
+                          Нет подразделений
                         </Typography>
-                        {platform.description && (
-                          <Typography variant="caption" color="text.secondary">
-                            {platform.description}
-                          </Typography>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <Chip label={platform.code} size="small" variant="outlined" />
-                      </TableCell>
-                      <TableCell>
-                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                          <LocationOn fontSize="small" color="action" />
-                          <Typography variant="body2" color="text.secondary">
-                            {platform.address}
-                          </Typography>
-                        </Box>
-                      </TableCell>
-                      <TableCell>
-                        {platform.contact_person && (
-                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                            <Person fontSize="small" color="action" />
-                            <Typography variant="body2">{platform.contact_person}</Typography>
-                          </Box>
-                        )}
-                        {platform.contact_phone && (
-                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.5 }}>
-                            <Phone fontSize="small" color="action" />
-                            <Typography variant="caption" color="text.secondary">
-                              {platform.contact_phone}
-                            </Typography>
-                          </Box>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <Chip
-                          label={platform.status === 'active' ? 'Активна' : 'Неактивна'}
-                          size="small"
-                          color={platform.status === 'active' ? 'success' : 'default'}
-                        />
                       </TableCell>
                     </TableRow>
-                  ))}
+                  )}
                 </TableBody>
               </Table>
             </TableContainer>

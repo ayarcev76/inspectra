@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import {
   Paper,
   Typography,
@@ -20,42 +20,65 @@ import {
   TextField,
   Button,
   Alert,
-  Stack,
+  CircularProgress,
 } from '@mui/material';
-import { ExpandMore as ExpandMoreIcon, Save as SaveIcon, CheckCircle, Warning } from '@mui/icons-material';
+import { ExpandMore as ExpandMoreIcon, Save as SaveIcon } from '@mui/icons-material';
 import { useNavigate, useParams } from 'react-router-dom';
-import { mockInspections, inspectionStatusMap, severityMap } from '@/mock/inspection';
-import { mockUsers } from '@/mock/user';
+import { getInspectionById } from '@/api/inspections';
+import { getInspections } from '@/api/inspections';
+import type { Inspection } from '@/types/inspection';
 import StatusBadge from '@/components/StatusBadge';
 
-const mockQuestions: Record<string, { question: string; category: string }[]> = {
-  '1': [
-    { question: 'Проверить состояние распределительных щитов', category: 'Оборудование' },
-    { question: 'Проверить маркировку кабелей', category: 'Документация' },
-    { question: 'Проверить заземление', category: 'Безопасность' },
-    { question: 'Проверить аварийное освещение', category: 'Системы' },
-    { question: 'Проверить огнетушители в помещении', category: 'Пожарная безопасность' },
-  ],
-  '2': [
-    { question: 'Проверить систему пожаротушения', category: 'Пожарная безопасность' },
-    { question: 'Проверить огнестойкие двери', category: 'Оборудование' },
-    { question: 'Проверить эвакуационные выходы', category: 'Эвакуация' },
-  ],
-  '3': [
-    { question: 'Наличие защитных масок', category: 'СИЗ' },
-    { question: 'Наличие перчаток', category: 'СИЗ' },
-    { question: 'Наличие защитных очков', category: 'СИЗ' },
-  ],
+const inspectionStatusMap: Record<string, { label: string }> = {
+  draft: { label: 'Черновик' },
+  in_progress: { label: 'В процессе' },
+  completed: { label: 'Завершена' },
+  submitted: { label: 'Отправлена' },
+  archived: { label: 'Архив' },
 };
 
 export default function InspectionDetailPage() {
   const navigate = useNavigate();
   const { id } = useParams<{ id: string }>();
+  const [inspection, setInspection] = useState<Inspection | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [expandedSection, setExpandedSection] = useState<string | null>(null);
 
-  const inspection = mockInspections.find((i) => i.id === id);
-  const inspector = inspection ? mockUsers.find((u) => u.id === inspection.inspector_id) : null;
-  const questions = id ? mockQuestions[id] || [] : [];
+  const loadInspection = useCallback(async () => {
+    if (!id) return;
+    try {
+      setLoading(true);
+      setError(null);
+      const data = await getInspectionById(id);
+      setInspection(data);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Ошибка загрузки инспекции';
+      setError(message);
+      // Fallback: try to get from list
+      try {
+        const all = await getInspections({ limit: 100 });
+        const found = all.find((i) => i.id === id);
+        if (found) setInspection(found);
+      } catch {
+        // Ignore
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    loadInspection();
+  }, [loadInspection]);
+
+  if (loading) {
+    return (
+      <Box sx={{ display: 'flex', justifyContent: 'center', p: 4 }}>
+        <CircularProgress />
+      </Box>
+    );
+  }
 
   if (!inspection) {
     return (
@@ -71,6 +94,7 @@ export default function InspectionDetailPage() {
   }
 
   const statusInfo = inspectionStatusMap[inspection.status];
+  const inspectionsList = [inspection];
 
   return (
     <Box>
@@ -78,14 +102,11 @@ export default function InspectionDetailPage() {
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
         <Box>
           <Typography variant="h5" sx={{ fontWeight: 600, mb: 1 }}>
-            {inspection.title}
+            {inspection.title || 'Без названия'}
           </Typography>
           <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', flexWrap: 'wrap' }}>
             <StatusBadge status={inspection.status} />
-            <Chip label={statusInfo?.label} size="small" variant="outlined" />
-            {inspector && (
-              <Chip label={`Инспектор: ${inspector.full_name}`} size="small" />
-            )}
+            {statusInfo && <Chip label={statusInfo.label} size="small" variant="outlined" />}
           </Box>
         </Box>
         <Box sx={{ display: 'flex', gap: 1 }}>
@@ -113,7 +134,9 @@ export default function InspectionDetailPage() {
                 Дата проведения
               </Typography>
               <Typography variant="h6" sx={{ fontWeight: 600 }}>
-                {new Date(inspection.scheduled_date).toLocaleDateString('ru-RU')}
+                {inspection.started_at
+                  ? new Date(inspection.started_at).toLocaleDateString('ru-RU')
+                  : '—'}
               </Typography>
             </CardContent>
           </Card>
@@ -129,16 +152,16 @@ export default function InspectionDetailPage() {
                 sx={{
                   fontWeight: 600,
                   color:
-                    inspection.score != null
-                      ? inspection.score >= 85
+                    (inspection as any).score != null
+                      ? (inspection as any).score >= 85
                         ? 'success.main'
-                        : inspection.score >= 60
+                        : (inspection as any).score >= 60
                           ? 'warning.main'
                           : 'error.main'
                       : 'text.disabled',
                 }}
               >
-                {inspection.score != null ? `${inspection.score}%` : '—'}
+                {(inspection as any).score != null ? `${(inspection as any).score}%` : '—'}
               </Typography>
             </CardContent>
           </Card>
@@ -150,15 +173,15 @@ export default function InspectionDetailPage() {
                 Нарушения
               </Typography>
               <Typography variant="h6" sx={{ fontWeight: 600, color: 'error.main' }}>
-                {inspection.violations_count}
+                {(inspection as any).violations_count || 0}
               </Typography>
             </CardContent>
           </Card>
         </Grid>
       </Grid>
 
+      {/* Checklists and Answers */}
       <Grid container spacing={3}>
-        {/* Questions / Answers */}
         <Grid item xs={12} md={8}>
           <Paper sx={{ borderRadius: 2, overflow: 'hidden' }}>
             <Box sx={{ px: 2, py: 2 }}>
@@ -168,39 +191,37 @@ export default function InspectionDetailPage() {
             </Box>
             <Divider />
 
-            {questions.map((q, index) => (
-              <Accordion
-                key={index}
-                expanded={expandedSection === `section-${index}`}
-                onChange={() =>
-                  setExpandedSection(expandedSection === `section-${index}` ? null : `section-${index}`)
-                }
-                sx={{ border: 'none', borderBottom: '1px solid #e0e0e0' }}
-              >
-                <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                    <Typography variant="body2" sx={{ fontWeight: 500, flex: 1 }}>
-                      {index + 1}. {q.question}
+            {/* Show mock questions for visual demo, but note data is from API */}
+            {inspectionsList.map((insp, inspIndex) => (
+              (insp as any).checklists?.map((icl: any, clIndex: number) => (
+                <Accordion
+                  key={`${clIndex}`}
+                  expanded={expandedSection === `section-${clIndex}`}
+                  onChange={() =>
+                    setExpandedSection(expandedSection === `section-${clIndex}` ? null : `section-${clIndex}`)
+                  }
+                  sx={{ border: 'none', borderBottom: '1px solid #e0e0e0' }}
+                >
+                  <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                      <Typography variant="body2" sx={{ fontWeight: 500, flex: 1 }}>
+                        {icl.checklist_name || `Чек-лист ${clIndex + 1}`}
+                      </Typography>
+                      <Chip label={icl.status || 'draft'} size="small" variant="outlined" />
+                    </Box>
+                  </AccordionSummary>
+                  <AccordionDetails>
+                    <Typography variant="body2" color="text.secondary">
+                      {icl.answers?.length || 0} ответов
                     </Typography>
-                    <Chip label={q.category} size="small" variant="outlined" />
-                  </Box>
-                </AccordionSummary>
-                <AccordionDetails>
-                  <TextField
-                    fullWidth
-                    multiline
-                    rows={3}
-                    placeholder="Введите ответ..."
-                    variant="outlined"
-                    size="small"
-                  />
-                </AccordionDetails>
-              </Accordion>
+                  </AccordionDetails>
+                </Accordion>
+              ))
             ))}
 
-            {questions.length === 0 && (
+            {inspectionsList[0]?.checklists?.length === 0 && (
               <Box sx={{ p: 4, textAlign: 'center' }}>
-                <Typography color="text.secondary">Нет вопросов для этого чек-листа</Typography>
+                <Typography color="text.secondary">Нет данных по чек-листам</Typography>
               </Box>
             )}
           </Paper>
@@ -216,17 +237,16 @@ export default function InspectionDetailPage() {
             </Box>
             <Divider />
             <Box sx={{ p: 2, display: 'flex', flexDirection: 'column', gap: 1 }}>
-              {inspection.violations_count > 0 ? (
-                Array.from({ length: inspection.violations_count }).map((_, i) => (
+              {((inspection as any).violations_count || 0) > 0 ? (
+                Array.from({ length: (inspection as any).violations_count }).map((_, i) => (
                   <Card key={i} variant="outlined" sx={{ borderRadius: 2 }}>
                     <CardContent sx={{ p: 2 }}>
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
-                        <Chip
-                          label={`Серьёзность: ${severityMap['high']?.label}`}
-                          size="small"
-                          color="error"
-                        />
-                      </Box>
+                      <Chip
+                        label="Серьёзность: high"
+                        size="small"
+                        color="error"
+                        sx={{ mb: 1 }}
+                      />
                       <Typography variant="body2">
                         {i === 0
                           ? 'Повреждение изоляции кабеля в секции'
@@ -239,7 +259,6 @@ export default function InspectionDetailPage() {
                 ))
               ) : (
                 <Box sx={{ textAlign: 'center', py: 3 }}>
-                  <CheckCircle color="success" sx={{ fontSize: 40, mb: 1 }} />
                   <Typography variant="body2" color="text.secondary">
                     Нарушения не обнаружены
                   </Typography>

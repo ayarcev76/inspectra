@@ -1,54 +1,67 @@
-import { BaseEntity, Status } from './common';
+import { BaseEntity } from './common';
 
-export type InspectionStatus = 'scheduled' | 'in_progress' | 'completed' | 'cancelled' | 'overdue';
-export type InspectionType = 'planned' | 'unplanned' | 'recurring' | 'targeted';
+// Inspection types match backend Inspection model
+export type InspectionStatus = 'draft' | 'in_progress' | 'completed' | 'submitted' | 'archived';
+export type ChecklistType = 'repair' | 'hot_work' | 'work_at_height' | 'gas_dangerous' | 'earth_work' | 'lifting' | 'electrical' | 'workspace';
+export type AnswerStatus = 'pass' | 'fail' | 'na';
 
-export interface ChecklistItem {
-  id: string;
-  question: string;
-  category: string;
-  weight: number;
-  required: boolean;
+export interface InspectionChecklist extends BaseEntity {
+  inspection_id: string;
+  checklist_id: string;
+  checklist_type: ChecklistType;
+  status: InspectionStatus;
+  started_at: string | null;
+  completed_at: string | null;
+  // Derived fields from API response
+  checklist_name?: string;
+  answers?: InspectionItemAnswer[];
 }
 
-export interface Answer {
-  id: string;
-  question_id: string;
-  answer: string;
-  comment?: string;
-  file_urls?: string[];
+export interface InspectionItemAnswer extends BaseEntity {
+  inspection_checklist_id: string;
+  checklist_item_id: string;
+  status: AnswerStatus;
+  na_subtype: string | null;
+  comment: string | null;
+  answered_at: string | null;
+  is_offline: boolean;
+  synced_at: string | null;
+  photos?: InspectionPhoto[];
+}
+
+export interface InspectionPhoto extends BaseEntity {
+  answer_id: string;
+  file_url: string;
+  file_size: number | null;
+  mime_type: string | null;
+  latitude: number | null;
+  longitude: number | null;
 }
 
 export interface Inspection extends BaseEntity {
-  title: string;
-  description: string;
-  type: InspectionType;
+  enterprise_id: string;
+  department_id: string | null;
+  primary_inspector_id: string;
+  secondary_inspector_id: string | null;
+  work_order_no: string | null;
+  checklist_types: string[];
   status: InspectionStatus;
-  checklist_id: string;
-  platform_id: string;
-  inspector_id: string;
-  scheduled_date: string;
-  completed_date?: string;
+  started_at: string | null;
+  completed_at: string | null;
+  submitted_at: string | null;
+  // Derived fields from API response
+  title?: string;
+  description?: string;
   score?: number;
-  violations_count: number;
-  answers: Answer[];
+  violations_count?: number;
+  checklists?: InspectionChecklist[];
 }
 
 export interface InspectionCreate {
-  title: string;
-  description: string;
-  type: InspectionType;
-  checklist_id: string;
-  platform_id: string;
-  inspector_id: string;
-  scheduled_date: string;
-}
-
-export interface Violation extends BaseEntity {
-  inspection_id: string;
-  description: string;
-  severity: 'low' | 'medium' | 'high' | 'critical';
-  status: 'open' | 'in_progress' | 'resolved' | 'closed';
-  responsible_person?: string;
-  resolved_date?: string;
+  enterprise_id: string;
+  department_id?: string;
+  primary_inspector_id: string;
+  secondary_inspector_id?: string;
+  work_order_no?: string;
+  checklist_types: string[];
 }

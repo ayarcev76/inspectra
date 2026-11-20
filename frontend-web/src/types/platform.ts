@@ -21,3 +21,20 @@ export interface PlatformCreate {
   contact_person?: string;
   contact_phone?: string;
 }
+
+// Enterprise types (бэкенд модель)
+export interface Enterprise extends BaseEntity {
+  name: string;
+  address: string | null;
+  is_active: boolean;
+  coordinator_id: string | null;
+}
+
+// SubDepartment types (бэкенд модель)
+export interface SubDepartment extends BaseEntity {
+  enterprise_id: string;
+  parent_id: string | null;
+  name: string;
+  order_index: number;
+  is_active: boolean;
+}
