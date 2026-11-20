@@ -8,7 +8,10 @@ class Settings(BaseSettings):
     MINIO_SECRET_KEY: str = "minio123"
     JWT_SECRET: str = "dev-secret-change-in-production"
     JWT_ALGORITHM: str = "HS256"
-    
+    CORS_ORIGINS: str = "http://localhost,http://localhost:5173,http://localhost:3000"
+    debug: bool = False
+    api_port: int = 8000
+
     model_config = {
         "env_file": ".env",
         "extra": "ignore"

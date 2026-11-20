@@ -5,6 +5,7 @@ from fastapi.responses import JSONResponse
 from .core.health import router as health_router
 from .api.v1.router import router as api_router
 from .core.errors import APIError
+from .config import settings
 
 
 app = FastAPI(
@@ -13,7 +14,6 @@ app = FastAPI(
     version="1.0.0",
     docs_url="/docs",
     redoc_url="/redoc",
-    debug=True,
 )
 
 
@@ -46,9 +46,11 @@ async def global_error_handler(request: Request, exc: Exception):
         },
     )
 
+origins = [origin.strip() for origin in settings.CORS_ORIGINS.split(",") if origin.strip()]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

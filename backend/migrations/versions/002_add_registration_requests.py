@@ -1,7 +1,7 @@
 """Add registration_requests table
 
 Revision ID: 002_add_registration_requests
-Revises: 
+Revises: 001_base
 Create Date: 2026-11-20
 
 """
@@ -11,7 +11,7 @@ from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
 revision = '002_add_registration_requests'
-down_revision = None
+down_revision = '001_base'
 branch_labels = None
 depends_on = None
 

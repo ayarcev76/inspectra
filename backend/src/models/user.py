@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, Boolean, ForeignKey
+from sqlalchemy import Column, String, Boolean, ForeignKey, UniqueConstraint as SACheck
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship, Mapped, mapped_column
 import uuid
@@ -27,7 +27,7 @@ class UserRoleEntry(Base, UUIDMixin, TimestampMixin):
     role: Mapped[str] = mapped_column(pg_enum(UserRole), nullable=False)
     
     user: Mapped["User"] = relationship("User", back_populates="user_roles")
-    
+
     __table_args__ = (
-        {"unique_constraints": ["user_id", "role", "enterprise_id"]},
+        SACheck("user_id", "role", "enterprise_id", name="uq_user_role_enterprise"),
     )
