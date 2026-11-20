@@ -1,8 +1,47 @@
 # Inspectra — Прогресс и контекст для продолжения разработки
 
-> Сгенерировано: 20 ноября 2026
+> Сгенерировано: 20 ноября 2026 (обновлено после коммита `2cf2990`)
 
 ---
+
+## Последние изменения (20 ноября 2026, 2cf2990)
+
+### ✅ Система регистрации пользователей и заявок
+
+#### Backend
+- **Новый модуль `registration.py`** — CRUD API для заявок на регистрацию
+  - `GET /api/v1/registration/requests/` — список заявок (admin)
+  - `GET /api/v1/registration/requests/{id}` — деталь заявки
+  - `PATCH /api/v1/registration/requests/{id}/approve` — одобрить
+  - `PATCH /api/v1/registration/requests/{id}/reject` — отклонить
+- **Новая модель `RegistrationRequest`** — заявки на регистрацию с полями: full_name, email, manager_email, enterprise, department, status, comment
+- **Users API улучшен**:
+  - Ответы включают `user_roles` и `manager_email`
+  - Все операции (GET/POST/PUT/DELETE) защищены через `get_admin_user`
+  - Новые роли: `coordinator`, `scheduler`
+  - `hash_password()` для создания пользователей
+- **Auth API**: возвращает `role` в токене
+- **Schemas**: единый `__init__.py` экспортирует все схемы
+
+#### Frontend
+- **RegisterPage** — форма подачи заявки на регистрацию (ФИО, email, руководитель, предприятие, подразделение, роль, комментарий)
+- **RequestsPage** — таблица заявок с:
+  - Пагинацией (10/25/50/100 на странице)
+  - Фильтрами по статусу (all/pending/approved/rejected)
+  - Поиском по ФИО/email
+  - Действиями: одобрить, отклонить (с комментарием), просмотреть детали
+- **Маршруты**: `/register` (публичная), `/requests` (admin only, RouteGuard)
+- **LoginPage**: ссылка "Подать заявку на регистрацию", очистка кэша localStorage
+- **AppLayout**: пункт меню "Заявки" для админов с AssignmentIcon
+- **UsersPage**: реальные API вызовы (mock удалены), поддержка user_roles, новые роли coordinator/scheduler
+- **RouteGuard**: при недостатке прав редирект на `/requests` вместо `/`
+- **authStore**: добавлен `setTokens`, убран mock fallback
+- **client.ts**: default baseURL изменён с `/api` на `/api/v1`
+
+#### Docker / DevOps
+- **nginx entrypoint**: поддерживает переменную `BACKEND_HOST` (по умолчанию `backend`)
+- **docker-compose.yml**: pass `BACKEND_HOST` в nginx контейнер
+- **.gigacode/settings.json**: добавлены разрешённые команды (alembic, netstat, start)
 
 ## О продукте
 
@@ -110,33 +149,40 @@ frontend-web/src/
 #### Функциональность
 | Страница | Что реализовано |
 |----------|-----------------|
-| **Login** | Форма с zod-валидацией, mock-авторизация, redirect если уже залогинен |
+| **Login** | Форма с валидацией, авторизация через реальный API, redirect если уже залогинен, ссылка на регистрацию |
 | **Dashboard** | 4 карточки статистики, таблица последних инспекций, список нарушений, progress bars compliance |
 | **Checklists** | Таблица чек-листов с версиями, статусами, поиском, кнопками действий |
 | **Inspections** | Таблица инспекций с фильтрами по статусу и поиском |
 | **InspectionDetail** | Аккордеон с секциями, вопросами, ответами (pass/fail/na), комментариями |
 | **Platforms** | Дерево иерархии площадок (enterprise → plant/shop → area) |
-| **Users** | CRUD таблица пользователей (admin-only, protected route) |
+| **Users** | CRUD таблица пользователей через реальный API (user_roles, manager_email, роли coordinator/scheduler) |
+| **Register** | Форма подачи заявки на регистрацию (публичная) |
+| **Requests** | Управление заявками на регистрацию: пагинация, фильтры, approve/reject (admin only) |
 
 #### Маршрутизация
 - `src/routes.tsx` — React Router v6, lazy-loaded страницы, protected routes через RouteGuard
 - `/login` — публичная
+- `/register` — публичная (подача заявки на регистрацию)
 - `/`, `/inspections`, `/checklists`, `/platforms` — protected (any auth)
-- `/users` — admin only
+- `/users` — admin/manager only (RouteGuard)
+- `/requests` — admin only (управление заявками)
 
 #### State Management
-- **authStore** — Zustand + persist (localStorage), login/logout, JWT tokens
+- **authStore** — Zustand + persist (localStorage), login/logout, JWT tokens, `setTokens`, убран mock fallback
 - **uiStore** — sidebar collapsed/expanded toggle
 - **toastStore** — notification system с auto-dismiss (4 сек)
 
 #### Навигация
 - **AppLayout** — AppBar (fixed) + Sidebar (permanent/persistent/temporary по breakpoint)
 - Sidebar с фильтрацией по ролям (Admin видит всех, Inspector — без /users)
-- Auto-collapses sidebar on mobile navigation
+- Авто-сворачивание sidebar на мобильных при навигации
+- Пункт меню "Заявки" для администраторов (AssignmentIcon)
 
 #### Конфигурация
 - Vite proxy: `/api` → `http://localhost:8000` (локальная разработка)
 - Axios: JWT interceptor, 401 → logout + redirect to /login
+- Default baseURL: `/api/v1`
+- Docker nginx: поддержка `BACKEND_HOST` env var для проксирования
 - ESLint + Prettier настроены
 - TypeScript strict mode, path aliases `@/` → `src/`
 
@@ -288,6 +334,24 @@ Inspectra/
 |-------|------|----------|
 | `POST` | `/api/v1/auth/login` | JWT login (email+password) |
 | `POST` | `/api/v1/auth/refresh` | Refresh token |
+
+### Регистрация
+| Метод | Путь | Описание |
+|-------|------|----------|
+| `POST` | `/api/v1/registration/requests/` | Создать заявку на регистрацию |
+| `GET` | `/api/v1/registration/requests/` | Список заявок (admin) |
+| `GET` | `/api/v1/registration/requests/{id}` | Детали заявки (admin) |
+| `PATCH` | `/api/v1/registration/requests/{id}/approve` | Одобрить заявку (admin) |
+| `PATCH` | `/api/v1/registration/requests/{id}/reject` | Отклонить заявку (admin) |
+
+### Пользователи
+| Метод | Путь | Описание |
+|-------|------|----------|
+| `GET` | `/api/v1/users/` | Список пользователей (admin, с user_roles) |
+| `GET` | `/api/v1/users/{id}` | Детали пользователя (admin) |
+| `POST` | `/api/v1/users/` | Создать пользователя (admin) |
+| `PUT` | `/api/v1/users/{id}` | Обновить пользователя (admin) |
+| `DELETE` | `/api/v1/users/{id}` | Удалить пользователя (admin) |
 
 ### Чек-листы
 | Метод | Путь | Описание |
