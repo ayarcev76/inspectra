@@ -104,6 +104,17 @@ services:
     networks:
       - inspectra-network
 
+  frontend:
+    build:
+      context: ./frontend-web
+      dockerfile: Dockerfile
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+    networks:
+      - inspectra-network
+
 volumes:
   postgres_data:
   redis_data:
