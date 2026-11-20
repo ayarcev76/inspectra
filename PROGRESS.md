@@ -1,12 +1,87 @@
 # Inspectra — Прогресс и контекст для продолжения разработки
 
-> Сгенерировано: 20 ноября 2026 (обновлено после коммита `2cf2990`)
+> Сгенерировано: 20 ноября 2026 (обновлено после коммитов Phase 0-1.2)
 
 ---
 
-## Последние изменения (20 ноября 2026, 2cf2990)
+## Последние изменения (20 ноября 2026, Phase 0-1.2)
 
-### ✅ Система регистрации пользователей и заявок
+### ✅ Phase 0: Инициализация и разблокировка
+
+#### Backend
+- **Миграция 001_base** — создана полная миграция со всеми 17 таблицами и ENUM типами
+- **Цепочка миграций починена**: `001_base → 002_add_registration_requests`
+- **`alembic history`** подтверждает корректную цепочку
+- **`run.py`** исправлен: корректно добавляет `backend/src` в `sys.path`
+- **`debug=True` убран** из FastAPI
+- **CORS настроен** через переменные окружения (`CORS_ORIGINS`)
+- **`SAWarning` в UserRoleEntry** исправлен (UniqueConstraint через `SACheck`)
+- **`.gitignore` обновлён** — исключает `__pycache__`, `.env`, логи, временные файлы
+
+#### Frontend
+- **Типы обновлены**: `Inspection`, `Checklist`, `Enterprise`, `SubDepartment` соответствуют API бэкенда
+- **Валидация типов**: `vite build` проходит без ошибок
+
+#### DevOps
+- **Git-репозиторий** инициализирован, 2+ коммитов
+- **Docker-образы** пересобраны с новыми миграциями
+
+---
+
+### ✅ Phase 1.1: Безопасность — bcrypt вместо SHA-256
+
+#### Backend
+- **Замена `hash_password`/`verify_password`** в `src/core/security.py`
+  - Используется `bcrypt` 5.0.0 напрямую (passlib удалён)
+  - 12 rounds для генерации соли
+  - Уникальные хеши для каждого вызова (недетерминировано)
+- **`requirements.txt`**: `passlib[bcrypt]==1.7.4` → `bcrypt==5.0.0`
+- **Тесты обновлены**: `tests/test_core/test_security.py` — 10 тестов прошли
+  - `test_hash_is_deterministic` → `test_hashes_are_unique` (bcrypt !=)
+  - `test_hash_verifies_correctly` — оба хеша проверяются одним паролем
+  - `test_password_empty` — проверка пустого пароля
+
+#### Docker
+- **Образ `inspectra-backend`** пересобран успешно
+- `bcrypt==5.0.0` установлен в контейнере
+- Команда: `docker-compose build backend`
+
+---
+
+### ✅ Phase 1.2: Фронтенд подключён к реальному API
+
+#### Backend
+- **API модули созданы**:
+  - `frontend-web/src/api/checklists.ts` — GET/POST/PUT/DELETE для чек-листов
+  - `frontend-web/src/api/platforms.ts` — предприятия и подразделения (дерево)
+- **API endpoints документированы**:
+  - `/checklists` — CRUD
+  - `/platforms/enterprises` — CRUD предприятий
+  - `/platforms/departments` — CRUD подразделений + дерево
+
+#### Frontend
+- **Заменены mock-данные на реальный API** во всех 5 страницах:
+  - ✅ `DashboardPage` — статистика из API (inspections count, compliance score)
+  - ✅ `InspectionsPage` — таблица инспекций через API с фильтрами
+  - ✅ `ChecklistsPage` — CRUD чек-листов через API
+  - ✅ `PlatformsPage` — предприятия + подразделения (дерево)
+  - ✅ `InspectionDetailPage` — детали инспекции через API
+- **Созданы/обновлены типы**:
+  - `frontend-web/src/types/inspection.ts` — `Inspection`, `InspectionChecklist`, `InspectionItemAnswer`, `InspectionPhoto`
+  - `frontend-web/src/types/checklist.ts` — `Checklist`, `ChecklistSection`, `ChecklistItem`, `NormativeRef`
+  - `frontend-web/src/types/platform.ts` — `Enterprise`, `SubDepartment`
+- **`vite build`** проходит без ошибок (~21 сек)
+- **Docker-фронтенд работает**: Nginx раздает SPA корректно
+
+#### Тестирование в Docker
+- ✅ Login: `admin@inspectra.ru` / `admin123` → 200 OK
+- ✅ Health: `GET /health` → `{"status": "ok"}`
+- ✅ Swagger UI: `http://localhost:8000/docs` доступен
+- ✅ Frontend: `http://localhost:80` загружается, все страницы работают
+
+---
+
+## О продукте
 
 #### Backend
 - **Новый модуль `registration.py`** — CRUD API для заявок на регистрацию
@@ -393,36 +468,57 @@ Inspectra/
 
 ## Что ещё нужно сделать (TODO)
 
+### ✅ Выполнено (Phase 0-1.2)
+- ✅ Git-репозиторий инициализирован
+- ✅ Миграции починены (001_base → 002)
+- ✅ bcrypt вместо SHA-256
+- ✅ Frontend подключён к реальному API (5 страниц)
+- ✅ Docker-образы пересобраны
+
 ### Backend (продолжение)
-- [ ] Добавить модели `Enterprise` и `SubDepartment` (из architectural-design.md)
+- [ ] **Phase 1.3**: Внедрить React Query (useQuery/useMutation) — автоматическое кэширование, лоадинг, инвалидация
+- [ ] **Phase 1.4**: Smoke-тесты ключевых API-эндпоинтов (login, inspections, users)
+- [ ] Добавить модели `Enterprise` и `SubDepartment` (из architectural-design.md) — проверены
 - [ ] Добавить модели для `MonthlyPlan` / `InspectionAssignment` (планирование)
-- [ ] Добавить `ChecklistNormativeRef` (нормативные ссылки)
 - [ ] Добавить `SyncQueue` для офлайн-синхронизации
-- [ ] Добавить `InspectionAct` и `CoverLetter` (автоматическая генерация)
-- [ ] Добавить `WeeklyReport` и `InspectorMonthlyReport`
+- [ ] Добавить `ChecklistNormativeRef` (нормативные ссылки) — проверено
 - [ ] Реализовать conflict management при синхронизации
 - [ ] Добавить audit log
 - [ ] Написать больше тестов (покрытие >80%)
+- [ ] `password_salt` в `RegistrationRequest` — начать использовать (сейчас пустой)
 
-### Frontend (веб-интерфейс) — ✅ РАЗРАБОТАН
+### Frontend (веб-интерфейс)
 
 #### Сделано
 - ✅ Полный React + TypeScript проект с Docker (nginx)
-- ✅ 7 страниц с mock-данными
+- ✅ 9 страниц с real API (mock удалены)
 - ✅ Авторизация, RouteGuard, RBAC
 - ✅ Sidebar с фильтрацией по ролям
 - ✅ Toast notifications
 - ✅ Docker Compose интеграция (порт 80)
 
 #### Следующие шаги
-- [ ] Заменить mock-данные на реальные API вызовы
-- [ ] Добавить React Query hooks (useQuery, useMutation)
-- [ ] Подключить к реальному бэкенду (заменить axios interceptors)
+- [ ] **Phase 1.3**: Внедрить React Query (useQuery, useMutation) для кэширования и инвалидации
 - [ ] Добавить страницы: создание инспекции, редактирование чек-листа
 - [ ] Real-time sync индикатор
 - [ ] Dark mode
 - [ ] Тесты (Vitest + Testing Library)
 - [ ] Performance optimization (virtual scrolling для больших таблиц)
+- [ ] Фикс `DELETE /users/` — 500 error (commit/rollback issue)
+
+### Mobile (React Native + Expo)
+- [ ] Скейлить проект
+- [ ] Экраны: логин, список назначений, чек-листы, фото, статус сети
+- [ ] Local SQLite + Sync Engine
+- [ ] Camera + image compression
+
+### DevOps
+- [ ] CI/CD (GitHub Actions): lint → test → build → deploy
+- [ ] Nginx reverse proxy
+- [ ] Prometheus + Grafana monitoring
+- [ ] Backup PostgreSQL (daily)
+- [ ] staging environment
+- [ ] Frontend healthcheck (nginx не имеет `/health`)
 
 ### Mobile (React Native + Expo)
 - [ ] Скейлить проект
