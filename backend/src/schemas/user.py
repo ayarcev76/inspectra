@@ -19,6 +19,7 @@ class UserUpdate(BaseModel):
     email: Optional[str] = None
     manager_email: Optional[str] = None
     is_active: Optional[bool] = None
+    role: Optional[str] = None
 
 
 class UserOut(BaseModel):

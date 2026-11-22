@@ -1,10 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
-from typing import List
+from typing import List, Any
 from uuid import UUID
 
 from ...core.dependencies import get_db
+from ...api.deps import get_current_user
 from ...models.checklist import (
     Checklist, ChecklistSection, ChecklistItem,
     ChecklistNormativeRef, ChecklistItemFlags, ChecklistItemTimeEstimate
@@ -25,6 +26,7 @@ async def list_checklists(
     limit: int = 100,
     is_active: bool = None,
     db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
 ):
     """Список чек-листов."""
     stmt = select(Checklist)
@@ -45,7 +47,11 @@ async def list_checklists(
 
 
 @router.get("/{checklist_id}", response_model=ChecklistOut)
-async def get_checklist(checklist_id: str, db: AsyncSession = Depends(get_db)):
+async def get_checklist(
+    checklist_id: str,
+    db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
+):
     """Получить чек-лист по ID вместе с разделами и пунктами."""
     checklist = await db.get(Checklist, UUID(checklist_id))
     if not checklist:
@@ -57,6 +63,7 @@ async def get_checklist(checklist_id: str, db: AsyncSession = Depends(get_db)):
 async def create_checklist(
     body: ChecklistCreate,
     db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
 ):
     """Создать чек-лист с разделами и пунктами."""
     checklist = Checklist(
@@ -130,6 +137,7 @@ async def update_checklist(
     checklist_id: str,
     body: ChecklistUpdate,
     db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
 ):
     """Обновить чек-лист."""
     checklist = await db.get(Checklist, UUID(checklist_id))
@@ -145,7 +153,11 @@ async def update_checklist(
 
 
 @router.delete("/{checklist_id}", status_code=204)
-async def delete_checklist(checklist_id: str, db: AsyncSession = Depends(get_db)):
+async def delete_checklist(
+    checklist_id: str,
+    db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
+):
     """Удалить чек-лист."""
     checklist = await db.get(Checklist, UUID(checklist_id))
     if not checklist:
@@ -160,6 +172,7 @@ async def create_section(
     checklist_id: str,
     body: ChecklistSectionCreate,
     db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
 ):
     """Добавить раздел в чек-лист."""
     checklist = await db.get(Checklist, UUID(checklist_id))
@@ -185,6 +198,7 @@ async def create_item(
     section_id: str,
     body: ChecklistItemCreate,
     db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
 ):
     """Добавить пункт в раздел."""
     section = await db.get(ChecklistSection, UUID(section_id))

@@ -1,10 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
-from typing import List
+from typing import Any, List
 from uuid import UUID
 
 from ...core.dependencies import get_db
+from ...api.deps import get_current_user
 from ...models.inspection import Enterprise, SubDepartment
 from ...schemas.inspection import (
     EnterpriseCreate, EnterpriseUpdate, EnterpriseOut,
@@ -18,6 +19,7 @@ router = APIRouter(prefix="/platforms")
 async def list_enterprises(
     active_only: bool = True,
     db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
 ):
     """Список предприятий (дерево)."""
     stmt = select(Enterprise).order_by(Enterprise.name)
@@ -30,7 +32,11 @@ async def list_enterprises(
 
 
 @router.get("/enterprises/{enterprise_id}", response_model=EnterpriseOut)
-async def get_enterprise(enterprise_id: str, db: AsyncSession = Depends(get_db)):
+async def get_enterprise(
+    enterprise_id: str,
+    db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
+):
     """Получить предприятие по ID."""
     enterprise = await db.get(Enterprise, UUID(enterprise_id))
     if not enterprise:
@@ -39,7 +45,11 @@ async def get_enterprise(enterprise_id: str, db: AsyncSession = Depends(get_db))
 
 
 @router.post("/enterprises/", response_model=EnterpriseOut, status_code=201)
-async def create_enterprise(body: EnterpriseCreate, db: AsyncSession = Depends(get_db)):
+async def create_enterprise(
+    body: EnterpriseCreate,
+    db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
+):
     """Создать предприятие."""
     enterprise = Enterprise(name=body.name, address=body.address)
     db.add(enterprise)
@@ -53,6 +63,7 @@ async def update_enterprise(
     enterprise_id: str,
     body: EnterpriseUpdate,
     db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
 ):
     """Обновить предприятие."""
     enterprise = await db.get(Enterprise, UUID(enterprise_id))
@@ -72,6 +83,7 @@ async def list_departments(
     enterprise_id: str = None,
     active_only: bool = True,
     db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
 ):
     """Список подразделений с фильтром по предприятию."""
     stmt = select(SubDepartment).order_by(SubDepartment.enterprise_id, SubDepartment.order_index)
@@ -86,7 +98,11 @@ async def list_departments(
 
 
 @router.get("/departments/tree", response_model=List[dict])
-async def get_departments_tree(enterprise_id: str, db: AsyncSession = Depends(get_db)):
+async def get_departments_tree(
+    enterprise_id: str,
+    db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
+):
     """Получить иерархию подразделений (дерево)."""
     result = await db.execute(
         select(SubDepartment)
@@ -121,7 +137,11 @@ async def get_departments_tree(enterprise_id: str, db: AsyncSession = Depends(ge
 
 
 @router.post("/departments/", response_model=SubDepartmentOut, status_code=201)
-async def create_department(body: SubDepartmentCreate, db: AsyncSession = Depends(get_db)):
+async def create_department(
+    body: SubDepartmentCreate,
+    db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
+):
     """Создать подразделение."""
     dept = SubDepartment(
         enterprise_id=UUID(body.enterprise_id),

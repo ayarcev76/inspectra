@@ -10,7 +10,7 @@ ROUNDS = 12
 
 def hash_password(password: str) -> str:
     """Хеширует пароль с помощью bcrypt.
-    
+
     Возвращает строку в формате '$2b$12$...' (совместима с passlib).
     """
     password_bytes = password.encode("utf-8")
@@ -21,7 +21,7 @@ def hash_password(password: str) -> str:
 
 def verify_password(plain: str, hashed: str) -> bool:
     """Проверяет пароль против bcrypt-хеша.
-    
+
     Обрезает пароль до 72 символов (ограничение bcrypt).
     """
     password_bytes = plain.encode("utf-8")
@@ -34,13 +34,13 @@ def verify_password(plain: str, hashed: str) -> bool:
 
 def create_access_token(data: dict) -> str:
     to_encode = data.copy()
-    expire = datetime.utcnow() + timedelta(minutes=15)
+    expire = datetime.utcnow() + timedelta(minutes=settings.JWT_ACCESS_TOKEN_MINUTES)
     to_encode.update({"exp": expire})
     return jwt.encode(to_encode, settings.JWT_SECRET, algorithm=settings.JWT_ALGORITHM)
 
 
 def create_refresh_token(data: dict) -> str:
     to_encode = data.copy()
-    expire = datetime.utcnow() + timedelta(days=7)
+    expire = datetime.utcnow() + timedelta(days=settings.JWT_REFRESH_TOKEN_DAYS)
     to_encode.update({"exp": expire})
     return jwt.encode(to_encode, settings.JWT_SECRET, algorithm=settings.JWT_ALGORITHM)

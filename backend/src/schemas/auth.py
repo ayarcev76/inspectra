@@ -16,3 +16,8 @@ class TokenResponse(BaseModel):
 
 class RefreshRequest(BaseModel):
     refresh_token: str
+
+
+class LogoutRequest(BaseModel):
+    """Запрос на выход — передаётся refresh_token для инвалидации."""
+    refresh_token: str

@@ -1,5 +1,54 @@
-import axios from 'axios';
+import axios, { AxiosRequestConfig, InternalAxiosRequestConfig } from 'axios';
 import { authStore } from '@/stores/authStore';
+import { refreshToken } from '@/api/auth';
+
+/**
+ * Флаг: не рефрешим токен, если сам запрос — это уже /auth/refresh.
+ * Также защищает от нескольких concurrent refresh-запросов.
+ */
+let isRefreshing = false;
+/** Очередь ожидающих запросов, пока идёт refresh */
+let failedQueue: Array<{
+  resolve: (value?: unknown) => void;
+  reject: (reason?: unknown) => void;
+}> = [];
+
+/**
+ * Обрабатывает очередь запросов, которые упали из-за просроченного токена.
+ * Либо резолвит их с обновлённым ответом, либо режектит.
+ */
+function processQueue(error: Error | null, token: string | null = null): void {
+  failedQueue.forEach((prom) => {
+    if (error) {
+      prom.reject(error);
+    } else {
+      prom.resolve(token);
+    }
+  });
+  failedQueue = [];
+}
+
+/** Обновляет access token через refresh token. */
+async function refreshAccessToken(): Promise<string | null> {
+  const currentRefreshToken = authStore.getState().refreshToken;
+  if (!currentRefreshToken) {
+    return null;
+  }
+
+  try {
+    const response = await refreshToken(currentRefreshToken);
+    authStore.getState().setTokens({
+      access_token: response.access_token,
+      refresh_token: response.refresh_token,
+    });
+    return response.access_token;
+  } catch {
+    // Refresh провалился — выбрасываем на логин
+    authStore.getState().logout();
+    window.location.href = '/login';
+    return null;
+  }
+}
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || '/api/v1',
@@ -9,7 +58,7 @@ const api = axios.create({
   },
 });
 
-api.interceptors.request.use((config) => {
+api.interceptors.request.use(async (config: InternalAxiosRequestConfig) => {
   const token = authStore.getState().accessToken;
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
@@ -19,11 +68,52 @@ api.interceptors.request.use((config) => {
 
 api.interceptors.response.use(
   (response) => response,
-  (error) => {
-    if (error.response?.status === 401) {
-      authStore.getState().logout();
-      window.location.href = '/login';
+  async (error) => {
+    const originalRequest: AxiosRequestConfig & { _retry?: boolean } = error.config;
+
+    // Если 401 и это не уже повторный запрос — пробуем refresh
+    if (error.response?.status === 401 && !originalRequest._retry) {
+      // Не рефрешим, если запрос к самому auth/refresh
+      if (originalRequest.url?.includes('/auth/refresh')) {
+        authStore.getState().logout();
+        window.location.href = '/login';
+        return Promise.reject(error);
+      }
+
+      if (isRefreshing) {
+        // Кто-то уже рефрешит — добавляем в очередь
+        return new Promise((resolve, reject) => {
+          failedQueue.push({ resolve, reject });
+        })
+          .then((token) => {
+            if (originalRequest.headers) {
+              originalRequest.headers.Authorization = `Bearer ${token}`;
+            }
+            return api(originalRequest);
+          })
+          .catch((err) => Promise.reject(err));
+      }
+
+      originalRequest._retry = true;
+      isRefreshing = true;
+
+      try {
+        const newToken = await refreshAccessToken();
+        processQueue(null, newToken);
+
+        if (newToken) {
+          originalRequest.headers.Authorization = `Bearer ${newToken}`;
+          return api(originalRequest);
+        }
+      } catch (refreshError) {
+        // refresh провалился — processQueue уже вызвали с ошибкой через logout
+        processQueue(refreshError as Error, null);
+        return Promise.reject(error);
+      } finally {
+        isRefreshing = false;
+      }
     }
+
     return Promise.reject(error);
   }
 );

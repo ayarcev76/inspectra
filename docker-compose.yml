@@ -64,6 +64,10 @@ services:
       MINIO_ENDPOINT: minio:9000
       MINIO_ACCESS_KEY: minio
       MINIO_SECRET_KEY: minio123
+      JWT_SECRET: aef5fc76c10a9bddf21d458ad699b2bc5f7cd7df66b73cb42cbeb190df2eb804
+      JWT_ALGORITHM: HS256
+      JWT_ACCESS_TOKEN_MINUTES: "15"
+      JWT_REFRESH_TOKEN_DAYS: "7"
     depends_on:
       postgres:
         condition: service_healthy
@@ -85,6 +89,10 @@ services:
       MINIO_ENDPOINT: minio:9000
       MINIO_ACCESS_KEY: minio
       MINIO_SECRET_KEY: minio123
+      JWT_SECRET: aef5fc76c10a9bddf21d458ad699b2bc5f7cd7df66b73cb42cbeb190df2eb804
+      JWT_ALGORITHM: HS256
+      JWT_ACCESS_TOKEN_MINUTES: "15"
+      JWT_REFRESH_TOKEN_DAYS: "7"
     depends_on:
       - backend
       - redis

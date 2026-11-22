@@ -1,10 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
-from typing import List
+from typing import Any, List
 from uuid import UUID
 
 from ...core.dependencies import get_db
+from ...api.deps import get_current_user
 from ...models.inspection import InspectionItemAnswer, InspectionPhoto
 from ...schemas.media import PhotoUploadRequest, PhotoPresignedRequest
 from ...schemas.inspection import PhotoOut
@@ -17,6 +18,7 @@ async def upload_photo(
     answer_id: str = Form(...),
     file: UploadFile = File(...),
     db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
 ):
     """Загрузка фото к ответу на пункт чек-листа."""
     answer = await db.get(InspectionItemAnswer, UUID(answer_id))
@@ -40,7 +42,10 @@ async def upload_photo(
 
 
 @router.get("/presigned", response_model=dict)
-async def get_presigned_url(body: PhotoPresignedRequest):
+async def get_presigned_url(
+    body: PhotoPresignedRequest,
+    user: Any = Depends(get_current_user),
+):
     """Получить presigned URL для загрузки в MinIO."""
     # В production здесь будет генерация presigned URL через minio.Client
     return {
@@ -54,6 +59,7 @@ async def get_presigned_url(body: PhotoPresignedRequest):
 async def get_answer_photos(
     answer_id: str,
     db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
 ):
     """Получить все фото для ответа."""
     result = await db.execute(

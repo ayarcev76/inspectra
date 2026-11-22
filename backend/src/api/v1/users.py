@@ -137,15 +137,32 @@ async def update_user(
     if not user:
         raise HTTPException(status_code=404, detail="Пользователь не найден")
 
+    new_role = body.role if body.role else None
+
     for field, value in body.model_dump(exclude_none=True).items():
+        if field == "role":
+            continue  # handled separately
         setattr(user, field, value)
 
-    await db.flush()
-    await db.commit()
-    await db.refresh(user)
+    # Обновляем роль отдельно
+    if new_role is not None:
+        if user.user_roles:
+            user.user_roles[0].role = new_role
+        else:
+            role_entry = UserRoleEntry(
+                user_id=user.id,
+                role=new_role,
+            )
+            db.add(role_entry)
 
-    # После refresh user.user_roles может быть загружено
-    return _user_dict(user)
+    await db.commit()
+
+    # Перегрузим пользователя с ролями
+    updated_user = await _get_user_with_roles(db, UUID(user_id))
+    if not updated_user:
+        raise HTTPException(status_code=404, detail="Пользователь не найден")
+
+    return _user_dict(updated_user)
 
 
 @router.delete("/{user_id}", status_code=204)

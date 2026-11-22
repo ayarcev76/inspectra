@@ -1,11 +1,12 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
-from typing import List, Optional
+from typing import List, Optional, Any
 from uuid import UUID
 from datetime import datetime, timedelta
 
 from ...core.dependencies import get_db
+from ...api.deps import get_current_user
 from ...models.inspection import (
     Inspection, InspectionItemAnswer, InspectionPhoto,
     InspectionAssignment, MonthlyPlan, MonthlyPlanItem,
@@ -20,6 +21,7 @@ router = APIRouter(prefix="/reports")
 async def get_weekly_report(
     week_start: str,
     db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
 ):
     """
     Получить сводку за неделю (отчетный период: понедельник — воскресенье).
@@ -90,9 +92,10 @@ async def get_weekly_report(
 @router.get("/monthly/inspector/{inspector_id}")
 async def get_inspector_monthly_report(
     inspector_id: str,
-    year: int = None,
-    month: int = None,
+    year: Optional[int] = None,
+    month: Optional[int] = None,
     db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
 ):
     """
     Получить ежемесячный отчёт инспектора.
@@ -164,7 +167,10 @@ async def get_inspector_monthly_report(
 
 
 @router.get("/dashboard/summary")
-async def get_dashboard_summary(db: AsyncSession = Depends(get_db)):
+async def get_dashboard_summary(
+    db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
+):
     """Сводная статистика для дашборда руководителя."""
     # Общее количество инспекций по статусам
     result = await db.execute(

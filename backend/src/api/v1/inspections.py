@@ -1,10 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
-from typing import List
+from typing import List, Any
 from uuid import UUID
 
 from ...core.dependencies import get_db
+from ...api.deps import get_current_user
 from ...models.inspection import (
     Inspection, InspectionChecklist, InspectionItemAnswer, InspectionPhoto,
     InspectionAssignment, MonthlyPlan, MonthlyPlanItem, Enterprise, SubDepartment
@@ -33,6 +34,7 @@ async def list_inspections(
     enterprise_id: str = None,
     inspector_id: str = None,
     db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
 ):
     """Список инспекций с фильтрацией."""
     stmt = select(Inspection)
@@ -59,7 +61,11 @@ async def list_inspections(
 
 
 @router.get("/{inspection_id}", response_model=InspectionOut)
-async def get_inspection(inspection_id: str, db: AsyncSession = Depends(get_db)):
+async def get_inspection(
+    inspection_id: str,
+    db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
+):
     """Получить инспекцию по ID."""
     inspection = await db.get(Inspection, UUID(inspection_id))
     if not inspection:
@@ -71,6 +77,7 @@ async def get_inspection(inspection_id: str, db: AsyncSession = Depends(get_db))
 async def create_inspection(
     body: InspectionCreate,
     db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
 ):
     """Создать инспекцию."""
     inspection = Inspection(
@@ -104,6 +111,7 @@ async def update_inspection(
     inspection_id: str,
     body: InspectionUpdate,
     db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
 ):
     """Обновить инспекцию."""
     inspection = await db.get(Inspection, UUID(inspection_id))
@@ -121,7 +129,11 @@ async def update_inspection(
 
 
 @router.post("/{inspection_id}/start", response_model=InspectionOut)
-async def start_inspection(inspection_id: str, db: AsyncSession = Depends(get_db)):
+async def start_inspection(
+    inspection_id: str,
+    db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
+):
     """Начать инспекцию (статус: in_progress)."""
     inspection = await db.get(Inspection, UUID(inspection_id))
     if not inspection:
@@ -139,7 +151,11 @@ async def start_inspection(inspection_id: str, db: AsyncSession = Depends(get_db
 
 
 @router.post("/{inspection_id}/complete", response_model=InspectionOut)
-async def complete_inspection(inspection_id: str, db: AsyncSession = Depends(get_db)):
+async def complete_inspection(
+    inspection_id: str,
+    db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
+):
     """Завершить инспекцию (статус: completed)."""
     inspection = await db.get(Inspection, UUID(inspection_id))
     if not inspection:
@@ -162,6 +178,7 @@ async def sync_answers(
     inspection_id: str,
     body: InspectionItemAnswerBulkCreate,
     db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
 ):
     """Пакетная отправка ответов с мобильного (batch sync)."""
     inspection = await db.get(Inspection, UUID(inspection_id))
@@ -210,6 +227,7 @@ async def list_assignments(
     skip: int = 0,
     limit: int = 100,
     db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
 ):
     """Список назначений инспекций."""
     stmt = select(InspectionAssignment)
@@ -239,6 +257,7 @@ async def list_assignments(
 async def create_assignment(
     body: InspectionAssignmentCreate,
     db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
 ):
     """Создать назначение инспекции."""
     assignment = InspectionAssignment(
@@ -261,6 +280,7 @@ async def update_assignment(
     assignment_id: str,
     body: InspectionAssignmentUpdate,
     db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
 ):
     """Обновить назначение."""
     assignment = await db.get(InspectionAssignment, UUID(assignment_id))
@@ -276,7 +296,11 @@ async def update_assignment(
 
 
 @router.delete("/assignments/{assignment_id}", status_code=204)
-async def delete_assignment(assignment_id: str, db: AsyncSession = Depends(get_db)):
+async def delete_assignment(
+    assignment_id: str,
+    db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
+):
     """Удалить назначение."""
     assignment = await db.get(InspectionAssignment, UUID(assignment_id))
     if not assignment:
@@ -291,6 +315,7 @@ async def list_plans(
     year: int = None,
     month: int = None,
     db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
 ):
     """Список месячных планов."""
     stmt = select(MonthlyPlan).order_by(MonthlyPlan.year.desc(), MonthlyPlan.month.desc())
@@ -305,7 +330,11 @@ async def list_plans(
 
 
 @router.post("/plans/", response_model=MonthlyPlanOut, status_code=201)
-async def create_plan(body: MonthlyPlanCreate, db: AsyncSession = Depends(get_db)):
+async def create_plan(
+    body: MonthlyPlanCreate,
+    db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
+):
     """Создать месячный план."""
     plan = MonthlyPlan(
         year=body.year,
@@ -331,14 +360,21 @@ async def create_plan(body: MonthlyPlanCreate, db: AsyncSession = Depends(get_db
 # === Enterprises ===
 
 @router.get("/enterprises/", response_model=List[EnterpriseOut])
-async def list_enterprises(db: AsyncSession = Depends(get_db)):
+async def list_enterprises(
+    db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
+):
     """Список предприятий."""
     result = await db.execute(select(Enterprise).order_by(Enterprise.name))
     return result.scalars().all()
 
 
 @router.post("/enterprises/", response_model=EnterpriseOut, status_code=201)
-async def create_enterprise(body: EnterpriseCreate, db: AsyncSession = Depends(get_db)):
+async def create_enterprise(
+    body: EnterpriseCreate,
+    db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
+):
     """Создать предприятие."""
     enterprise = Enterprise(name=body.name, address=body.address)
     db.add(enterprise)
@@ -353,6 +389,7 @@ async def create_enterprise(body: EnterpriseCreate, db: AsyncSession = Depends(g
 async def list_departments(
     enterprise_id: str = None,
     db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
 ):
     """Список подразделений."""
     stmt = select(SubDepartment).order_by(SubDepartment.order_index)
@@ -364,7 +401,11 @@ async def list_departments(
 
 
 @router.post("/departments/", response_model=SubDepartmentOut, status_code=201)
-async def create_department(body: SubDepartmentCreate, db: AsyncSession = Depends(get_db)):
+async def create_department(
+    body: SubDepartmentCreate,
+    db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
+):
     """Создать подразделение."""
     dept = SubDepartment(
         enterprise_id=UUID(body.enterprise_id),

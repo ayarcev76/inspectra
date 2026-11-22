@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Paper,
   Typography,
@@ -35,7 +35,6 @@ import {
 import { authStore } from '@/stores/authStore';
 import { toastStore } from '@/stores/toastStore';
 
-// Types for real API
 interface User {
   id: string;
   email: string;
@@ -69,14 +68,16 @@ export default function UsersPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [users, setUsers] = useState<User[]>([]);
-  const [refreshCounter, setRefreshCounter] = useState(0);
   const [total, setTotal] = useState(0);
 
-  // Form state for dialog
+  // Form values
   const [formName, setFormName] = useState('');
   const [formEmail, setFormEmail] = useState('');
   const [formPassword, setFormPassword] = useState('');
   const [formRole, setFormRole] = useState('inspector');
+
+  // Ref to track which user we're editing
+  const editingUserIdRef = useRef<string | null>(null);
 
   const fetchUsers = useCallback(async () => {
     setIsLoading(true);
@@ -108,9 +109,7 @@ export default function UsersPage() {
     fetchUsers();
   }, [fetchUsers]);
 
-  // Функция для обновления после действий
   const refreshList = useCallback(() => {
-    setRefreshCounter(prev => prev + 1);
     fetchUsers();
   }, [fetchUsers]);
 
@@ -125,25 +124,34 @@ export default function UsersPage() {
     return matchesSearch && matchesRole;
   });
 
-  const handleOpenDialog = (user?: User) => {
-    setSelectedUser(user ?? null);
-    if (user) {
-      setFormName(user.full_name);
-      setFormEmail(user.email);
-      setFormPassword('');
-      setFormRole(user.user_roles[0]?.role || 'inspector');
-    } else {
-      setFormName('');
-      setFormEmail('');
-      setFormPassword('');
-      setFormRole('inspector');
-    }
+  const openEditDialog = (user: User) => {
+    // Очищаем поиск ПРИ ОТКРЫТИИ — чтобы предыдущий поиск не мешал
+    setSearch('');
+    editingUserIdRef.current = user.id;
+    setSelectedUser(user);
+    setFormName(user.full_name);
+    setFormEmail(user.email);
+    setFormPassword('');
+    setFormRole(user.user_roles[0]?.role || 'inspector');
     setOpenDialog(true);
   };
 
-  const handleCloseDialog = () => {
+  const openAddDialog = () => {
+    setSearch('');
+    editingUserIdRef.current = null;
+    setSelectedUser(null);
+    setFormName('');
+    setFormEmail('');
+    setFormPassword('');
+    setFormRole('inspector');
+    setOpenDialog(true);
+  };
+
+  const closeDialog = () => {
     setOpenDialog(false);
     setSelectedUser(null);
+    editingUserIdRef.current = null;
+    // НЕ очищаем search — чтобы не сбрасывать текущий поиск
   };
 
   const handleSave = async () => {
@@ -155,24 +163,40 @@ export default function UsersPage() {
     setIsSubmitting(true);
     try {
       const token = authStore.getState().accessToken;
-      if (!token) return;
+      if (!token) {
+        toastStore.getState().addToast({ message: 'Сессия истекла', type: 'error' });
+        setIsSubmitting(false);
+        return;
+      }
 
-      if (selectedUser) {
-        // Update existing user
-        const response = await fetch(`/api/v1/users/${selectedUser.id}`, {
+      if (editingUserIdRef.current) {
+        // Обновление
+        const response = await fetch(`/api/v1/users/${editingUserIdRef.current}`, {
           method: 'PUT',
           headers: {
             'Authorization': `Bearer ${token}`,
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({ full_name: formName, email: formEmail }),
+          body: JSON.stringify({
+            full_name: formName,
+            email: formEmail,
+            role: formRole,
+          }),
         });
 
-        if (!response.ok) throw new Error('Ошибка при обновлении пользователя');
+        if (!response.ok) {
+          const text = await response.text();
+          let msg = `HTTP ${response.status}`;
+          try { msg = JSON.parse(text).error?.message || text; } catch {}
+          alert(`Ошибка обновления: ${msg}`);
+          setIsSubmitting(false);
+          return;
+        }
       } else {
-        // Create new user
+        // Создание
         if (!formPassword) {
           toastStore.getState().addToast({ message: 'Введите пароль для нового пользователя', type: 'warning' });
+          setIsSubmitting(false);
           return;
         }
 
@@ -189,20 +213,28 @@ export default function UsersPage() {
           }),
         });
 
-        if (!response.ok) throw new Error('Ошибка при создании пользователя');
+        if (!response.ok) {
+          const text = await response.text();
+          let msg = `HTTP ${response.status}`;
+          try { msg = JSON.parse(text).error?.message || text; } catch {}
+          alert(`Ошибка создания: ${msg}`);
+          setIsSubmitting(false);
+          return;
+        }
       }
 
       toastStore.getState().addToast({
-        message: selectedUser ? 'Пользователь обновлён' : 'Пользователь создан',
+        message: editingUserIdRef.current ? 'Пользователь обновлён' : 'Пользователь создан',
         type: 'success',
       });
+      closeDialog();
       refreshList();
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Ошибка сохранения';
-      toastStore.getState().addToast({ message, type: 'error' });
+      console.error('handleSave error:', err);
+      alert(`Ошибка: ${message}`);
     } finally {
       setIsSubmitting(false);
-      handleCloseDialog();
     }
   };
 
@@ -215,9 +247,7 @@ export default function UsersPage() {
 
       const response = await fetch(`/api/v1/users/${user.id}`, {
         method: 'DELETE',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-        },
+        headers: { 'Authorization': `Bearer ${token}` },
       });
 
       if (!response.ok) throw new Error('Ошибка при удалении пользователя');
@@ -239,10 +269,8 @@ export default function UsersPage() {
         <Button
           variant="contained"
           startIcon={<AddIcon />}
-          onClick={() => handleOpenDialog()}
-          sx={{
-            background: `linear-gradient(135deg, #1976d2 0%, #1565c0 100%)`,
-          }}
+          onClick={openAddDialog}
+          sx={{ background: `linear-gradient(135deg, #1976d2 0%, #1565c0 100%)` }}
         >
           Добавить пользователя
         </Button>
@@ -253,7 +281,11 @@ export default function UsersPage() {
           <TextField
             placeholder="Поиск по имени или email..."
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              const val = e.target.value;
+              console.log('[UsersPage] search onChange:', JSON.stringify({ val }));
+              setSearch(val);
+            }}
             size="small"
             sx={{ flex: 1, minWidth: 250 }}
             InputProps={{
@@ -308,97 +340,99 @@ export default function UsersPage() {
                   </TableCell>
                 </TableRow>
               ) : (
-                filtered.map((user) => {
-                  const userRole = user.user_roles[0]?.role || 'viewer';
-                  return (
-                    <TableRow key={user.id} hover>
-                      <TableCell>
-                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                          <Box
-                            sx={{
-                              width: 36,
-                              height: 36,
-                              borderRadius: '50%',
-                              backgroundColor: (theme) => `${theme.palette.primary.main}20`,
-                              color: (theme) => theme.palette.primary.main,
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              fontWeight: 600,
-                              fontSize: '0.875rem',
-                            }}
-                          >
-                            {user.full_name.charAt(0).toUpperCase()}
-                          </Box>
-                          <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                            {user.full_name}
-                          </Typography>
+                filtered.map((user) => (
+                  <TableRow key={user.id} hover>
+                    <TableCell>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                        <Box
+                          sx={{
+                            width: 36,
+                            height: 36,
+                            borderRadius: '50%',
+                            backgroundColor: (theme) => `${theme.palette.primary.main}20`,
+                            color: (theme) => theme.palette.primary.main,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            fontWeight: 600,
+                            fontSize: '0.875rem',
+                          }}
+                        >
+                          {user.full_name.charAt(0).toUpperCase()}
                         </Box>
-                      </TableCell>
-                      <TableCell>
-                        <Typography variant="body2">{user.email}</Typography>
-                        {user.manager_email && (
-                          <Typography variant="caption" color="text.secondary">
-                            Рук: {user.manager_email}
-                          </Typography>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <Chip
-                          label={roleLabels[userRole] || userRole}
-                          size="small"
-                          variant="outlined"
-                        />
-                      </TableCell>
-                      <TableCell>
-                        <Chip
-                          label={user.is_active ? 'Активен' : 'Заблокирован'}
-                          size="small"
-                          color={user.is_active ? 'success' : 'error'}
-                        />
-                      </TableCell>
-                      <TableCell>
-                        <Typography variant="body2" color="text.secondary">
-                          {new Date(user.created_at).toLocaleDateString('ru-RU')}
+                        <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                          {user.full_name}
                         </Typography>
-                      </TableCell>
-                      <TableCell align="right">
-                        <IconButton size="small" onClick={() => handleOpenDialog(user)}>
-                          <EditIcon fontSize="small" />
-                        </IconButton>
-                        <IconButton size="small" color="error" onClick={() => handleDelete(user)}>
-                          <DeleteIcon fontSize="small" />
-                        </IconButton>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })
+                      </Box>
+                    </TableCell>
+                    <TableCell>
+                      <Typography variant="body2">{user.email}</Typography>
+                      {user.manager_email && (
+                        <Typography variant="caption" color="text.secondary">
+                          Рук: {user.manager_email}
+                        </Typography>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <Chip
+                        label={roleLabels[user.user_roles[0]?.role || 'viewer'] || 'viewer'}
+                        size="small"
+                        variant="outlined"
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <Chip
+                        label={user.is_active ? 'Активен' : 'Заблокирован'}
+                        size="small"
+                        color={user.is_active ? 'success' : 'error'}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <Typography variant="body2" color="text.secondary">
+                        {new Date(user.created_at).toLocaleDateString('ru-RU')}
+                      </Typography>
+                    </TableCell>
+                    <TableCell align="right">
+                      <IconButton size="small" onClick={() => openEditDialog(user)}>
+                        <EditIcon fontSize="small" />
+                      </IconButton>
+                      <IconButton size="small" color="error" onClick={() => handleDelete(user)}>
+                        <DeleteIcon fontSize="small" />
+                      </IconButton>
+                    </TableCell>
+                  </TableRow>
+                ))
               )}
             </TableBody>
           </Table>
         </TableContainer>
       </Paper>
 
-      {/* Dialog */}
-      <Dialog open={openDialog} onClose={handleCloseDialog} maxWidth="sm" fullWidth>
+      <Dialog key={`dialog-${openDialog}-${Date.now()}`} open={openDialog} onClose={closeDialog} maxWidth="sm" fullWidth>
         <DialogTitle>
-          {selectedUser ? 'Редактировать пользователя' : 'Добавить пользователя'}
+          {editingUserIdRef.current ? 'Редактировать пользователя' : 'Добавить пользователя'}
         </DialogTitle>
         <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 3 }}>
           <TextField
             fullWidth
+            id="dialog-name"
             label="ФИО"
             value={formName}
             onChange={(e) => setFormName(e.target.value)}
           />
           <TextField
             fullWidth
+            id="dialog-email"
             label="Email"
             type="email"
             value={formEmail}
-            onChange={(e) => setFormEmail(e.target.value)}
+            onChange={(e) => {
+              const val = e.target.value;
+              console.log('[UsersPage] formEmail onChange:', JSON.stringify({ val }));
+              setFormEmail(val);
+            }}
           />
-          {!selectedUser && (
+          {!editingUserIdRef.current && (
             <TextField
               fullWidth
               label="Пароль"
@@ -423,16 +457,14 @@ export default function UsersPage() {
           </FormControl>
         </DialogContent>
         <DialogActions>
-          <Button onClick={handleCloseDialog}>Отмена</Button>
+          <Button onClick={closeDialog}>Отмена</Button>
           <Button
             variant="contained"
             onClick={handleSave}
             disabled={isSubmitting}
-            sx={{
-              background: `linear-gradient(135deg, #1976d2 0%, #1565c0 100%)`,
-            }}
+            sx={{ background: `linear-gradient(135deg, #1976d2 0%, #1565c0 100%)` }}
           >
-            {isSubmitting ? 'Сохранение...' : selectedUser ? 'Сохранить' : 'Добавить'}
+            {isSubmitting ? 'Сохранение...' : editingUserIdRef.current ? 'Сохранить' : 'Добавить'}
           </Button>
         </DialogActions>
       </Dialog>

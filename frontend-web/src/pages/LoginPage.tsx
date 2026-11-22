@@ -54,8 +54,6 @@ export default function LoginPage() {
   const onSubmit = async (data: LoginFormData) => {
     try {
       await login(data);
-      // Сбрасываем кэш localStorage — старые записи могут содержать user без role
-      localStorage.removeItem('inspectra-auth');
       toastStore.getState().addToast({ message: 'Авторизация успешна', type: 'success' });
       navigate(from, { replace: true });
     } catch (err: unknown) {

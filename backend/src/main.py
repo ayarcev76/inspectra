@@ -1,10 +1,12 @@
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+import asyncio
 
 from .core.health import router as health_router
 from .api.v1.router import router as api_router
 from .core.errors import APIError
+from .core.token_blacklist import periodic_cleanup
 from .config import settings
 
 
@@ -15,6 +17,12 @@ app = FastAPI(
     docs_url="/docs",
     redoc_url="/redoc",
 )
+
+
+@app.on_event("startup")
+async def startup_cleanup_task():
+    """Запускает периодическую очистку blacklist от истёкших токенов."""
+    asyncio.create_task(periodic_cleanup(interval_seconds=300))
 
 
 @app.on_event("shutdown")
@@ -46,7 +54,7 @@ async def global_error_handler(request: Request, exc: Exception):
         },
     )
 
-origins = [origin.strip() for origin in settings.CORS_ORIGINS.split(",") if origin.strip()]
+origins = settings.CORS_ORIGINS if isinstance(settings.CORS_ORIGINS, list) else [origin.strip() for origin in settings.CORS_ORIGINS.split(",") if origin.strip()]
 
 app.add_middleware(
     CORSMiddleware,
