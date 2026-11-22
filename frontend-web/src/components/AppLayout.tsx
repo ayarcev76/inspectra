@@ -49,12 +49,12 @@ const navItems: NavItem[] = [
   { label: 'Чек-листы', icon: <ChecklistIcon />, path: '/checklists' },
   { label: 'Площадки', icon: <BusinessIcon />, path: '/platforms' },
   { label: 'Заявки', icon: <AssignmentIcon />, path: '/requests', roles: ['admin'] },
-  { label: 'Пользователи', icon: <PeopleIcon />, path: '/users', roles: ['admin', 'manager'] },
+  { label: 'Пользователи', icon: <PeopleIcon />, path: '/users', roles: ['admin'] },
 ];
 
-function getVisibleNavItems(userRole?: string): NavItem[] {
-  if (!userRole) return navItems;
-  return navItems.filter((item) => !item.roles || item.roles.includes(userRole));
+function getVisibleNavItems(userRoles: string[]): NavItem[] {
+  if (userRoles.length === 0) return navItems;
+  return navItems.filter((item) => !item.roles || item.roles.some(r => userRoles.includes(r)));
 }
 
 interface AppLayoutProps {
@@ -68,8 +68,8 @@ export default function AppLayout({ children }: AppLayoutProps) {
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const { user, logout } = authStore();
   const { sidebarCollapsed, toggleSidebar } = uiStore();
-  const userRole = (user as any)?.role;
-  const visibleItems = getVisibleNavItems(userRole);
+  const userRoles = user?.roles || [];
+  const visibleItems = getVisibleNavItems(userRoles);
 
   const handleLogout = () => {
     logout();

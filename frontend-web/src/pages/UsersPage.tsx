@@ -25,6 +25,8 @@ import {
   SelectChangeEvent,
   Divider,
   CircularProgress,
+  Checkbox,
+  FormControlLabel,
 } from '@mui/material';
 import {
   Search as SearchIcon,
@@ -34,6 +36,16 @@ import {
 } from '@mui/icons-material';
 import { authStore } from '@/stores/authStore';
 import { toastStore } from '@/stores/toastStore';
+import { UserRole } from '@/types/common';
+
+const ALL_ROLES: UserRole[] = ['admin', 'inspector', 'coordinator', 'scheduler'];
+
+const roleLabels: Record<UserRole, string> = {
+  admin: 'Администратор',
+  inspector: 'Инспектор',
+  coordinator: 'Координатор',
+  scheduler: 'Планировщик',
+};
 
 interface User {
   id: string;
@@ -42,29 +54,19 @@ interface User {
   manager_email: string | null;
   is_active: boolean;
   created_at: string;
-  user_roles: UserRole[];
+  user_roles: {
+    id: string;
+    user_id: string;
+    enterprise_id: string | null;
+    role: UserRole;
+    created_at: string;
+  }[];
 }
-
-interface UserRole {
-  id: string;
-  user_id: string;
-  enterprise_id: string | null;
-  role: string;
-  created_at: string;
-}
-
-const roleLabels: Record<string, string> = {
-  admin: 'Администратор',
-  inspector: 'Инспектор',
-  coordinator: 'Координатор',
-  scheduler: 'Планировщик',
-};
 
 export default function UsersPage() {
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
   const [openDialog, setOpenDialog] = useState(false);
-  const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [users, setUsers] = useState<User[]>([]);
@@ -74,7 +76,7 @@ export default function UsersPage() {
   const [formName, setFormName] = useState('');
   const [formEmail, setFormEmail] = useState('');
   const [formPassword, setFormPassword] = useState('');
-  const [formRole, setFormRole] = useState('inspector');
+  const [formRoles, setFormRoles] = useState<UserRole[]>([]);
 
   // Ref to track which user we're editing
   const editingUserIdRef = useRef<string | null>(null);
@@ -113,50 +115,58 @@ export default function UsersPage() {
     fetchUsers();
   }, [fetchUsers]);
 
+  const getUserRoles = (user: User): UserRole[] => {
+    return user.user_roles.map(ur => ur.role as UserRole);
+  };
+
   const filtered = users.filter((user) => {
     const matchesSearch =
       user.full_name.toLowerCase().includes(search.toLowerCase()) ||
       user.email.toLowerCase().includes(search.toLowerCase());
 
-    const userRole = user.user_roles[0]?.role || 'viewer';
-    const matchesRole = roleFilter === 'all' || userRole === roleFilter;
+    const userRoles = getUserRoles(user);
+    const matchesRole = roleFilter === 'all' || userRoles.includes(roleFilter as UserRole);
 
     return matchesSearch && matchesRole;
   });
 
   const openEditDialog = (user: User) => {
-    // Очищаем поиск ПРИ ОТКРЫТИИ — чтобы предыдущий поиск не мешал
     setSearch('');
     editingUserIdRef.current = user.id;
-    setSelectedUser(user);
     setFormName(user.full_name);
     setFormEmail(user.email);
     setFormPassword('');
-    setFormRole(user.user_roles[0]?.role || 'inspector');
+    setFormRoles(getUserRoles(user));
     setOpenDialog(true);
   };
 
   const openAddDialog = () => {
     setSearch('');
     editingUserIdRef.current = null;
-    setSelectedUser(null);
     setFormName('');
     setFormEmail('');
     setFormPassword('');
-    setFormRole('inspector');
+    setFormRoles(['inspector']);
     setOpenDialog(true);
   };
 
   const closeDialog = () => {
     setOpenDialog(false);
-    setSelectedUser(null);
     editingUserIdRef.current = null;
-    // НЕ очищаем search — чтобы не сбрасывать текущий поиск
+  };
+
+  const handleRoleChange = (e: SelectChangeEvent<UserRole[]>) => {
+    setFormRoles(typeof e.target.value === 'string' ? [e.target.value as UserRole] : e.target.value as UserRole[]);
   };
 
   const handleSave = async () => {
     if (!formName.trim() || !formEmail.trim()) {
       toastStore.getState().addToast({ message: 'Заполните все обязательные поля', type: 'warning' });
+      return;
+    }
+
+    if (formRoles.length === 0) {
+      toastStore.getState().addToast({ message: 'Выберите хотя бы одну роль', type: 'warning' });
       return;
     }
 
@@ -180,7 +190,7 @@ export default function UsersPage() {
           body: JSON.stringify({
             full_name: formName,
             email: formEmail,
-            role: formRole,
+            roles: formRoles,
           }),
         });
 
@@ -210,6 +220,7 @@ export default function UsersPage() {
             full_name: formName,
             email: formEmail,
             password: formPassword,
+            roles: formRoles,
           }),
         });
 
@@ -281,11 +292,7 @@ export default function UsersPage() {
           <TextField
             placeholder="Поиск по имени или email..."
             value={search}
-            onChange={(e) => {
-              const val = e.target.value;
-              console.log('[UsersPage] search onChange:', JSON.stringify({ val }));
-              setSearch(val);
-            }}
+            onChange={(e) => setSearch(e.target.value)}
             size="small"
             sx={{ flex: 1, minWidth: 250 }}
             InputProps={{
@@ -304,10 +311,11 @@ export default function UsersPage() {
               onChange={(e: SelectChangeEvent) => setRoleFilter(e.target.value)}
             >
               <MenuItem value="all">Все роли</MenuItem>
-              <MenuItem value="admin">Администратор</MenuItem>
-              <MenuItem value="inspector">Инспектор</MenuItem>
-              <MenuItem value="coordinator">Координатор</MenuItem>
-              <MenuItem value="scheduler">Планировщик</MenuItem>
+              {ALL_ROLES.map((role) => (
+                <MenuItem key={role} value={role}>
+                  {roleLabels[role]}
+                </MenuItem>
+              ))}
             </Select>
           </FormControl>
         </Box>
@@ -318,7 +326,7 @@ export default function UsersPage() {
               <TableRow>
                 <TableCell>Пользователь</TableCell>
                 <TableCell>Email</TableCell>
-                <TableCell>Роль</TableCell>
+                <TableCell>Роли</TableCell>
                 <TableCell>Статус</TableCell>
                 <TableCell>Дата создания</TableCell>
                 <TableCell align="right">Действия</TableCell>
@@ -340,75 +348,88 @@ export default function UsersPage() {
                   </TableCell>
                 </TableRow>
               ) : (
-                filtered.map((user) => (
-                  <TableRow key={user.id} hover>
-                    <TableCell>
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                        <Box
-                          sx={{
-                            width: 36,
-                            height: 36,
-                            borderRadius: '50%',
-                            backgroundColor: (theme) => `${theme.palette.primary.main}20`,
-                            color: (theme) => theme.palette.primary.main,
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            fontWeight: 600,
-                            fontSize: '0.875rem',
-                          }}
-                        >
-                          {user.full_name.charAt(0).toUpperCase()}
+                filtered.map((user) => {
+                  const userRoles = getUserRoles(user);
+                  return (
+                    <TableRow key={user.id} hover>
+                      <TableCell>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                          <Box
+                            sx={{
+                              width: 36,
+                              height: 36,
+                              borderRadius: '50%',
+                              backgroundColor: (theme) => `${theme.palette.primary.main}20`,
+                              color: (theme) => theme.palette.primary.main,
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              fontWeight: 600,
+                              fontSize: '0.875rem',
+                            }}
+                          >
+                            {user.full_name.charAt(0).toUpperCase()}
+                          </Box>
+                          <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                            {user.full_name}
+                          </Typography>
                         </Box>
-                        <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                          {user.full_name}
+                      </TableCell>
+                      <TableCell>
+                        <Typography variant="body2">{user.email}</Typography>
+                        {user.manager_email && (
+                          <Typography variant="caption" color="text.secondary">
+                            Рук: {user.manager_email}
+                          </Typography>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
+                          {userRoles.map((role) => (
+                            <Chip
+                              key={role}
+                              label={roleLabels[role]}
+                              size="small"
+                              variant="outlined"
+                              color={
+                                role === 'admin' ? 'secondary' :
+                                role === 'coordinator' ? 'primary' :
+                                role === 'scheduler' ? 'warning' : 'default'
+                              }
+                            />
+                          ))}
+                        </Box>
+                      </TableCell>
+                      <TableCell>
+                        <Chip
+                          label={user.is_active ? 'Активен' : 'Заблокирован'}
+                          size="small"
+                          color={user.is_active ? 'success' : 'error'}
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <Typography variant="body2" color="text.secondary">
+                          {new Date(user.created_at).toLocaleDateString('ru-RU')}
                         </Typography>
-                      </Box>
-                    </TableCell>
-                    <TableCell>
-                      <Typography variant="body2">{user.email}</Typography>
-                      {user.manager_email && (
-                        <Typography variant="caption" color="text.secondary">
-                          Рук: {user.manager_email}
-                        </Typography>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <Chip
-                        label={roleLabels[user.user_roles[0]?.role || 'viewer'] || 'viewer'}
-                        size="small"
-                        variant="outlined"
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <Chip
-                        label={user.is_active ? 'Активен' : 'Заблокирован'}
-                        size="small"
-                        color={user.is_active ? 'success' : 'error'}
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <Typography variant="body2" color="text.secondary">
-                        {new Date(user.created_at).toLocaleDateString('ru-RU')}
-                      </Typography>
-                    </TableCell>
-                    <TableCell align="right">
-                      <IconButton size="small" onClick={() => openEditDialog(user)}>
-                        <EditIcon fontSize="small" />
-                      </IconButton>
-                      <IconButton size="small" color="error" onClick={() => handleDelete(user)}>
-                        <DeleteIcon fontSize="small" />
-                      </IconButton>
-                    </TableCell>
-                  </TableRow>
-                ))
+                      </TableCell>
+                      <TableCell align="right">
+                        <IconButton size="small" onClick={() => openEditDialog(user)}>
+                          <EditIcon fontSize="small" />
+                        </IconButton>
+                        <IconButton size="small" color="error" onClick={() => handleDelete(user)}>
+                          <DeleteIcon fontSize="small" />
+                        </IconButton>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })
               )}
             </TableBody>
           </Table>
         </TableContainer>
       </Paper>
 
-      <Dialog key={`dialog-${openDialog}-${Date.now()}`} open={openDialog} onClose={closeDialog} maxWidth="sm" fullWidth>
+      <Dialog key={`dialog-${openDialog}`} open={openDialog} onClose={closeDialog} maxWidth="sm" fullWidth>
         <DialogTitle>
           {editingUserIdRef.current ? 'Редактировать пользователя' : 'Добавить пользователя'}
         </DialogTitle>
@@ -426,11 +447,7 @@ export default function UsersPage() {
             label="Email"
             type="email"
             value={formEmail}
-            onChange={(e) => {
-              const val = e.target.value;
-              console.log('[UsersPage] formEmail onChange:', JSON.stringify({ val }));
-              setFormEmail(val);
-            }}
+            onChange={(e) => setFormEmail(e.target.value)}
           />
           {!editingUserIdRef.current && (
             <TextField
@@ -443,16 +460,27 @@ export default function UsersPage() {
             />
           )}
           <FormControl fullWidth>
-            <InputLabel>Роль</InputLabel>
+            <InputLabel id="roles-multiple-label">Роли</InputLabel>
             <Select
-              value={formRole}
-              label="Роль"
-              onChange={(e: SelectChangeEvent) => setFormRole(e.target.value)}
+              labelId="roles-multiple-label"
+              multiple
+              value={formRoles}
+              onChange={handleRoleChange}
+              label="Роли"
+              renderValue={(selected) => (
+                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
+                  {((selected as UserRole[]).map((role) => (
+                    <Chip key={role} label={roleLabels[role]} size="small" />
+                  )))}
+                </Box>
+              )}
             >
-              <MenuItem value="admin">Администратор</MenuItem>
-              <MenuItem value="inspector">Инспектор</MenuItem>
-              <MenuItem value="coordinator">Координатор</MenuItem>
-              <MenuItem value="scheduler">Планировщик</MenuItem>
+              {ALL_ROLES.map((role) => (
+                <MenuItem key={role} value={role}>
+                  <Checkbox checked={formRoles.indexOf(role) > -1} />
+                  {roleLabels[role]}
+                </MenuItem>
+              ))}
             </Select>
           </FormControl>
         </DialogContent>

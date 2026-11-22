@@ -12,6 +12,7 @@ class UserBase(BaseModel):
 
 class UserCreate(UserBase):
     password: str
+    roles: Optional[List[str]] = None
 
 
 class UserUpdate(BaseModel):
@@ -19,7 +20,17 @@ class UserUpdate(BaseModel):
     email: Optional[str] = None
     manager_email: Optional[str] = None
     is_active: Optional[bool] = None
-    role: Optional[str] = None
+    roles: Optional[List[str]] = None
+
+
+class UserRoleOut(BaseModel):
+    id: UUID
+    user_id: UUID
+    enterprise_id: Optional[UUID] = None
+    role: str
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
 
 
 class UserOut(BaseModel):
@@ -29,17 +40,7 @@ class UserOut(BaseModel):
     manager_email: Optional[str] = None
     is_active: bool
     created_at: datetime
-    user_roles: list = []
-
-    model_config = {"from_attributes": True}
-
-
-class UserRoleOut(BaseModel):
-    id: UUID
-    user_id: UUID
-    enterprise_id: Optional[UUID] = None
-    role: str
-    created_at: datetime
+    user_roles: List[UserRoleOut] = []
 
     model_config = {"from_attributes": True}
 

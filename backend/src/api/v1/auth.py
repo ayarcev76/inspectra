@@ -26,17 +26,19 @@ async def login(body: LoginRequest, db: AsyncSession = Depends(get_db)):
     if not user.is_active:
         raise APIError("AUTH_USER_INACTIVE", "Аккаунт заблокирован", http_status=403)
 
-    # Получаем роли пользователя
+    # Получаем все роли пользователя
     roles_result = await db.execute(
         select(UserRoleEntry).where(UserRoleEntry.user_id == user.id)
     )
     roles = roles_result.scalars().all()
-    primary_role = roles[0].role if roles else "inspector"
+    
+    # Собираем список всех ролей
+    role_list = [r.role for r in roles] if roles else ["inspector"]
 
     return {
-        "access_token": create_access_token({"sub": str(user.id), "role": primary_role}),
+        "access_token": create_access_token({"sub": str(user.id), "roles": role_list}),
         "refresh_token": create_refresh_token({"sub": str(user.id)}),
-        "user": {"id": str(user.id), "email": user.email, "full_name": user.full_name, "role": primary_role},
+        "user": {"id": str(user.id), "email": user.email, "full_name": user.full_name, "roles": role_list},
     }
 
 
@@ -68,16 +70,17 @@ async def refresh(body: RefreshRequest, db: AsyncSession = Depends(get_db)):
         expire_time = time.time() + 7 * 24 * 3600  # 7 дней
         blacklist.add(body.refresh_token, expire_time)
 
+        # Получаем все роли пользователя
         roles_result = await db.execute(
             select(UserRoleEntry).where(UserRoleEntry.user_id == user.id)
         )
         roles = roles_result.scalars().all()
-        primary_role = roles[0].role if roles else "inspector"
+        role_list = [r.role for r in roles] if roles else ["inspector"]
 
         return {
-            "access_token": create_access_token({"sub": str(user.id), "role": primary_role}),
+            "access_token": create_access_token({"sub": str(user.id), "roles": role_list}),
             "refresh_token": create_refresh_token({"sub": str(user.id)}),
-            "user": {"id": str(user.id), "email": user.email, "full_name": user.full_name},
+            "user": {"id": str(user.id), "email": user.email, "full_name": user.full_name, "roles": role_list},
         }
     except Exception:
         raise APIError("AUTH_INVALID_TOKEN", "Недействительный refresh-токен", http_status=401)

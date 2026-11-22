@@ -21,8 +21,8 @@ export default function RouteGuard({ children, requiredRole }: RouteGuardProps) 
   }
 
   if (requiredRole) {
-    const userRole = (user as any)?.role;
-    if (userRole !== requiredRole) {
+    // Проверяем, есть ли у пользователя необходимая роль
+    if (!user?.roles?.includes(requiredRole)) {
       return <Navigate to="/" replace />;
     }
   }

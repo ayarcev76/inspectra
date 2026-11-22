@@ -1,10 +1,12 @@
-import { BaseEntity, UserRole, Status } from './common';
+import { BaseEntity, UserRole, Status, UserRoleEntry } from './common';
 
 export interface User extends BaseEntity {
   email: string;
   full_name: string;
-  role: UserRole;
-  status: Status;
+  manager_email?: string;
+  is_active: boolean;
+  roles: UserRole[];
+  user_roles: UserRoleEntry[];
   phone?: string;
   department?: string;
   last_login?: string;
@@ -24,5 +26,10 @@ export interface AuthTokens {
 export interface LoginResponse {
   access_token: string;
   refresh_token: string;
-  user: User;
+  user: {
+    id: string;
+    email: string;
+    full_name: string;
+    roles: UserRole[];
+  };
 }

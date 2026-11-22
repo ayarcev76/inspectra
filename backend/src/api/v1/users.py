@@ -110,19 +110,18 @@ async def create_user(
     db.add(user)
     await db.flush()
     await db.refresh(user)
-    await db.commit()
 
-    # Вернём без user_roles — их пока нет
-    return {
-        "id": str(user.id),
-        "email": user.email,
-        "full_name": user.full_name,
-        "manager_email": user.manager_email,
-        "is_active": user.is_active,
-        "created_at": user.created_at.isoformat() if user.created_at else None,
-        "updated_at": user.updated_at.isoformat() if user.updated_at else None,
-        "user_roles": [],
-    }
+    # Создаём роли если указаны
+    if body.roles:
+        for role_name in body.roles:
+            role_entry = UserRoleEntry(
+                user_id=user.id,
+                role=role_name,
+            )
+            db.add(role_entry)
+        await db.commit()
+
+    return _user_dict(user)
 
 
 @router.put("/{user_id}", response_model=dict)
@@ -137,21 +136,25 @@ async def update_user(
     if not user:
         raise HTTPException(status_code=404, detail="Пользователь не найден")
 
-    new_role = body.role if body.role else None
+    new_roles = body.roles if body.roles else None
 
     for field, value in body.model_dump(exclude_none=True).items():
-        if field == "role":
+        if field == "roles":
             continue  # handled separately
         setattr(user, field, value)
 
-    # Обновляем роль отдельно
-    if new_role is not None:
-        if user.user_roles:
-            user.user_roles[0].role = new_role
-        else:
+    # Обновляем роли — заменяем весь список
+    if new_roles is not None:
+        print(f"[DEBUG] Updating roles to: {new_roles}")
+        # Удаляем старые роли
+        for role_entry in list(user.user_roles):
+            await db.delete(role_entry)
+
+        # Создаём новые роли
+        for role_name in new_roles:
             role_entry = UserRoleEntry(
                 user_id=user.id,
-                role=new_role,
+                role=role_name,
             )
             db.add(role_entry)
 
