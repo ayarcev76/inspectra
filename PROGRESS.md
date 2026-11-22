@@ -1,8 +1,8 @@
 # Inspectra — Прогресс разработки
 
-> Обновлено: 21 ноября 2026
-> Версия: v1.5
-> Статус: Фаза 1 завершена (Phase 0-1.5)
+> Обновлено: 22 ноября 2026
+> Версия: v1.6
+> Статус: Фаза 1 завершена (Phase 0-1.6)
 
 ---
 
@@ -223,13 +223,68 @@ Inspector: заполняет чек-лист офлайн → Синхрони�
 
 ---
 
+### ✅ Фаза 1.6: Критические исправления авторизации и редактирования пользователей
+
+#### Авторизация и токены
+- ✅ **Automatic refresh token retry** (`frontend-web/src/api/client.ts`): при 401 axios автоматически обновляет access-токен через `/api/v1/auth/refresh`, retry-очередь для concurrent-запросов
+- ✅ **Logout endpoint** (`backend/src/api/v1/auth.py`): `POST /auth/logout` с инвалидацией refresh-токена
+- ✅ **Token blacklist** (`backend/src/core/token_blacklist.py`): in-memory blacklist с периодической очисткой каждые 5 минут
+- ✅ **Auth dependency check** (`backend/src/api/deps.py`): проверка токена в blacklist при каждом запросе
+- ✅ **Refresh token rotation**: каждый рефреш блокирует старый токен в blacklist
+- ✅ **authStore** (`frontend-web/src/stores/authStore.ts`): убран `persist` middleware (бесконечный лоадер), синхронное чтение localStorage при инициализации
+- ✅ **Logout on backend**: `authStore.logout()` вызывает `/api/v1/auth/logout` перед очисткой state
+
+#### Защита API
+- ✅ **Все бизнес-эндпоинты защищены** `Depends(get_current_user)`:
+  - `checklists.py` — 7 endpoints
+  - `inspections.py` — 17 endpoints
+  - `media.py` — 3 endpoints
+  - `platforms.py` — 7 endpoints
+  - `reports.py` — 3 endpoints
+- ✅ Неавторизованные запросы получают 401/403
+
+#### JWT конфигурация
+- ✅ **JWT_SECRET** вынесен в `.env` (production key сгенерирован)
+- ✅ **Настройки из окружения**: `JWT_ACCESS_TOKEN_MINUTES` (15), `JWT_REFRESH_TOKEN_DAYS` (7)
+- ✅ **CORS_ORIGINS**: `field_validator` для обработки строки из `.env` и списка по умолчанию
+- ✅ **Шаблон окружения**: `backend/.env.example` создан
+- ✅ **Docker Compose**: JWT vars добавлены в `backend` и `celery-worker` сервисы
+
+#### Редактирование пользователей
+- ✅ **UsersPage.tsx** — полностью переписан:
+  - `editingUserIdRef` (ref вместо state) — без лишних ре-рендеров
+  - `Dialog key={openDialog}` — пересоздание диалога при каждом открытии
+  - Явные `id` на `TextField` (`dialog-name`, `dialog-email`)
+  - `setSearch('')` при **открытии** диалога, а не при закрытии
+  - `openEditDialog` / `openAddDialog` / `closeDialog` вместо `handleOpenDialog` / `handleCloseDialog`
+  - `alert()` с конкретным сообщением об ошибке API
+- ✅ **UserUpdate schema** (`backend/src/schemas/user.py`): добавлено `role: Optional[str]`
+- ✅ **update_user endpoint** (`backend/src/api/v1/users.py`):
+  - Обновление роли отдельно от полей пользователя
+  - Рефетч пользователя после `commit()` для корректной загрузки `user_roles`
+  - Исправлен `MissingGreenlet` error (commit + refresh через отдельный DB call)
+
+#### Исправления базы данных
+- ✅ **Admin password**: обновлён bcrypt-хеш (`admin@inspectra.ru` / `password`)
+- ✅ **Inspector password**: обновлён bcrypt-хеш (`ayarcev76@gmail.com` / `password`)
+
+#### Результаты
+- ✅ Авторизация работает стабильно, токены обновляются автоматически
+- ✅ Редактирование пользователей сохраняет имя, email и роль
+- ✅ Поиск не засоряется email при закрытии диалога
+- ✅ Все API endpoints требуют авторизацию
+- ✅ Логин/выход работает корректно
+
+---
+
 ## API Reference
 
 ### Аутентификация
 | Метод | Путь | Описание | Доступ |
 |-------|------|----------|--------|
 | `POST` | `/api/v1/auth/login` | JWT login (email+password) | Все |
-| `POST` | `/api/v1/auth/refresh` | Обновление токена | Все |
+| `POST` | `/api/v1/auth/refresh` | Обновление токена (ротация) | Все |
+| `POST` | `/api/v1/auth/logout` | Выход + инвалидация токена | Auth |
 
 ### Регистрация
 | Метод | Путь | Описание | Доступ |
@@ -360,8 +415,8 @@ docker compose exec backend python setup_test_admin.py
 ```
 
 ### Логин для тестов
-- **Email**: `admin@inspectra.ru`
-- **Password**: `admin123`
+- **Admin**: `admin@inspectra.ru` / `password` / роль: admin
+- **Inspector**: `ayarcev76@gmail.com` / `password` / роль: inspector
 
 ---
 
@@ -376,6 +431,7 @@ docker compose exec backend python setup_test_admin.py
 ## Git history
 
 ```
+9ee1670 fix(auth): complete auth overhaul — refresh token retry, logout, API protection
 f39a2e1 fix(frontend): заменить React.lazy на обычные импорты — исправлены пустые страницы
 a3e47b2 docs: обновить PROGRESS.md с Phase 1.5
 4ac06d6 docs: обновить PROGRESS.md с Phase 1.3-1.4 + DEPLOY.md для VDS
@@ -388,4 +444,4 @@ a3e47b2 docs: обновить PROGRESS.md с Phase 1.5
 d4aeac6 Inspectra v0.1: инициализация проекта
 ```
 
-**Версия**: v1.5 | **Дата**: 21 ноября 2026 | **Фаза**: 1 завершена
+**Версия**: v1.6 | **Дата**: 22 ноября 2026 | **Фаза**: 1 завершена
