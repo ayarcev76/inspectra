@@ -1,8 +1,8 @@
 # Inspectra — Прогресс разработки
 
 > Обновлено: 22 ноября 2026
-> Версия: v1.6
-> Статус: Фаза 1 завершена (Phase 0-1.6)
+> Версия: v1.7
+> Статус: Фаза 1 завершена (Phase 0-1.7)
 
 ---
 
@@ -277,6 +277,60 @@ Inspector: заполняет чек-лист офлайн → Синхрони�
 
 ---
 
+### ✅ Фаза 1.7: Множественные роли пользователей
+
+Изначально архитектура предусматривала, что у пользователя может быть несколько ролей через таблицу `user_roles`. Реализация была заблокирована — API и фронтенд работали только с одной ролью. Исправлено.
+
+#### Бэкенд — модели и схемы
+- ✅ **UserCreate** (`backend/src/schemas/user.py`): добавлено `roles: Optional[List[str]]`
+- ✅ **UserUpdate**: заменено `role: Optional[str]` → `roles: Optional[List[str]]`
+- ✅ **UserOut**: `user_roles: List[UserRoleOut]` — типизированный массив (исправлен порядок определения схем)
+
+#### Бэкенд — API endpoints
+- ✅ **POST /users/**: создаёт `UserRoleEntry` для каждой роли из `body.roles`
+- ✅ **PUT /users/{id}**: полностью заменяет список ролей — удаляет старые `UserRoleEntry`, создаёт новые
+- ✅ **/auth/login**: возвращает `roles: [r.role for r in roles]` — массив всех ролей в JWT и user-объекте
+- ✅ **/auth/refresh**: аналогично — обновляет roles из БД при каждом рефреше
+- ✅ **deps.py**: добавлены `require_role(required_role)` и `require_any_role(required_roles)` для проверки ролей
+
+#### Бэкенд — JWT токены
+- ✅ Payload: `{"sub": user_id, "roles": ["admin", "scheduler"]}` — массив вместо строки
+- ✅ Ролевая проверка: `roles` array in JWT, `requires_role` checks membership
+
+#### Фронтенд — типы
+- ✅ **User** (`frontend-web/src/types/user.ts`): `role: UserRole` → `roles: UserRole[]`
+- ✅ **User**: добавлено `user_roles: UserRoleEntry[]` для полного ответа API
+- ✅ **UserRole** (`frontend-web/src/types/common.ts`):
+  - Убраны несуществующие `'manager'`, `'viewer'`
+  - Актуальный ENUM: `'admin' | 'inspector' | 'coordinator' | 'scheduler'`
+- ✅ **UserRoleEntry**: добавлен интерфейс для объектов ролей
+
+#### Фронтенд — авторизация и навигация
+- ✅ **RouteGuard.tsx**: `user?.roles?.includes(requiredRole)` — проверка по массиву
+- ✅ **AppLayout.tsx**: `getVisibleNavItems(userRoles: string[])` — фильтрация меню по всем ролям
+- ✅ **authStore.ts**: работает с `user.roles` без изменений (синхронизация через API)
+
+#### Фронтенд — UsersPage
+- ✅ **Multi-select**: `<Select multiple>` с чекбоксами для выбора нескольких ролей
+- ✅ **Отображение**: Chip-теги для каждой роли в таблице (разные цвета для admin/coordinator/scheduler/inspector)
+- ✅ **Фильтрация**: по любой роли пользователя
+- ✅ **Отправка**: `POST/PUT` с `roles: UserRole[]` массивом
+
+#### Тестирование
+- ✅ `POST /auth/login` → `"roles": ["admin", "scheduler"]` в ответе
+- ✅ `PUT /users/{id}` → `user_roles` содержит 2 записи (admin + scheduler)
+- ✅ JWT токен декодируется с массивом `roles`
+- ✅ Frontend build: **684 КБ**, 23.56 сек — без ошибок типов
+
+#### Результаты
+- ✅ Пользователь может иметь несколько ролей (admin + inspector + coordinator и т.д.)
+- ✅ JWT токен содержит все роли, ролевые проверки работают корректно
+- ✅ UsersPage: multi-select, отображение всех ролей через Chip-теги
+- ✅ RouteGuard и AppLayout фильтруют доступ по массиву ролей
+- ✅ Backward compatible: если ролей нет, используется `["inspector"]` по умолчанию
+
+---
+
 ## API Reference
 
 ### Аутентификация
@@ -431,6 +485,7 @@ docker compose exec backend python setup_test_admin.py
 ## Git history
 
 ```
+1f58537 feat(users): множественные роли для пользователей
 9ee1670 fix(auth): complete auth overhaul — refresh token retry, logout, API protection
 f39a2e1 fix(frontend): заменить React.lazy на обычные импорты — исправлены пустые страницы
 a3e47b2 docs: обновить PROGRESS.md с Phase 1.5
@@ -444,4 +499,4 @@ a3e47b2 docs: обновить PROGRESS.md с Phase 1.5
 d4aeac6 Inspectra v0.1: инициализация проекта
 ```
 
-**Версия**: v1.6 | **Дата**: 22 ноября 2026 | **Фаза**: 1 завершена
+**Версия**: v1.7 | **Дата**: 22 ноября 2026 | **Фаза**: 1 завершена
