@@ -1,0 +1,219 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
+import 'package:inspectra_mobile/config/app_config.dart';
+import 'package:inspectra_mobile/services/storage.dart';
+
+class ApiService {
+  static final ApiService _instance = ApiService._();
+  
+  factory ApiService() => _instance;
+  
+  static ApiService get instance => _instance;
+
+  static const String _accessTokenKey = 'access_token';
+  static const String _refreshTokenKey = 'refresh_token';
+  
+  late final Dio _dio;
+  
+  String? _accessToken;
+  String? _refreshToken;
+  bool _isRefreshing = false;
+  final List<Function(String)> _subscribers = [];
+
+  ApiService._() {
+    _dio = Dio(BaseOptions(
+      baseUrl: AppConfig.baseUrl,
+      contentType: 'application/json',
+      responseType: ResponseType.json,
+      connectTimeout: const Duration(seconds: 15),
+      receiveTimeout: const Duration(seconds: 30),
+    ));
+
+    _dio.interceptors.add(InterceptorsWrapper(
+      onRequest: (options, handler) async {
+        if (_accessToken != null) {
+          options.headers['Authorization'] = 'Bearer $_accessToken';
+        }
+        return handler.next(options);
+      },
+      
+      onError: (error, handler) async {
+        final originalRequest = error.requestOptions;
+        
+        if (error.response?.statusCode == 401 && 
+            !originalRequest.path.contains('/auth/refresh') &&
+            originalRequest.extra['_retry'] != true) {
+          
+          if (_isRefreshing) {
+            try {
+              final token = await _waitForRefresh();
+              if (token != null) {
+                originalRequest.headers['Authorization'] = 'Bearer $token';
+                originalRequest.extra['_retry'] = true;
+                return handler.resolve(await _dio.request(
+                  originalRequest.path,
+                  options: Options(
+                    method: originalRequest.method,
+                    headers: originalRequest.headers,
+                  ),
+                  data: originalRequest.data,
+                  queryParameters: originalRequest.queryParameters,
+                ));
+              }
+            } catch (e) {
+              return handler.reject(error);
+            }
+          } else {
+            originalRequest.extra['_retry'] = true;
+            _isRefreshing = true;
+            
+            try {
+              final newToken = await _refreshAccessToken();
+              if (newToken != null) {
+                originalRequest.headers['Authorization'] = 'Bearer $newToken';
+                originalRequest.extra['_retry'] = true;
+                return handler.resolve(await _dio.request(
+                  originalRequest.path,
+                  options: Options(
+                    method: originalRequest.method,
+                    headers: originalRequest.headers,
+                  ),
+                  data: originalRequest.data,
+                  queryParameters: originalRequest.queryParameters,
+                ));
+              } else {
+                await _clearTokens();
+                return handler.reject(error);
+              }
+            } catch (e) {
+              await _clearTokens();
+              return handler.reject(error);
+            } finally {
+              _isRefreshing = false;
+              if (_accessToken != null) {
+                _notifySubscribers(_accessToken!);
+              }
+            }
+          }
+        }
+        
+        return handler.next(error);
+      },
+    ));
+  }
+
+  Future<String?> _waitForRefresh() {
+    final controller = StreamController<String?>();
+    _subscribers.add((token) {
+      controller.add(token);
+      controller.close();
+    });
+    return controller.stream.first;
+  }
+
+  void _notifySubscribers(String token) {
+    for (final subscriber in _subscribers) {
+      subscriber(token);
+    }
+    _subscribers.clear();
+  }
+
+  Future<String?> _refreshAccessToken() async {
+    try {
+      final refreshToken = await Storage.getString(_refreshTokenKey);
+      if (refreshToken == null) return null;
+      
+      final response = await _dio.post(
+        '/auth/refresh',
+        data: {'refresh_token': refreshToken},
+      );
+      
+      if (response.statusCode == 200) {
+        final data = response.data as Map<String, dynamic>;
+        _accessToken = data['access_token'] as String;
+        final newRefreshToken = data['refresh_token'] as String;
+        _refreshToken = newRefreshToken;
+        
+        await Storage.setString(_accessTokenKey, _accessToken!);
+        await Storage.setString(_refreshTokenKey, newRefreshToken);
+        
+        return _accessToken;
+      }
+    } catch (e) {
+      print('Token refresh failed: $e');
+    }
+    return null;
+  }
+
+  Future<void> _clearTokens() async {
+    await Storage.remove(_accessTokenKey);
+    await Storage.remove(_refreshTokenKey);
+    _accessToken = null;
+    _refreshToken = null;
+  }
+
+  Future<Map<String, dynamic>?> login(String email, String password) async {
+    try {
+      final response = await _dio.post(
+        '/auth/login',
+        data: {
+          'email': email,
+          'password': password,
+        },
+      );
+      
+      if (response.statusCode == 200) {
+        final data = response.data as Map<String, dynamic>;
+        _accessToken = data['access_token'] as String;
+        _refreshToken = data['refresh_token'] as String;
+        
+        await Storage.setString(_accessTokenKey, _accessToken!);
+        await Storage.setString(_refreshTokenKey, _refreshToken!);
+        
+        return data;
+      }
+      return null;
+    } catch (e) {
+      print('Login error: $e');
+      return null;
+    }
+  }
+
+  Future<void> logout() async {
+    try {
+      if (_refreshToken != null) {
+        await _dio.post(
+          '/auth/logout',
+          data: {'refresh_token': _refreshToken},
+        );
+      }
+    } catch (e) {
+      print('Logout error: $e');
+    }
+    await _clearTokens();
+  }
+
+  Future<void> loadTokens() async {
+    try {
+      _accessToken = await Storage.getString(_accessTokenKey);
+      _refreshToken = await Storage.getString(_refreshTokenKey);
+    } catch (e) {
+      print('Failed to load tokens: $e');
+    }
+  }
+
+  bool get isAuthenticated => _accessToken != null;
+  String? get accessToken => _accessToken;
+
+  Future<Response> get(String path, {Map<String, dynamic>? queryParameters}) =>
+    _dio.get(path, queryParameters: queryParameters);
+  Future<Response> post(String path, {dynamic data}) =>
+    _dio.post(path, data: data);
+  Future<Response> put(String path, {dynamic data}) =>
+    _dio.put(path, data: data);
+  Future<Response> patch(String path, {dynamic data}) =>
+    _dio.patch(path, data: data);
+  Future<Response> delete(String path) =>
+    _dio.delete(path);
+}
