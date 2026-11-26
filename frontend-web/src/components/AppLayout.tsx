@@ -1,4 +1,4 @@
-import { ReactNode } from 'react';
+import { useState, useEffect, useCallback, ReactNode, useMemo } from 'react';
 import {
   Box,
   Drawer,
@@ -12,9 +12,17 @@ import {
   ListItemIcon,
   ListItemText,
   Divider,
-  ListItemButtonProps,
   useMediaQuery,
   useTheme,
+  Avatar,
+  Badge,
+  Menu,
+  MenuItem,
+  ListItemButtonProps,
+  Stack,
+  Tooltip,
+  alpha,
+  Paper,
 } from '@mui/material';
 import {
   Menu as MenuIcon,
@@ -27,14 +35,47 @@ import {
   ChevronLeft as ChevronLeftIcon,
   ChevronRight as ChevronRightIcon,
   Assignment as AssignmentIcon,
+  Security as SecurityIcon,
+  Notifications as NotificationsIcon,
+  Person as PersonIcon,
+  Schedule as ScheduleIcon,
+  Settings as SettingsIcon,
+  EventNote as PlanIcon,
+  PhoneAndroid as PhoneAndroidIcon,
 } from '@mui/icons-material';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { authStore } from '@/stores/authStore';
 import { uiStore } from '@/stores/uiStore';
 import { toastStore } from '@/stores/toastStore';
 
-const DRAWER_WIDTH = 260;
-const DRAWER_WIDTH_COLLAPSED = 70;
+const DRAWER_WIDTH = 256;
+const DRAWER_WIDTH_COLLAPSED = 72;
+
+// Время в Москве (UTC+3)
+const MOSCOW_TIMEZONE = 'Europe/Moscow';
+
+function formatTime(date: Date): string {
+  return new Intl.DateTimeFormat('ru-RU', {
+    timeZone: MOSCOW_TIMEZONE,
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }).format(date);
+}
+
+function formatDate(date: Date): string {
+  return new Intl.DateTimeFormat('ru-RU', {
+    timeZone: MOSCOW_TIMEZONE,
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  }).format(date);
+}
+
+function getDayOfWeek(date: Date): string {
+  const days = ['воскресенье', 'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота'];
+  return days[date.getDay()];
+}
 
 interface NavItem {
   label: string;
@@ -46,16 +87,45 @@ interface NavItem {
 const navItems: NavItem[] = [
   { label: 'Дашборд', icon: <DashboardIcon />, path: '/' },
   { label: 'Инспекции', icon: <AssessmentIcon />, path: '/inspections' },
-  { label: 'Чек-листы', icon: <ChecklistIcon />, path: '/checklists' },
+  { label: 'Планирование', icon: <PlanIcon />, path: '/plans' },
   { label: 'Площадки', icon: <BusinessIcon />, path: '/platforms' },
-  { label: 'Заявки', icon: <AssignmentIcon />, path: '/requests', roles: ['admin'] },
-  { label: 'Пользователи', icon: <PeopleIcon />, path: '/users', roles: ['admin'] },
+  { label: 'Чек-листы', icon: <ChecklistIcon />, path: '/checklists' },
+  { label: 'Безопасность', icon: <SecurityIcon />, path: '/safety-rules' },
+  { label: 'Мобильное приложение', icon: <PhoneAndroidIcon />, path: '/mobile-app' },
+];
+
+const adminNavItems: NavItem[] = [
+  { label: 'Пользователи', icon: <PeopleIcon />, path: '/users' },
+  { label: 'Настройки', icon: <SettingsIcon />, path: '/settings' },
 ];
 
 function getVisibleNavItems(userRoles: string[]): NavItem[] {
-  if (userRoles.length === 0) return navItems;
-  return navItems.filter((item) => !item.roles || item.roles.some(r => userRoles.includes(r)));
+  const visible = navItems;
+  // Админские разделы — только для администраторов
+  if (userRoles.includes('admin')) {
+    return [...visible, ...adminNavItems];
+  }
+  return visible;
 }
+
+function isActive(currentPath: string, itemPath: string): boolean {
+  if (itemPath === '/') return currentPath === '/';
+  return currentPath.startsWith(itemPath);
+}
+
+const pageTitleMap: Record<string, string> = {
+  '/': 'Дашборд',
+  '/inspections': 'Инспекции',
+  '/checklists': 'Шаблоны чек-листов',
+  '/plans': 'Планы',
+  '/assignments': 'Назначения',
+  '/platforms': 'Площадки',
+  '/safety-rules': 'Правила безопасности',
+  '/mobile-app': 'Мобильное приложение',
+  '/users': 'Пользователи',
+  '/settings': 'Настройки',
+  '/profile': 'Личный кабинет',
+};
 
 interface AppLayoutProps {
   children: ReactNode;
@@ -71,62 +141,83 @@ export default function AppLayout({ children }: AppLayoutProps) {
   const userRoles = user?.roles || [];
   const visibleItems = getVisibleNavItems(userRoles);
 
-  const handleLogout = () => {
+  // Часы
+  const [time, setTime] = useState(new Date());
+  useEffect(() => {
+    const interval = setInterval(() => setTime(new Date()), 1000);
+    return () => clearInterval(interval);
+  }, []);
+
+  // Уведомления
+  const [showNotifications, setShowNotifications] = useState(false);
+
+  // Профиль
+  const [profileAnchor, setProfileAnchor] = useState<null | HTMLElement>(null);
+  const profileOpen = Boolean(profileAnchor);
+
+  // Аватар пользователя
+  const userInitials = useMemo(() => {
+    if (!user?.full_name) return '?';
+    return user.full_name
+      .split(' ')
+      .filter(Boolean)
+      .map((n) => n.charAt(0).toUpperCase())
+      .join('')
+      .slice(0, 2);
+  }, [user?.full_name]);
+
+  const avatarGradient = `linear-gradient(135deg, ${theme.palette.primary.main} 0%, ${theme.palette.primary.dark} 100%)`;
+
+  const handleLogout = useCallback(() => {
+    setProfileAnchor(null);
     logout();
     navigate('/login');
     toastStore.getState().addToast({ message: 'Вы вышли из системы', type: 'info' });
-  };
+  }, [logout, navigate]);
 
-  const handleNavClick = (path: string) => {
+  const handleProfileClick = useCallback(() => {
+    setProfileAnchor(null);
+    navigate('/profile');
+  }, [navigate]);
+
+  const handleNavClick = useCallback((path: string) => {
     navigate(path);
     if (isMobile) {
       uiStore.getState().setSidebarCollapsed(true);
     }
+  }, [navigate, isMobile]);
+
+  // Заголовок текущей страницы
+  const currentPath = location.pathname.split('/')[1] || '/';
+  const currentPageTitle = pageTitleMap[`/${currentPath}`] || pageTitleMap[location.pathname] || 'Инспектра';
+
+  const handleProfileToggle = (event: React.MouseEvent<HTMLElement>) => {
+    event.stopPropagation();
+    setProfileAnchor(profileOpen ? null : event.currentTarget);
   };
+
+  const dateDisplay = `${getDayOfWeek(time)}, ${formatDate(time)}`;
 
   const drawerContent = (
     <>
-      <Toolbar>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          <Box
-            sx={{
-              width: 36,
-              height: 36,
-              borderRadius: 1,
-              background: `linear-gradient(135deg, ${theme.palette.primary.main} 0%, ${theme.palette.primary.dark} 100%)`,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Typography variant="h6" sx={{ color: 'white', fontWeight: 700, fontSize: '1rem' }}>
-              I
-            </Typography>
-          </Box>
-          {!sidebarCollapsed && (
-            <Typography variant="h6" sx={{ fontWeight: 700, color: theme.palette.primary.main }}>
-              Inspectra
-            </Typography>
-          )}
-        </Box>
-      </Toolbar>
       <Divider />
-      <List sx={{ flex: 1 }}>
+      <List sx={{ flex: 1, py: 1 }}>
         {visibleItems.map((item) => {
-          const isActive = location.pathname === item.path || location.pathname.startsWith(item.path + '/');
+          const active = isActive(location.pathname, item.path);
           return (
-            <ListItem key={item.path} disablePadding sx={{ display: 'block' }}>
+            <ListItem key={item.path} disablePadding sx={{ display: 'block', px: 1.5, mb: 0.25 }}>
               <ListItemButton
-                selected={isActive}
+                selected={active}
                 onClick={() => handleNavClick(item.path)}
                 sx={{
-                  minHeight: 48,
+                  minHeight: 44,
                   justifyContent: sidebarCollapsed ? 'center' : 'initial',
-                  px: 2.5,
+                  px: 1.75,
+                  borderRadius: 1.5,
                   '&.Mui-selected': {
-                    backgroundColor: `${theme.palette.primary.main}15`,
+                    backgroundColor: alpha(theme.palette.primary.main, 0.1),
                     '&:hover': {
-                      backgroundColor: `${theme.palette.primary.main}25`,
+                      backgroundColor: alpha(theme.palette.primary.main, 0.16),
                     },
                   },
                 }}
@@ -134,9 +225,10 @@ export default function AppLayout({ children }: AppLayoutProps) {
                 <ListItemIcon
                   sx={{
                     minWidth: 0,
-                    mr: sidebarCollapsed ? 'auto' : 3,
+                    mr: sidebarCollapsed ? 'auto' : 1.5,
                     justifyContent: 'center',
-                    color: isActive ? theme.palette.primary.main : 'inherit',
+                    color: active ? theme.palette.primary.main : 'text.secondary',
+                    fontSize: '1.25rem',
                   }}
                 >
                   {item.icon}
@@ -145,7 +237,8 @@ export default function AppLayout({ children }: AppLayoutProps) {
                   primary={item.label}
                   primaryTypographyProps={{
                     fontSize: '0.875rem',
-                    fontWeight: isActive ? 600 : 400,
+                    fontWeight: active ? 600 : 500,
+                    letterSpacing: '0.01em',
                   }}
                   sx={{ opacity: sidebarCollapsed ? 0 : 1 }}
                 />
@@ -156,10 +249,10 @@ export default function AppLayout({ children }: AppLayoutProps) {
       </List>
       <Divider />
       <List>
-        <ListItem disablePadding sx={{ display: 'block' }}>
-          <ListItemButton onClick={handleLogout} sx={{ justifyContent: 'center' }}>
+        <ListItem disablePadding sx={{ px: 1.5, mb: 0.5 }}>
+          <ListItemButton onClick={handleLogout} sx={{ justifyContent: 'center', borderRadius: 1.5 }}>
             <ListItemIcon sx={{ minWidth: 0, mr: 'auto', justifyContent: 'center' }}>
-              <LogoutIcon />
+              <LogoutIcon sx={{ fontSize: '1.25rem' }} />
             </ListItemIcon>
             {!sidebarCollapsed && <ListItemText primary="Выход" />}
           </ListItemButton>
@@ -169,40 +262,335 @@ export default function AppLayout({ children }: AppLayoutProps) {
   );
 
   return (
-    <Box sx={{ display: 'flex', height: '100vh', width: '100vw' }}>
+    <Box sx={{ display: 'flex', height: '100vh', width: '100vw', overflow: 'hidden' }}>
+      {/* AppBar */}
       <MuiAppBar
         position="fixed"
         sx={{
           zIndex: (theme) => theme.zIndex.drawer + 1,
           background: 'white',
-          color: theme.palette.text.primary,
-          borderBottom: `1px solid ${theme.palette.divider}`,
+          color: 'text.primary',
           boxShadow: 'none',
+          // Тень при скролле добавляется через CSS
         }}
       >
-        <Toolbar>
-          <IconButton
-            color="inherit"
-            edge="start"
-            onClick={toggleSidebar}
-            sx={{ mr: 2 }}
-          >
-            {sidebarCollapsed ? <MenuIcon /> : <ChevronLeftIcon />}
-          </IconButton>
-          <Typography variant="h6" component="div" sx={{ flexGrow: 1 }}>
-            {navItems.find((item) => {
-              const path = item.path === '/' ? '/' : item.path;
-              return location.pathname === path || location.pathname.startsWith(path + '/');
-            })?.label || 'Inspectra'}
-          </Typography>
-          {user && (
-            <Typography variant="body2" sx={{ color: theme.palette.text.secondary }}>
-              {user.full_name}
-            </Typography>
-          )}
+        <Toolbar
+          sx={{
+            minHeight: 64,
+            px: { xs: 2, sm: 3 },
+            gap: 2,
+          }}
+        >
+          {/* Left: Burger + Logo */}
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexShrink: 0 }}>
+            <IconButton
+              onClick={toggleSidebar}
+              sx={{
+                width: 36,
+                height: 36,
+                p: 0,
+                mr: 0.5,
+                '&:hover': { backgroundColor: alpha('#0f172a', 0.04) },
+              }}
+            >
+              {sidebarCollapsed ? <MenuIcon sx={{ fontSize: 20 }} /> : <ChevronLeftIcon sx={{ fontSize: 20 }} />}
+            </IconButton>
+
+            {/* Логотип */}
+            <Box
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 1,
+                flexShrink: 0,
+              }}
+            >
+              {/* Иконка-щит */}
+              <Box
+                sx={{
+                  width: 40,
+                  height: 40,
+                  flexShrink: 0,
+                  position: 'relative',
+                }}
+              >
+                <svg
+                  viewBox="0 0 40 48"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    filter: `drop-shadow(0 2px 6px ${alpha(theme.palette.primary.main, 0.3)})`,
+                  }}
+                >
+                  {/* Фон щита */}
+                  <path
+                    d="M20 2L4 10V24C4 35.1 11.7 45.4 20 47C28.3 45.4 36 35.1 36 24V10L20 2Z"
+                    fill={`url(#shieldGrad)`}
+                    stroke="white"
+                    strokeWidth="1.5"
+                  />
+                  {/* Галочка */}
+                  <path
+                    d="M13 24L18 29L28 18"
+                    stroke="white"
+                    strokeWidth="3"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  {/* Градиент */}
+                  <defs>
+                    <linearGradient id="shieldGrad" x1="4" y1="2" x2="36" y2="47" gradientUnits="userSpaceOnUse">
+                      <stop stopColor={theme.palette.primary.main} />
+                      <stop offset="1" stopColor={theme.palette.primary.dark} />
+                    </linearGradient>
+                  </defs>
+                </svg>
+              </Box>
+
+              {/* Текст */}
+              <Box>
+                <Typography
+                  variant="h6"
+                  sx={{
+                    fontWeight: 800,
+                    color: '#0f172a',
+                    fontSize: '1.15rem',
+                    letterSpacing: '-0.03em',
+                    lineHeight: 1.1,
+                    fontFamily: "'Manrope', sans-serif",
+                    display: { xs: 'none', lg: 'block' },
+                  }}
+                >
+                  Инспектра
+                </Typography>
+                <Typography
+                  variant="caption"
+                  sx={{
+                    color: '#64748b',
+                    fontSize: '0.65rem',
+                    fontWeight: 500,
+                    letterSpacing: '0.01em',
+                    lineHeight: 1.2,
+                    display: { xs: 'none', lg: 'block' },
+                    maxWidth: 200,
+                  }}
+                >
+                  Система инспекций производственной безопасности
+                </Typography>
+              </Box>
+            </Box>
+          </Box>
+
+          {/* Center: spacer (page title removed, it's in the menu) */}
+          <Box sx={{ flexGrow: 1 }} />
+
+          {/* Right: Clock + Notifications + User */}
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexShrink: 0 }}>
+            {/* Clock */}
+            <Tooltip title={dateDisplay}>
+              <Box
+                sx={{
+                  display: { xs: 'none', sm: 'flex' },
+                  alignItems: 'center',
+                  gap: 0.5,
+                  px: 1.25,
+                  py: 0.5,
+                  borderRadius: 1.5,
+                  backgroundColor: '#f8fafc',
+                  border: '1px solid #e2e8f0',
+                }}
+              >
+                <ScheduleIcon sx={{ fontSize: 16, color: '#64748b' }} />
+                <Typography
+                  variant="body2"
+                  sx={{
+                    fontWeight: 600,
+                    color: '#475569',
+                    fontSize: '0.8rem',
+                    fontVariantNumeric: 'tabular-nums',
+                    fontFamily: "'Manrope', monospace",
+                  }}
+                >
+                  {formatTime(time)}
+                </Typography>
+              </Box>
+            </Tooltip>
+
+            {/* Notifications */}
+            <Tooltip title="Уведомления">
+              <IconButton
+                onClick={() => setShowNotifications(!showNotifications)}
+                sx={{
+                  width: 40,
+                  height: 40,
+                  '&:hover': { backgroundColor: alpha('#0f172a', 0.04) },
+                }}
+              >
+                <Badge
+                  badgeContent={3}
+                  color="error"
+                  sx={{
+                    '& .MuiBadge-badge': {
+                      fontSize: '0.6rem',
+                      height: 16,
+                      width: 16,
+                      borderRadius: '50%',
+                    },
+                  }}
+                >
+                  <NotificationsIcon sx={{ fontSize: 20, color: '#475569' }} />
+                </Badge>
+              </IconButton>
+            </Tooltip>
+
+            {/* User Profile */}
+            <Tooltip title="Личный кабинет">
+              <Box
+                onClick={handleProfileToggle}
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 1,
+                  px: 1.5,
+                  py: 0.5,
+                  borderRadius: 2.5,
+                  border: '1.5px solid #e2e8f0',
+                  backgroundColor: 'white',
+                  cursor: 'pointer',
+                  transition: 'all 0.2s',
+                  '&:hover': {
+                    backgroundColor: alpha('#0f172a', 0.03),
+                    borderColor: theme.palette.primary.main,
+                    boxShadow: `0 0 0 2px ${alpha(theme.palette.primary.main, 0.1)}`,
+                  },
+                }}
+              >
+                {/* Photo or Placeholder */}
+                <Box
+                  sx={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: '50%',
+                    background: avatarGradient,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                    border: '2px solid white',
+                    boxShadow: `0 2px 6px ${alpha(theme.palette.primary.main, 0.25)}`,
+                    overflow: 'hidden',
+                  }}
+                >
+                  {user?.photo ? (
+                    <Box
+                      component="img"
+                      src={user.photo}
+                      alt={user.full_name}
+                      sx={{
+                        width: '100%',
+                        height: '100%',
+                        objectFit: 'cover',
+                      }}
+                    />
+                  ) : (
+                    <Box
+                      sx={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        width: '100%',
+                        height: '100%',
+                      }}
+                    >
+                      <Typography
+                        variant="body2"
+                        sx={{
+                          fontWeight: 700,
+                          color: 'white',
+                          fontSize: '1.05rem',
+                          lineHeight: 1,
+                          fontFamily: "'Manrope', sans-serif",
+                        }}
+                      >
+                        {userInitials}
+                      </Typography>
+                    </Box>
+                  )}
+                </Box>
+
+                {/* Full Name */}
+                <Typography
+                  variant="body2"
+                  sx={{
+                    fontWeight: 600,
+                    color: '#0f172a',
+                    fontSize: '0.875rem',
+                    fontFamily: "'Manrope', sans-serif",
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    lineHeight: 1.2,
+                  }}
+                >
+                  {user?.full_name || 'Пользователь'}
+                </Typography>
+
+                {/* Chevron down */}
+                <ChevronLeftIcon
+                  sx={{
+                    fontSize: 16,
+                    color: '#94a3b8',
+                    transform: 'rotate(270deg)',
+                    flexShrink: 0,
+                  }}
+                />
+              </Box>
+            </Tooltip>
+
+            {/* Profile Menu */}
+            <Menu
+              anchorEl={profileAnchor}
+              open={profileOpen}
+              onClose={() => setProfileAnchor(null)}
+              anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+              transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+              PaperProps={{
+                elevation: 1,
+                sx: {
+                  mt: 1,
+                  minWidth: 200,
+                  borderRadius: 2,
+                  border: '1px solid #e2e8f0',
+                  boxShadow: '0 4px 16px rgba(0,0,0,0.08)',
+                  overflow: 'visible',
+                },
+              }}
+            >
+              <Box sx={{ px: 2, py: 1.5, borderBottom: '1px solid #f1f5f9' }}>
+                <Typography variant="body2" sx={{ fontWeight: 600, color: '#0f172a' }}>
+                  {user?.full_name}
+                </Typography>
+                <Typography variant="caption" sx={{ color: '#64748b' }}>
+                  {user?.email}
+                </Typography>
+              </Box>
+              <MenuItem onClick={handleProfileClick} sx={{ gap: 1 }}>
+                <PersonIcon sx={{ fontSize: 18, color: '#64748b' }} />
+                <Typography variant="body2" sx={{ fontWeight: 500 }}>Личный кабинет</Typography>
+              </MenuItem>
+              <Divider />
+              <MenuItem onClick={handleLogout} sx={{ gap: 1 }}>
+                <LogoutIcon sx={{ fontSize: 18, color: '#ef4444' }} />
+                <Typography variant="body2" sx={{ fontWeight: 500, color: '#ef4444' }}>Выйти</Typography>
+              </MenuItem>
+            </Menu>
+          </Box>
         </Toolbar>
       </MuiAppBar>
 
+      {/* Drawer */}
       <Drawer
         variant={isMobile ? 'temporary' : 'permanent'}
         open={!isMobile && !sidebarCollapsed}
@@ -213,7 +601,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
           '& .MuiDrawer-paper': {
             width: sidebarCollapsed ? DRAWER_WIDTH_COLLAPSED : DRAWER_WIDTH,
             boxSizing: 'border-box',
-            borderRight: `1px solid ${theme.palette.divider}`,
+            pt: 7,
             background: 'white',
           },
         }}
@@ -221,6 +609,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
         {drawerContent}
       </Drawer>
 
+      {/* Main content */}
       <Box
         component="main"
         sx={{
@@ -228,11 +617,13 @@ export default function AppLayout({ children }: AppLayoutProps) {
           minHeight: '100vh',
           pt: 7,
           overflow: 'auto',
-          backgroundColor: theme.palette.background.default,
+          backgroundColor: '#f8fafc',
         }}
       >
-        <Toolbar />
-        <Box sx={{ p: 3 }}>{children}</Box>
+        <Toolbar sx={{ height: 0 }} />
+        <Box sx={{ p: { xs: 2, sm: 3 }, maxWidth: 1400, mx: 'auto' }}>
+          {children}
+        </Box>
       </Box>
     </Box>
   );

@@ -63,6 +63,18 @@ alembic.ini
 # Docker
 *.pid
 
+# Mobile app
+mobile-app/node_modules/
+mobile-app/.expo/
+mobile-app/android/
+mobile-app/ios/
+
+# APK files (generated, don't commit)
+**/*.apk
+**/*.aab
+# Исключение для APK мобильного приложения (раздаётся через nginx)
+!frontend-web/public/*.apk
+
 # MyPy
 .mypy_cache/
 
