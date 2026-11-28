@@ -72,8 +72,6 @@ mobile-app/ios/
 # APK files (generated, don't commit)
 **/*.apk
 **/*.aab
-# Исключение для APK мобильного приложения (раздаётся через nginx)
-!frontend-web/public/*.apk
 
 # MyPy
 .mypy_cache/
