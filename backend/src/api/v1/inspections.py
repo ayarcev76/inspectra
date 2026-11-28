@@ -3,6 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from typing import List, Any
 from uuid import UUID
+from datetime import datetime, timezone
 
 from ...core.dependencies import get_db
 from ...api.deps import get_current_user
@@ -121,7 +122,7 @@ async def update_inspection(
 
     for field, value in body.model_dump(exclude_none=True).items():
         if field == "status" and value == InspectionStatus.IN_PROGRESS.value:
-            inspection.started_at = inspection.started_at or func.now()
+            inspection.started_at = inspection.started_at or datetime.now(timezone.utc)
         setattr(inspection, field, value)
 
     await db.flush()
@@ -141,7 +142,7 @@ async def start_inspection(
         raise HTTPException(status_code=404, detail="Инспекция не найдена")
 
     inspection.status = InspectionStatus.IN_PROGRESS
-    inspection.started_at = inspection.started_at or func.now()
+    inspection.started_at = inspection.started_at or datetime.now(timezone.utc)
 
     for ic in inspection.checklists:
         ic.status = InspectionStatus.IN_PROGRESS
@@ -163,11 +164,11 @@ async def complete_inspection(
         raise HTTPException(status_code=404, detail="Инспекция не найдена")
 
     inspection.status = InspectionStatus.COMPLETED
-    inspection.completed_at = func.now()
+    inspection.completed_at = datetime.now(timezone.utc)
 
     for ic in inspection.checklists:
         ic.status = InspectionStatus.COMPLETED
-        ic.completed_at = func.now()
+        ic.completed_at = datetime.now(timezone.utc)
 
     await db.flush()
     await db.refresh(inspection)
@@ -211,7 +212,7 @@ async def sync_answers(
     # Обновляем статус инспекции
     if inspection.status == InspectionStatus.DRAFT:
         inspection.status = InspectionStatus.IN_PROGRESS
-        inspection.started_at = func.now()
+        inspection.started_at = datetime.now(timezone.utc)
 
     await db.flush()
     await db.refresh(inspection)
