@@ -1,236 +1,350 @@
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
-from uuid import UUID
-from datetime import datetime
+"""InspectionService — бизнес-логика инспекций."""
 
-from ..models.inspection import (
-    Inspection, InspectionChecklist, InspectionItemAnswer, InspectionPhoto,
-    InspectionAssignment, MonthlyPlan, MonthlyPlanItem
+from datetime import datetime, timezone
+from typing import Optional, List, Dict, Any, Tuple
+from uuid import UUID
+
+from ..core.constants import InspectionStatus
+from ..repositories.inspection_repo import (
+    InspectionRepository,
+    InspectionAnswerRepository,
+    PhotoRepository,
+    AssignmentRepository,
+    MonthlyPlanRepository,
+    EnterpriseRepository,
+    DepartmentRepository,
 )
-from ..models.checklist import ChecklistItem, ChecklistNormativeRef
-from ..core.constants import InspectionStatus, AnswerStatus, NAType
 
 
 class InspectionService:
-    """Сервис работы с инспекциями."""
+    """Сервис для работы с инспекциями."""
 
-    def __init__(self, db: AsyncSession):
-        self.db = db
+    def __init__(
+        self,
+        inspection_repo: InspectionRepository,
+        answer_repo: InspectionAnswerRepository,
+        photo_repo: PhotoRepository,
+    ):
+        self.inspection_repo = inspection_repo
+        self.answer_repo = answer_repo
+        self.photo_repo = photo_repo
 
-    # === Создание и обновление ===
+    # ── CRUD инспекций ────────────────────────────────────────────
+
+    async def list(
+        self,
+        skip: int = 0,
+        limit: int = 100,
+        filters: Optional[Dict[str, Any]] = None,
+    ) -> Tuple[List[Dict[str, Any]], int]:
+        """Получить список инспекций."""
+        inspections, total = await self.inspection_repo.list_with_checklists(skip, limit, filters)
+        return [self._inspection_to_dict(i) for i in inspections], total
+
+    async def get_by_id(self, inspection_id: UUID) -> Optional[Dict[str, Any]]:
+        """Получить инспекцию с чек-листами."""
+        inspection = await self.inspection_repo.get_with_checklists(inspection_id)
+        return self._inspection_to_dict(inspection) if inspection else None
 
     async def create(
         self,
-        enterprise_id: str,
-        primary_inspector_id: str,
-        checklist_types: list,
-        department_id: str = None,
-        secondary_inspector_id: str = None,
-        work_order_no: str = None,
-    ) -> Inspection:
-        """Создать новую инспекцию."""
-        inspection = Inspection(
-            enterprise_id=UUID(enterprise_id),
-            primary_inspector_id=UUID(primary_inspector_id),
-            department_id=UUID(department_id) if department_id else None,
-            secondary_inspector_id=UUID(secondary_inspector_id) if secondary_inspector_id else None,
+        enterprise_id: UUID,
+        primary_inspector_id: UUID,
+        checklist_types: List[str],
+        department_id: Optional[UUID] = None,
+        secondary_inspector_id: Optional[UUID] = None,
+        work_order_no: Optional[str] = None,
+        source: str = "web",
+    ) -> Dict[str, Any]:
+        """Создать инспекцию."""
+        inspection = await self.inspection_repo.create(
+            enterprise_id=enterprise_id,
+            department_id=department_id,
+            primary_inspector_id=primary_inspector_id,
+            secondary_inspector_id=secondary_inspector_id,
             work_order_no=work_order_no,
             checklist_types=checklist_types,
-            status=InspectionStatus.DRAFT,
+            status=InspectionStatus.DRAFT.value,
+            source=source,
         )
-        self.db.add(inspection)
-        await self.db.flush()
+        return self._inspection_to_dict(inspection)
 
-        for ct in checklist_types:
-            ic = InspectionChecklist(
-                inspection_id=inspection.id,
-                checklist_type=ct,
-                status=InspectionStatus.DRAFT,
-            )
-            self.db.add(ic)
+    async def update(
+        self,
+        inspection_id: UUID,
+        **data,
+    ) -> Optional[Dict[str, Any]]:
+        """Обновить инспекцию."""
+        inspection = await self.inspection_repo.update(inspection_id, **data)
+        return self._inspection_to_dict(inspection) if inspection else None
 
-        await self.db.flush()
-        await self.db.refresh(inspection)
-        return inspection
+    async def delete(self, inspection_id: UUID) -> bool:
+        """Удалить инспекцию."""
+        return await self.inspection_repo.delete(inspection_id)
 
-    async def get_by_id(self, inspection_id: str) -> Inspection | None:
-        """Получить инспекцию по ID."""
-        return await self.db.get(Inspection, UUID(inspection_id))
+    # ── Жизненный цикл ────────────────────────────────────────────
 
-    async def list(self, skip=0, limit=100, **filters):
-        """Список инспекций с фильтрацией."""
-        stmt = select(Inspection).order_by(Inspection.created_at.desc()).offset(skip).limit(limit)
-
-        if filters.get("status"):
-            stmt = stmt.where(Inspection.status == filters["status"])
-        if filters.get("enterprise_id"):
-            stmt = stmt.where(Inspection.enterprise_id == UUID(filters["enterprise_id"]))
-        if filters.get("inspector_id"):
-            stmt = stmt.where(Inspection.primary_inspector_id == UUID(filters["inspector_id"]))
-
-        result = await self.db.execute(stmt)
-        return result.scalars().all()
-
-    async def get_total_count(self, **filters):
-        """Получить общее количество инспекций с фильтрацией."""
-        stmt = select(func.count()).select_from(Inspection)
-
-        if filters.get("status"):
-            stmt = stmt.where(Inspection.status == filters["status"])
-        if filters.get("enterprise_id"):
-            stmt = stmt.where(Inspection.enterprise_id == UUID(filters["enterprise_id"]))
-
-        result = await self.db.execute(stmt)
-        return result.scalar_one()
-
-    # === Жизненный цикл ===
-
-    async def start(self, inspection_id: str) -> Inspection:
+    async def start(self, inspection_id: UUID) -> Optional[Dict[str, Any]]:
         """Начать инспекцию."""
-        inspection = await self.db.get(Inspection, UUID(inspection_id))
+        inspection = await self.inspection_repo.get_by_id(inspection_id)
         if not inspection:
-            raise ValueError("Инспекция не найдена")
+            return None
+        if inspection.status != InspectionStatus.DRAFT.value:
+            raise ValueError(f"Инспекция в статусе {inspection.status}, нельзя начать")
 
-        inspection.status = InspectionStatus.IN_PROGRESS
-        inspection.started_at = inspection.started_at or datetime.utcnow()
+        now = datetime.now(timezone.utc)
+        inspection.status = InspectionStatus.IN_PROGRESS.value
+        inspection.started_at = now
 
         for ic in inspection.checklists:
-            ic.status = InspectionStatus.IN_PROGRESS
+            ic.status = InspectionStatus.IN_PROGRESS.value
+            ic.started_at = now
 
-        await self.db.flush()
-        await self.db.refresh(inspection)
-        return inspection
+        return self._inspection_to_dict(inspection)
 
-    async def complete(self, inspection_id: str) -> Inspection:
-        """Завершить инспекцию (мобильное приложение)."""
-        inspection = await self.db.get(Inspection, UUID(inspection_id))
+    async def complete(self, inspection_id: UUID) -> Optional[Dict[str, Any]]:
+        """Завершить инспекцию."""
+        inspection = await self.inspection_repo.get_by_id(inspection_id)
         if not inspection:
-            raise ValueError("Инспекция не найдена")
+            return None
+        if inspection.status != InspectionStatus.IN_PROGRESS.value:
+            raise ValueError(f"Инспекция в статусе {inspection.status}, нельзя завершить")
 
-        inspection.status = InspectionStatus.COMPLETED
-        inspection.completed_at = datetime.utcnow()
+        now = datetime.now(timezone.utc)
+        inspection.status = InspectionStatus.COMPLETED.value
+        inspection.completed_at = now
+
+        violations = await self.inspection_repo.get_violations_count(inspection_id)
+        inspection.violations_count = violations
 
         for ic in inspection.checklists:
-            ic.status = InspectionStatus.COMPLETED
-            ic.completed_at = datetime.utcnow()
+            ic.status = InspectionStatus.COMPLETED.value
+            ic.completed_at = now
 
-        await self.db.flush()
-        await self.db.refresh(inspection)
-        return inspection
+        return self._inspection_to_dict(inspection)
 
-    async def submit(self, inspection_id: str) -> Inspection:
-        """Отправить инспекцию (синхронизация с сервером)."""
-        inspection = await self.db.get(Inspection, UUID(inspection_id))
-        if not inspection:
-            raise ValueError("Инспекция не найдена")
+    # ── Ответы ────────────────────────────────────────────────────
 
-        inspection.status = InspectionStatus.SUBMITTED
-        inspection.submitted_at = datetime.utcnow()
-
-        await self.db.flush()
-        await self.db.refresh(inspection)
-        return inspection
-
-    # === Ответы на пункты ===
-
-    async def add_answer(
+    async def sync_answers(
         self,
-        inspection_checklist_id: str,
-        checklist_item_id: str,
-        status: str,
-        na_subtype: str = None,
-        comment: str = None,
-        is_offline: bool = False,
-    ) -> InspectionItemAnswer:
-        """Добавить ответ на пункт чек-листа."""
-        answer = InspectionItemAnswer(
-            inspection_checklist_id=UUID(inspection_checklist_id),
-            checklist_item_id=UUID(checklist_item_id),
-            status=status,
-            na_subtype=na_subtype,
-            comment=comment,
-            is_offline=is_offline,
-            answered_at=datetime.utcnow(),
-        )
-        self.db.add(answer)
-        await self.db.flush()
-        await self.db.refresh(answer)
-        return answer
+        inspection_checklist_id: UUID,
+        answers: List[Dict[str, Any]],
+    ) -> Dict[str, Any]:
+        """Пакетная отправка ответов (offline sync)."""
+        created = await self.answer_repo.create_bulk(inspection_checklist_id, answers)
+        return {"created": len(created)}
 
-    async def bulk_add_answers(
-        self,
-        inspection_checklist_id: str,
-        answers: list,
-    ) -> list:
-        """Пакетное добавление ответов."""
-        result = []
-        for ans_data in answers:
-            answer = InspectionItemAnswer(
-                inspection_checklist_id=UUID(inspection_checklist_id),
-                checklist_item_id=UUID(ans_data["checklist_item_id"]),
-                status=ans_data["status"],
-                na_subtype=ans_data.get("na_subtype"),
-                comment=ans_data.get("comment"),
-                is_offline=ans_data.get("is_offline", False),
-                answered_at=datetime.utcnow(),
-            )
-            self.db.add(answer)
-            result.append(answer)
+    async def get_answers(self, inspection_checklist_id: UUID) -> List[Dict[str, Any]]:
+        """Получить ответы для чек-листа."""
+        answers = await self.answer_repo.get_by_checklist(inspection_checklist_id)
+        return [self._answer_to_dict(a) for a in answers]
 
-        await self.db.flush()
-        for item in result:
-            await self.db.refresh(item)
-        return result
+    # ── Фото ──────────────────────────────────────────────────────
 
-    async def get_answers_by_checklist(self, inspection_checklist_id: str) -> list:
-        """Получить все ответы для инспекция-чек-листа."""
-        result = await self.db.execute(
-            select(InspectionItemAnswer)
-            .where(InspectionItemAnswer.inspection_checklist_id == UUID(inspection_checklist_id))
-        )
-        return result.scalars().all()
+    async def get_photos(self, answer_id: UUID) -> List[Dict[str, Any]]:
+        """Получить фото для ответа."""
+        photos = await self.photo_repo.get_by_answer(answer_id)
+        return [self._photo_to_dict(p) for p in photos]
 
-    # === Расчёт времени ===
+    # ── Dashboard ─────────────────────────────────────────────────
 
-    async def estimate_duration(self, inspection_id: str) -> dict:
-        """Предварительный расчёт времени на инспекцию."""
-        inspection = await self.db.get(Inspection, UUID(inspection_id))
-        if not inspection:
-            raise ValueError("Инспекция не найдена")
+    async def get_dashboard_stats(self) -> Dict[str, Any]:
+        """Статистика для дашборда."""
+        return await self.inspection_repo.get_dashboard_stats()
 
-        total_base_time = 0
-        total_weight = 0
-        item_count = 0
-        fail_time = 0
+    # ── Вспомогательные ───────────────────────────────────────────
 
-        for ic in inspection.checklists:
-            answers = await self.get_answers_by_checklist(str(ic.id))
-
-            for answer in answers:
-                item = await self.db.get(ChecklistItem, answer.checklist_item_id)
-                if not item:
-                    continue
-
-                time_est = item.time_estimate
-                if not time_est:
-                    time_est_seconds = 15
-                    weight = 1.0
-                else:
-                    time_est_seconds = time_est.estimated_seconds
-                    weight = time_est.weight
-
-                total_base_time += time_est_seconds * weight
-                total_weight += weight
-                item_count += 1
-
-                # Время на фото для нарушений
-                if answer.status == AnswerStatus.FAIL.value or answer.na_subtype == NAType.NO_DATA.value:
-                    fail_time += 60  # 60 сек на фото
-
+    def _inspection_to_dict(self, inspection) -> Dict[str, Any]:
+        """Преобразовать инспекцию в словарь."""
         return {
-            "items_count": item_count,
-            "base_time_seconds": total_base_time,
-            "fail_time_seconds": fail_time,
-            "total_estimated_seconds": total_base_time + fail_time,
-            "average_weight": total_weight / item_count if item_count > 0 else 1.0,
+            "id": str(inspection.id),
+            "enterprise_id": str(inspection.enterprise_id),
+            "department_id": str(inspection.department_id) if inspection.department_id else None,
+            "primary_inspector_id": str(inspection.primary_inspector_id),
+            "secondary_inspector_id": str(inspection.secondary_inspector_id) if inspection.secondary_inspector_id else None,
+            "work_order_no": inspection.work_order_no,
+            "checklist_types": inspection.checklist_types,
+            "status": inspection.status,
+            "started_at": inspection.started_at.isoformat() if inspection.started_at else None,
+            "completed_at": inspection.completed_at.isoformat() if inspection.completed_at else None,
+            "created_at": inspection.created_at.isoformat() if inspection.created_at else None,
+            "violations_count": inspection.violations_count,
+            "source": inspection.source,
+            "checklists": [
+                {
+                    "id": str(ic.id),
+                    "checklist_type": ic.checklist_type,
+                    "status": ic.status,
+                    "started_at": ic.started_at.isoformat() if ic.started_at else None,
+                    "completed_at": ic.completed_at.isoformat() if ic.completed_at else None,
+                }
+                for ic in (inspection.checklists or [])
+            ],
+        }
+
+    def _answer_to_dict(self, answer) -> Dict[str, Any]:
+        return {
+            "id": str(answer.id),
+            "checklist_item_id": str(answer.checklist_item_id),
+            "status": answer.status,
+            "na_subtype": answer.na_subtype,
+            "comment": answer.comment,
+            "answered_at": answer.answered_at.isoformat() if answer.answered_at else None,
+            "is_offline": answer.is_offline,
+        }
+
+    def _photo_to_dict(self, photo) -> Dict[str, Any]:
+        return {
+            "id": str(photo.id),
+            "answer_id": str(photo.answer_id),
+            "file_url": photo.file_url,
+            "file_size": photo.file_size,
+            "mime_type": photo.mime_type,
+        }
+
+
+class AssignmentService:
+    """Сервис для назначений инспекций."""
+
+    def __init__(self, assignment_repo: AssignmentRepository):
+        self.assignment_repo = assignment_repo
+
+    async def list(
+        self,
+        inspector_id: Optional[UUID] = None,
+        month: Optional[int] = None,
+        year: Optional[int] = None,
+        skip: int = 0,
+        limit: int = 100,
+    ) -> Tuple[List[Dict[str, Any]], int]:
+        """Список назначений."""
+        filters = {}
+        if inspector_id:
+            filters["inspector_id"] = inspector_id
+        if month:
+            filters["month"] = month
+        if year:
+            filters["year"] = year
+
+        return await self.assignment_repo.list(
+            skip=skip,
+            limit=limit,
+            filters=filters,
+            order_by=AssignmentRepository.__bases__[0].__class__.__dict__.get('model', None),
+        )
+
+    async def create(
+        self,
+        inspector_id: UUID,
+        enterprise_id: UUID,
+        checklist_type: str,
+        month: int,
+        year: int,
+        planned_count: int = 1,
+        department_id: Optional[UUID] = None,
+    ) -> Dict[str, Any]:
+        """Создать назначение."""
+        assignment = await self.assignment_repo.create(
+            inspector_id=inspector_id,
+            enterprise_id=enterprise_id,
+            department_id=department_id,
+            checklist_type=checklist_type,
+            planned_count=planned_count,
+            month=month,
+            year=year,
+        )
+        return self._to_dict(assignment)
+
+    def _to_dict(self, assignment):
+        return {
+            "id": str(assignment.id),
+            "inspector_id": str(assignment.inspector_id),
+            "enterprise_id": str(assignment.enterprise_id),
+            "department_id": str(assignment.department_id) if assignment.department_id else None,
+            "checklist_type": assignment.checklist_type,
+            "planned_count": assignment.planned_count,
+            "completed_count": assignment.completed_count,
+            "status": assignment.status,
+            "month": assignment.month,
+            "year": assignment.year,
+        }
+
+
+class EnterpriseService:
+    """Сервис для предприятий и подразделений."""
+
+    def __init__(
+        self,
+        enterprise_repo: EnterpriseRepository,
+        department_repo: DepartmentRepository,
+    ):
+        self.enterprise_repo = enterprise_repo
+        self.department_repo = department_repo
+
+    async def list(self) -> List[Dict[str, Any]]:
+        """Список предприятий."""
+        result = await self.enterprise_repo.session.execute(
+            __import__('sqlalchemy').select(
+                __import__('sqlalchemy').models.inspection.Enterprise
+            ).order_by(
+                __import__('sqlalchemy').models.inspection.Enterprise.name
+            )
+        )
+        return [
+            {
+                "id": str(e.id),
+                "name": e.name,
+                "address": e.address,
+                "is_active": e.is_active,
+                "created_at": e.created_at.isoformat() if e.created_at else None,
+            }
+            for e in result.scalars().all()
+        ]
+
+    async def create(self, name: str, address: Optional[str] = None) -> Dict[str, Any]:
+        """Создать предприятие."""
+        enterprise = await self.enterprise_repo.create(name=name, address=address)
+        return {
+            "id": str(enterprise.id),
+            "name": enterprise.name,
+            "address": enterprise.address,
+            "is_active": enterprise.is_active,
+        }
+
+    async def list_departments(self, enterprise_id: UUID) -> List[Dict[str, Any]]:
+        """Список подразделений."""
+        departments = await self.department_repo.get_by_enterprise(enterprise_id)
+        return [
+            {
+                "id": str(d.id),
+                "enterprise_id": str(d.enterprise_id),
+                "parent_id": str(d.parent_id) if d.parent_id else None,
+                "name": d.name,
+                "order_index": d.order_index,
+                "is_active": d.is_active,
+            }
+            for d in departments
+        ]
+
+    async def create_department(
+        self,
+        enterprise_id: UUID,
+        name: str,
+        order_index: int = 0,
+        parent_id: Optional[UUID] = None,
+    ) -> Dict[str, Any]:
+        """Создать подразделение."""
+        dept = await self.department_repo.create(
+            enterprise_id=enterprise_id,
+            name=name,
+            order_index=order_index,
+            parent_id=parent_id,
+        )
+        return {
+            "id": str(dept.id),
+            "enterprise_id": str(dept.enterprise_id),
+            "parent_id": str(dept.parent_id) if dept.parent_id else None,
+            "name": dept.name,
+            "order_index": dept.order_index,
+            "is_active": dept.is_active,
         }
