@@ -4,7 +4,8 @@ from uuid import UUID
 
 from ..models.checklist import (
     Checklist, ChecklistSection, ChecklistItem,
-    ChecklistNormativeRef, ChecklistItemFlags, ChecklistItemTimeEstimate
+    ChecklistNormativeRef, ChecklistItemFlags, ChecklistItemTimeEstimate,
+    GlobalSafetyRule,
 )
 
 
@@ -88,8 +89,10 @@ class ChecklistService:
                 item_id=item.id,
                 stop_work=flags.get("stop_work", False),
                 gross_violation=flags.get("gross_violation", False),
-                safety_rule=flags.get("safety_rule"),
-                photo_required=flags.get("photo_required", False),
+                safety_rule_id=flags.get("safety_rule_id"),
+                photo_required_yes=flags.get("photo_required_yes", False),
+                photo_required_no=flags.get("photo_required_no", False),
+                allow_na=flags.get("allow_na", False),
             )
             self.db.add(flag_obj)
 
@@ -137,3 +140,57 @@ class ChecklistService:
             .limit(1)
         )
         return result.scalar_one_or_none()
+
+    # === Глобальные правила безопасности ===
+
+    async def get_safety_rule(self, rule_id: str) -> GlobalSafetyRule | None:
+        """Получить правило безопасности по ID."""
+        return await self.db.get(GlobalSafetyRule, UUID(rule_id))
+
+    async def list_safety_rules(self, is_active: bool = None, skip: int = 0, limit: int = 100):
+        """Список правил безопасности."""
+        stmt = select(GlobalSafetyRule).order_by(GlobalSafetyRule.order_index, GlobalSafetyRule.name).offset(skip).limit(limit)
+        if is_active is not None:
+            stmt = stmt.where(GlobalSafetyRule.is_active == is_active)
+
+        result = await self.db.execute(stmt)
+        return result.scalars().all()
+
+    async def create_safety_rule(self, name: str, code: str, description: str = None, is_active: bool = True, order_index: int = 0) -> GlobalSafetyRule:
+        """Создать правило безопасности."""
+        # Проверка уникальности code
+        result = await self.db.execute(select(GlobalSafetyRule).where(GlobalSafetyRule.code == code))
+        if result.scalar_one_or_none():
+            raise ValueError("Правило с таким кодом уже существует")
+
+        rule = GlobalSafetyRule(
+            name=name,
+            code=code,
+            description=description,
+            is_active=is_active,
+            order_index=order_index,
+        )
+        self.db.add(rule)
+        await self.db.flush()
+        await self.db.refresh(rule)
+        return rule
+
+    async def update_safety_rule(self, rule_id: str, **kwargs) -> GlobalSafetyRule:
+        """Обновить правило безопасности."""
+        rule = await self.db.get(GlobalSafetyRule, UUID(rule_id))
+        if not rule:
+            raise ValueError("Правило безопасности не найдено")
+
+        for key, value in kwargs.items():
+            if hasattr(rule, key):
+                setattr(rule, key, value)
+
+        await self.db.flush()
+        await self.db.refresh(rule)
+        return rule
+
+    async def delete_safety_rule(self, rule_id: str):
+        """Удалить правило безопасности."""
+        rule = await self.db.get(GlobalSafetyRule, UUID(rule_id))
+        if rule:
+            await self.db.delete(rule)

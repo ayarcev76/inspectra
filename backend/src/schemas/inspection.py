@@ -13,6 +13,7 @@ class InspectionCreate(BaseModel):
     secondary_inspector_id: Optional[str] = None
     work_order_no: Optional[str] = None
     checklist_types: List[str]
+    source: Optional[str] = "web"
 
 
 class InspectionUpdate(BaseModel):
@@ -36,6 +37,7 @@ class InspectionOut(BaseModel):
     created_at: datetime
     score: Optional[int] = Field(default=None)
     violations_count: Optional[int] = Field(default=None)
+    source: Optional[str] = None
 
     model_config = {"from_attributes": True}
 

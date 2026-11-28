@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field
-from typing import Optional, List, Any
+from typing import Optional, List
 from uuid import UUID
 from datetime import datetime
 
@@ -21,8 +21,11 @@ class ItemFlagsOut(BaseModel):
     item_id: UUID
     stop_work: bool
     gross_violation: bool
-    safety_rule: Optional[str] = None
-    photo_required: bool
+    safety_rule_id: Optional[UUID] = None
+    safety_rule: Optional["GlobalSafetyRuleOut"] = None
+    photo_required_yes: bool
+    photo_required_no: bool
+    allow_na: bool
 
     model_config = {"from_attributes": True}
 
@@ -42,6 +45,7 @@ class ChecklistSectionOut(BaseModel):
     name: str
     order_index: int
     description: Optional[str] = None
+    items: List["ChecklistItemOut"] = []
 
     model_config = {"from_attributes": True}
 
@@ -52,9 +56,9 @@ class ChecklistItemOut(BaseModel):
     question: str
     order_index: int
     category: Optional[str] = None
-    normative_refs: List[Any] = []
-    flags: Optional[Any] = None
-    time_estimate: Optional[Any] = None
+    normative_refs: List[NormativeRefOut] = []
+    flags: Optional[ItemFlagsOut] = None
+    time_estimate: Optional[TimeEstimateOut] = None
 
     model_config = {"from_attributes": True}
 
@@ -67,7 +71,18 @@ class ChecklistOut(BaseModel):
     is_active: bool
     enterprise_id: Optional[UUID] = None
     created_at: datetime
-    sections: List[Any] = []
+    sections: List[ChecklistSectionOut] = []
+
+    model_config = {"from_attributes": True}
+
+
+class GlobalSafetyRuleOut(BaseModel):
+    id: UUID
+    name: str
+    code: str
+    description: Optional[str] = None
+    is_active: bool
+    order_index: int
 
     model_config = {"from_attributes": True}
 
@@ -83,8 +98,10 @@ class NormativeRefCreate(BaseModel):
 class ItemFlagsCreate(BaseModel):
     stop_work: bool = False
     gross_violation: bool = False
-    safety_rule: Optional[str] = None
-    photo_required: bool = False
+    safety_rule_id: Optional[UUID] = None
+    photo_required_yes: bool = False
+    photo_required_no: bool = False
+    allow_na: bool = False
 
 
 class TimeEstimateCreate(BaseModel):
@@ -105,14 +122,14 @@ class ChecklistSectionCreate(BaseModel):
     name: str
     order_index: int
     description: Optional[str] = None
+    items: Optional[List[ChecklistItemCreate]] = []
 
-
-# === CRUD Schemas ===
 
 class ChecklistCreate(BaseModel):
     name: str
     type: str
     enterprise_id: Optional[str] = None
+    sections: Optional[List[ChecklistSectionCreate]] = []
 
 
 class ChecklistUpdate(BaseModel):
@@ -126,4 +143,27 @@ class ChecklistListResponse(BaseModel):
     total: int
     skip: int
     limit: int
-    items: List[Any]
+    items: List[ChecklistOut]
+
+
+class GlobalSafetyRuleCreate(BaseModel):
+    name: str
+    code: str
+    description: Optional[str] = None
+    is_active: bool = True
+    order_index: int = 0
+
+
+class GlobalSafetyRuleUpdate(BaseModel):
+    name: Optional[str] = None
+    code: Optional[str] = None
+    description: Optional[str] = None
+    is_active: Optional[bool] = None
+    order_index: Optional[int] = None
+
+
+class GlobalSafetyRuleListResponse(BaseModel):
+    total: int
+    skip: int
+    limit: int
+    items: List[GlobalSafetyRuleOut]

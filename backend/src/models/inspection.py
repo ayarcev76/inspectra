@@ -4,7 +4,7 @@ from sqlalchemy.orm import relationship, Mapped, mapped_column
 import uuid
 
 from .base import Base, UUIDMixin, TimestampMixin, pg_enum
-from ..core.constants import InspectionStatus, AnswerStatus, NAType, ChecklistType
+from ..core.constants import InspectionStatus, AnswerStatus, NAType, ChecklistType, InspectionSource
 
 class Inspection(Base, UUIDMixin, TimestampMixin):
     __tablename__ = "inspections"
@@ -21,6 +21,7 @@ class Inspection(Base, UUIDMixin, TimestampMixin):
     submitted_at: Mapped[DateTime | None] = mapped_column(DateTime, nullable=True)
     score: Mapped[int | None] = mapped_column(Integer, nullable=True)
     violations_count: Mapped[int | None] = mapped_column(Integer, default=0)
+    source: Mapped[str | None] = mapped_column(pg_enum(InspectionSource), nullable=True)
 
     checklists: Mapped[list["InspectionChecklist"]] = relationship(
         "InspectionChecklist", back_populates="inspection", cascade="all, delete-orphan"

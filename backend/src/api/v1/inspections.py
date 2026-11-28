@@ -11,7 +11,7 @@ from ...models.inspection import (
     InspectionAssignment, MonthlyPlan, MonthlyPlanItem, Enterprise, SubDepartment
 )
 from ...models.checklist import Checklist
-from ...core.constants import InspectionStatus, AnswerStatus, NAType
+from ...core.constants import InspectionStatus, AnswerStatus, NAType, InspectionSource
 from ...schemas.inspection import (
     InspectionCreate, InspectionUpdate, InspectionOut, InspectionListResponse,
     InspectionItemAnswerCreate, InspectionItemAnswerBulkCreate,
@@ -88,6 +88,7 @@ async def create_inspection(
         work_order_no=body.work_order_no,
         checklist_types=body.checklist_types,
         status=InspectionStatus.DRAFT,
+        source=body.source or InspectionSource.WEB,
     )
     db.add(inspection)
     await db.flush()

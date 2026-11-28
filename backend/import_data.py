@@ -206,16 +206,19 @@ async def import_checklists_from_excel():
                 # Флаги
                 stop_work = bool(values[8]) if len(values) > 8 and values[8] is not None else False
                 gross_violation = bool(values[9]) if len(values) > 9 and values[9] is not None else False
-                safety_rule = str(values[7]).strip() if len(values) > 7 and values[7] else None
-                photo_required = False  # по умолчанию
+                photo_required_yes = False
+                photo_required_no = False
+                allow_na = False
 
                 flags = ChecklistItemFlags(
                     id=uuid.uuid4(),
                     item_id=item_id,
                     stop_work=stop_work,
                     gross_violation=gross_violation,
-                    safety_rule=safety_rule,
-                    photo_required=photo_required,
+                    safety_rule_id=None,
+                    photo_required_yes=photo_required_yes,
+                    photo_required_no=photo_required_no,
+                    allow_na=allow_na,
                 )
 
                 # Время

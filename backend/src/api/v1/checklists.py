@@ -1,71 +1,352 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
-from typing import List, Any
+from typing import List, Optional
 from uuid import UUID
 
 from ...core.dependencies import get_db
 from ...api.deps import get_current_user
 from ...models.checklist import (
     Checklist, ChecklistSection, ChecklistItem,
-    ChecklistNormativeRef, ChecklistItemFlags, ChecklistItemTimeEstimate
+    ChecklistNormativeRef, ChecklistItemFlags, ChecklistItemTimeEstimate,
+    GlobalSafetyRule,
 )
 from ...schemas.checklist import (
     ChecklistCreate, ChecklistUpdate, ChecklistOut, ChecklistListResponse,
     ChecklistSectionCreate, ChecklistSectionOut, ChecklistItemCreate,
     ChecklistItemOut, NormativeRefOut, ItemFlagsOut, TimeEstimateOut,
     NormativeRefCreate, ItemFlagsCreate, TimeEstimateCreate,
+    GlobalSafetyRuleCreate, GlobalSafetyRuleUpdate, GlobalSafetyRuleOut,
+    GlobalSafetyRuleListResponse,
 )
 
 router = APIRouter(prefix="/checklists")
 
 
-@router.get("/", response_model=ChecklistListResponse)
+async def _load_full_checklist(db: AsyncSession, checklist_id: UUID) -> dict:
+    """Load checklist with all nested data (no setattr on relationships)."""
+    stmt = select(Checklist).where(Checklist.id == checklist_id)
+    result = await db.execute(stmt)
+    checklist = result.scalar_one_or_none()
+    if not checklist:
+        return None
+
+    # Load sections
+    stmt = select(ChecklistSection).where(
+        ChecklistSection.checklist_id == checklist_id
+    ).order_by(ChecklistSection.order_index)
+    result = await db.execute(stmt)
+    sections = result.scalars().all()
+
+    # Build section dicts with nested items
+    section_dicts = []
+    for sec in sections:
+        # Load items for this section
+        stmt = select(ChecklistItem).where(
+            ChecklistItem.section_id == sec.id
+        ).order_by(ChecklistItem.order_index)
+        result = await db.execute(stmt)
+        items = result.scalars().all()
+
+        item_dicts = []
+        for item in items:
+            # Normative refs
+            stmt = select(ChecklistNormativeRef).where(
+                ChecklistNormativeRef.item_id == item.id
+            )
+            result = await db.execute(stmt)
+            refs = result.scalars().all()
+            ref_list = [
+                {
+                    "id": str(r.id),
+                    "item_id": str(r.item_id),
+                    "normative_doc": r.normative_doc,
+                    "normative_clause": r.normative_clause,
+                    "normative_text": r.normative_text,
+                }
+                for r in refs
+            ]
+
+            # Flags
+            stmt = select(ChecklistItemFlags).where(
+                ChecklistItemFlags.item_id == item.id
+            )
+            result = await db.execute(stmt)
+            flags = result.scalar_one_or_none()
+            flags_dict = {
+                "id": str(flags.id),
+                "item_id": str(flags.item_id),
+                "stop_work": flags.stop_work,
+                "gross_violation": flags.gross_violation,
+                "safety_rule_id": str(flags.safety_rule_id) if flags.safety_rule_id else None,
+                "photo_required_yes": flags.photo_required_yes,
+                "photo_required_no": flags.photo_required_no,
+                "allow_na": flags.allow_na,
+            } if flags else None
+
+            # Time estimate
+            stmt = select(ChecklistItemTimeEstimate).where(
+                ChecklistItemTimeEstimate.item_id == item.id
+            )
+            result = await db.execute(stmt)
+            te = result.scalar_one_or_none()
+            te_dict = {
+                "id": str(te.id),
+                "item_id": str(te.item_id),
+                "estimated_seconds": te.estimated_seconds,
+                "weight": te.weight,
+            } if te else None
+
+            item_dicts.append({
+                "id": str(item.id),
+                "section_id": str(item.section_id),
+                "question": item.question,
+                "order_index": item.order_index,
+                "category": item.category,
+                "normative_refs": ref_list,
+                "flags": flags_dict,
+                "time_estimate": te_dict,
+            })
+
+        section_dicts.append({
+            "id": str(sec.id),
+            "checklist_id": str(sec.checklist_id),
+            "name": sec.name,
+            "order_index": sec.order_index,
+            "description": sec.description,
+            "items": item_dicts,
+        })
+
+    return {
+        "id": str(checklist.id),
+        "name": checklist.name,
+        "type": checklist.type,
+        "version": checklist.version,
+        "is_active": checklist.is_active,
+        "enterprise_id": str(checklist.enterprise_id) if checklist.enterprise_id else None,
+        "created_at": checklist.created_at,
+        "updated_at": checklist.updated_at,
+        "sections": section_dicts,
+    }
+
+
+# === Глобальные правила безопасности ===
+
+@router.get("/safety-rules", response_model=GlobalSafetyRuleListResponse)
+@router.get("/safety-rules/", response_model=GlobalSafetyRuleListResponse)
+async def list_safety_rules(
+    skip: int = 0,
+    limit: int = 100,
+    is_active: Optional[bool] = None,
+    db: AsyncSession = Depends(get_db),
+    user: any = Depends(get_current_user),
+):
+    stmt = select(GlobalSafetyRule).order_by(GlobalSafetyRule.order_index, GlobalSafetyRule.name)
+    count_stmt = select(func.count()).select_from(GlobalSafetyRule)
+
+    if is_active is not None:
+        stmt = stmt.where(GlobalSafetyRule.is_active == is_active)
+        count_stmt = count_stmt.where(GlobalSafetyRule.is_active == is_active)
+
+    count_result = await db.execute(count_stmt)
+    total = count_result.scalar_one()
+
+    stmt = stmt.offset(skip).limit(limit)
+    result = await db.execute(stmt)
+    rules = result.scalars().all()
+
+    return {"total": total, "skip": skip, "limit": limit, "items": rules}
+
+
+@router.get("/safety-rules/{rule_id}", response_model=GlobalSafetyRuleOut)
+async def get_safety_rule(
+    rule_id: str,
+    db: AsyncSession = Depends(get_db),
+    user: any = Depends(get_current_user),
+):
+    rule = await db.get(GlobalSafetyRule, UUID(rule_id))
+    if not rule:
+        raise HTTPException(status_code=404, detail="Правило безопасности не найдено")
+    return rule
+
+
+@router.post("/safety-rules", response_model=GlobalSafetyRuleOut, status_code=201)
+async def create_safety_rule(
+    body: GlobalSafetyRuleCreate,
+    db: AsyncSession = Depends(get_db),
+    user: any = Depends(get_current_user),
+):
+    result = await db.execute(
+        select(GlobalSafetyRule).where(GlobalSafetyRule.code == body.code)
+    )
+    if result.scalar_one_or_none():
+        raise HTTPException(status_code=400, detail="Правило с таким кодом уже существует")
+
+    rule = GlobalSafetyRule(
+        name=body.name,
+        code=body.code,
+        description=body.description,
+        is_active=body.is_active,
+        order_index=body.order_index,
+    )
+    db.add(rule)
+    await db.flush()
+    await db.refresh(rule)
+    return rule
+
+
+@router.put("/safety-rules/{rule_id}", response_model=GlobalSafetyRuleOut)
+async def update_safety_rule(
+    rule_id: str,
+    body: GlobalSafetyRuleUpdate,
+    db: AsyncSession = Depends(get_db),
+    user: any = Depends(get_current_user),
+):
+    rule = await db.get(GlobalSafetyRule, UUID(rule_id))
+    if not rule:
+        raise HTTPException(status_code=404, detail="Правило безопасности не найдено")
+
+    if body.code:
+        result = await db.execute(
+            select(GlobalSafetyRule)
+            .where(GlobalSafetyRule.code == body.code, GlobalSafetyRule.id != UUID(rule_id))
+        )
+        if result.scalar_one_or_none():
+            raise HTTPException(status_code=400, detail="Правило с таким кодом уже существует")
+
+    for field, value in body.model_dump(exclude_none=True).items():
+        setattr(rule, field, value)
+
+    await db.flush()
+    await db.refresh(rule)
+    return rule
+
+
+@router.delete("/safety-rules/{rule_id}", status_code=204)
+async def delete_safety_rule(
+    rule_id: str,
+    db: AsyncSession = Depends(get_db),
+    user: any = Depends(get_current_user),
+):
+    rule = await db.get(GlobalSafetyRule, UUID(rule_id))
+    if not rule:
+        raise HTTPException(status_code=404, detail="Правило безопасности не найдено")
+    await db.delete(rule)
+
+
+# === Список чек-листов ===
+
+@router.get("/", response_model=dict)
 async def list_checklists(
     skip: int = 0,
     limit: int = 100,
-    is_active: bool = None,
+    is_active: Optional[bool] = None,
     db: AsyncSession = Depends(get_db),
-    user: Any = Depends(get_current_user),
+    user: any = Depends(get_current_user),
 ):
-    """Список чек-листов."""
-    stmt = select(Checklist)
+    from sqlalchemy.orm import selectinload
+
     count_stmt = select(func.count()).select_from(Checklist)
 
     if is_active is not None:
-        stmt = stmt.where(Checklist.is_active == is_active)
         count_stmt = count_stmt.where(Checklist.is_active == is_active)
 
     count_result = await db.execute(count_stmt)
     total = count_result.scalar_one()
 
+    # Eager-load all nested relationships with selectinload (no lazy-load, no greenlet)
+    stmt = select(Checklist).where(
+        Checklist.is_active == (is_active if is_active is not None else True)
+    ).options(
+        selectinload(Checklist.sections).selectinload(ChecklistSection.items)
+            .selectinload(ChecklistItem.normative_refs),
+        selectinload(Checklist.sections).selectinload(ChecklistSection.items)
+            .selectinload(ChecklistItem.flags),
+        selectinload(Checklist.sections).selectinload(ChecklistSection.items)
+            .selectinload(ChecklistItem.time_estimate),
+    )
     stmt = stmt.offset(skip).limit(limit).order_by(Checklist.name)
     result = await db.execute(stmt)
     checklists = result.scalars().all()
 
-    return {"total": total, "skip": skip, "limit": limit, "items": checklists}
+    # Map ORM objects to dicts (selectinload ensures relationships are already loaded)
+    items = []
+    for cl in checklists:
+        sections = []
+        for sec in cl.sections:
+            items_list = []
+            for it in sec.items:
+                norm_refs = [
+                    {
+                        "id": str(r.id), "item_id": str(r.item_id),
+                        "normative_doc": r.normative_doc,
+                        "normative_clause": r.normative_clause,
+                        "normative_text": r.normative_text,
+                    }
+                    for r in it.normative_refs
+                ]
+                flags_dict = None
+                if it.flags:
+                    flags_dict = {
+                        "id": str(it.flags.id), "item_id": str(it.flags.item_id),
+                        "stop_work": it.flags.stop_work,
+                        "gross_violation": it.flags.gross_violation,
+                        "safety_rule_id": str(it.flags.safety_rule_id) if it.flags.safety_rule_id else None,
+                        "photo_required_yes": it.flags.photo_required_yes,
+                        "photo_required_no": it.flags.photo_required_no,
+                        "allow_na": it.flags.allow_na,
+                    }
+                te_dict = None
+                if it.time_estimate:
+                    te_dict = {
+                        "id": str(it.time_estimate.id),
+                        "item_id": str(it.time_estimate.item_id),
+                        "estimated_seconds": it.time_estimate.estimated_seconds,
+                        "weight": it.time_estimate.weight,
+                    }
+                items_list.append({
+                    "id": str(it.id), "section_id": str(it.section_id),
+                    "question": it.question, "order_index": it.order_index,
+                    "category": it.category,
+                    "normative_refs": norm_refs,
+                    "flags": flags_dict,
+                    "time_estimate": te_dict,
+                })
+            sections.append({
+                "id": str(sec.id), "checklist_id": str(sec.checklist_id),
+                "name": sec.name, "order_index": sec.order_index,
+                "description": sec.description,
+                "items": items_list,
+            })
+        items.append({
+            "id": str(cl.id), "name": cl.name, "type": cl.type,
+            "version": cl.version, "is_active": cl.is_active,
+            "enterprise_id": str(cl.enterprise_id) if cl.enterprise_id else None,
+            "created_at": cl.created_at, "updated_at": cl.updated_at,
+            "sections": sections,
+        })
+
+    return {"total": total, "skip": skip, "limit": limit, "items": items}
 
 
-@router.get("/{checklist_id}", response_model=ChecklistOut)
+@router.get("/{checklist_id}", response_model=dict)
 async def get_checklist(
     checklist_id: str,
     db: AsyncSession = Depends(get_db),
-    user: Any = Depends(get_current_user),
+    user: any = Depends(get_current_user),
 ):
-    """Получить чек-лист по ID вместе с разделами и пунктами."""
-    checklist = await db.get(Checklist, UUID(checklist_id))
-    if not checklist:
-        raise HTTPException(status_code=404, detail="Чек-лист не найден")
-    return checklist
+    result = await _load_full_checklist(db, UUID(checklist_id))
+    if not result:
+        raise HTTPException(status_code=404, detail="Шаблон чек-листа не найден")
+    return result
 
 
-@router.post("/", response_model=ChecklistOut, status_code=201)
+@router.post("/", response_model=dict, status_code=201)
 async def create_checklist(
     body: ChecklistCreate,
     db: AsyncSession = Depends(get_db),
-    user: Any = Depends(get_current_user),
+    user: any = Depends(get_current_user),
 ):
-    """Создать чек-лист с разделами и пунктами."""
     checklist = Checklist(
         name=body.name,
         type=body.type,
@@ -74,7 +355,6 @@ async def create_checklist(
     db.add(checklist)
     await db.flush()
 
-    # Создаём разделы и пункты из тела запроса
     if hasattr(body, "sections"):
         for section_data in getattr(body, "sections", []):
             section = ChecklistSection(
@@ -86,7 +366,6 @@ async def create_checklist(
             db.add(section)
             await db.flush()
 
-            # Создаём пункты
             for item_data in getattr(section_data, "items", []):
                 item = ChecklistItem(
                     section_id=section.id,
@@ -97,7 +376,6 @@ async def create_checklist(
                 db.add(item)
                 await db.flush()
 
-                # Нормативные ссылки
                 if item_data.normative_refs:
                     for ref_data in item_data.normative_refs:
                         ref = ChecklistNormativeRef(
@@ -108,18 +386,18 @@ async def create_checklist(
                         )
                         db.add(ref)
 
-                # Флаги
                 if item_data.flags:
                     flags = ChecklistItemFlags(
                         item_id=item.id,
                         stop_work=item_data.flags.stop_work,
                         gross_violation=item_data.flags.gross_violation,
-                        safety_rule=item_data.flags.safety_rule,
-                        photo_required=item_data.flags.photo_required,
+                        safety_rule_id=item_data.flags.safety_rule_id,
+                        photo_required_yes=item_data.flags.photo_required_yes,
+                        photo_required_no=item_data.flags.photo_required_no,
+                        allow_na=item_data.flags.allow_na,
                     )
                     db.add(flags)
 
-                # Оценка времени
                 if item_data.time_estimate:
                     te = ChecklistItemTimeEstimate(
                         item_id=item.id,
@@ -129,55 +407,50 @@ async def create_checklist(
                     db.add(te)
 
     await db.refresh(checklist)
-    return checklist
+    return await _load_full_checklist(db, checklist.id)
 
 
-@router.put("/{checklist_id}", response_model=ChecklistOut)
+@router.put("/{checklist_id}", response_model=dict)
 async def update_checklist(
     checklist_id: str,
     body: ChecklistUpdate,
     db: AsyncSession = Depends(get_db),
-    user: Any = Depends(get_current_user),
+    user: any = Depends(get_current_user),
 ):
-    """Обновить чек-лист."""
     checklist = await db.get(Checklist, UUID(checklist_id))
     if not checklist:
-        raise HTTPException(status_code=404, detail="Чек-лист не найден")
+        raise HTTPException(status_code=404, detail="Шаблон чек-листа не найден")
 
     for field, value in body.model_dump(exclude_none=True).items():
         setattr(checklist, field, value)
 
     await db.flush()
     await db.refresh(checklist)
-    return checklist
+    return await _load_full_checklist(db, checklist.id)
 
 
 @router.delete("/{checklist_id}", status_code=204)
 async def delete_checklist(
     checklist_id: str,
     db: AsyncSession = Depends(get_db),
-    user: Any = Depends(get_current_user),
+    user: any = Depends(get_current_user),
 ):
-    """Удалить чек-лист."""
     checklist = await db.get(Checklist, UUID(checklist_id))
     if not checklist:
-        raise HTTPException(status_code=404, detail="Чек-лист не найден")
+        raise HTTPException(status_code=404, detail="Шаблон чек-листа не найден")
     await db.delete(checklist)
 
 
-# === Секции ===
-
-@router.post("/{checklist_id}/sections", response_model=ChecklistSectionOut, status_code=201)
+@router.post("/{checklist_id}/sections", response_model=dict, status_code=201)
 async def create_section(
     checklist_id: str,
     body: ChecklistSectionCreate,
     db: AsyncSession = Depends(get_db),
-    user: Any = Depends(get_current_user),
+    user: any = Depends(get_current_user),
 ):
-    """Добавить раздел в чек-лист."""
     checklist = await db.get(Checklist, UUID(checklist_id))
     if not checklist:
-        raise HTTPException(status_code=404, detail="Чек-лист не найден")
+        raise HTTPException(status_code=404, detail="Шаблон чек-листа не найден")
 
     section = ChecklistSection(
         checklist_id=UUID(checklist_id),
@@ -188,19 +461,23 @@ async def create_section(
     db.add(section)
     await db.flush()
     await db.refresh(section)
-    return section
+    return {
+        "id": str(section.id),
+        "checklist_id": str(section.checklist_id),
+        "name": section.name,
+        "order_index": section.order_index,
+        "description": section.description,
+        "items": [],
+    }
 
 
-# === Пункты ===
-
-@router.post("/sections/{section_id}/items", response_model=ChecklistItemOut, status_code=201)
+@router.post("/sections/{section_id}/items", response_model=dict, status_code=201)
 async def create_item(
     section_id: str,
     body: ChecklistItemCreate,
     db: AsyncSession = Depends(get_db),
-    user: Any = Depends(get_current_user),
+    user: any = Depends(get_current_user),
 ):
-    """Добавить пункт в раздел."""
     section = await db.get(ChecklistSection, UUID(section_id))
     if not section:
         raise HTTPException(status_code=404, detail="Раздел не найден")
@@ -215,7 +492,6 @@ async def create_item(
     await db.flush()
     await db.refresh(item)
 
-    # Нормативные ссылки
     if body.normative_refs:
         for ref_data in body.normative_refs:
             ref = ChecklistNormativeRef(
@@ -226,18 +502,18 @@ async def create_item(
             )
             db.add(ref)
 
-    # Флаги
     if body.flags:
         flags = ChecklistItemFlags(
             item_id=item.id,
             stop_work=body.flags.stop_work,
             gross_violation=body.flags.gross_violation,
-            safety_rule=body.flags.safety_rule,
-            photo_required=body.flags.photo_required,
+            safety_rule_id=body.flags.safety_rule_id,
+            photo_required_yes=body.flags.photo_required_yes,
+            photo_required_no=body.flags.photo_required_no,
+            allow_na=body.flags.allow_na,
         )
         db.add(flags)
 
-    # Оценка времени
     if body.time_estimate:
         te = ChecklistItemTimeEstimate(
             item_id=item.id,
@@ -248,4 +524,66 @@ async def create_item(
 
     await db.flush()
     await db.refresh(item)
-    return item
+
+    # Retrieve created related objects (don't use getattr on relationship in async context)
+    ref_list = []
+    if body.normative_refs:
+        for ref_data in body.normative_refs:
+            ref = await db.execute(
+                select(ChecklistNormativeRef).where(
+                    ChecklistNormativeRef.item_id == item.id,
+                    ChecklistNormativeRef.normative_doc == ref_data.normative_doc,
+                )
+            )
+            r = ref.scalar_one_or_none()
+            if r:
+                ref_list.append({
+                    "id": str(r.id),
+                    "item_id": str(r.item_id),
+                    "normative_doc": r.normative_doc,
+                    "normative_clause": r.normative_clause,
+                    "normative_text": r.normative_text,
+                })
+
+    flags_dict = None
+    if body.flags:
+        f = await db.execute(
+            select(ChecklistItemFlags).where(ChecklistItemFlags.item_id == item.id)
+        )
+        flags = f.scalar_one_or_none()
+        if flags:
+            flags_dict = {
+                "id": str(flags.id),
+                "item_id": str(flags.item_id),
+                "stop_work": flags.stop_work,
+                "gross_violation": flags.gross_violation,
+                "safety_rule_id": str(flags.safety_rule_id) if flags.safety_rule_id else None,
+                "photo_required_yes": flags.photo_required_yes,
+                "photo_required_no": flags.photo_required_no,
+                "allow_na": flags.allow_na,
+            }
+
+    te_dict = None
+    if body.time_estimate:
+        te = await db.execute(
+            select(ChecklistItemTimeEstimate).where(ChecklistItemTimeEstimate.item_id == item.id)
+        )
+        t = te.scalar_one_or_none()
+        if t:
+            te_dict = {
+                "id": str(t.id),
+                "item_id": str(t.item_id),
+                "estimated_seconds": t.estimated_seconds,
+                "weight": t.weight,
+            }
+
+    return {
+        "id": str(item.id),
+        "section_id": str(item.section_id),
+        "question": item.question,
+        "order_index": item.order_index,
+        "category": item.category,
+        "normative_refs": ref_list,
+        "flags": flags_dict,
+        "time_estimate": te_dict,
+    }

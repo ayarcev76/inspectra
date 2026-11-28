@@ -9,10 +9,16 @@ async_session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_o
 
 async def get_db() -> AsyncSession:
     """Depends: возвращает сессию БД.
-    Коммит/откат выполняется через middleware в main.py (TransactionMiddleware).
+    Commit при успехе, rollback при исключении.
     """
-    async with async_session_factory() as session:
-        yield session
+    async with async_session_factory() as db:
+        try:
+            yield db
+        except Exception:
+            await db.rollback()
+            raise
+        else:
+            await db.commit()
 
 
 async def get_session() -> async_sessionmaker:
