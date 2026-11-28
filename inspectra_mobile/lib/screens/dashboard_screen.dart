@@ -86,7 +86,7 @@ class HomeTab extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Inspectra'),
+        title: const Text('Инспектра'),
         actions: [
           Consumer<InspectionProvider>(
             builder: (context, provider, child) {

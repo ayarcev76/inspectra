@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:inspectra_mobile/providers/auth_provider.dart';
+import 'package:inspectra_mobile/config/app_config.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -90,7 +91,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 32),
                     const Text(
-                      'Inspectra',
+                      'Инспектра',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 32,
@@ -203,12 +204,104 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                       ),
                     ),
+                    const SizedBox(height: 24),
+                    // Server URL link
+                    TextButton.icon(
+                      onPressed: () {
+                        _showServerUrlDialog(context);
+                      },
+                      icon: const Icon(Icons.cloud_outlined, color: Colors.white70),
+                      label: Text(
+                        'Сервер: ${AppConfig.baseUrl}',
+                        style: const TextStyle(color: Colors.white70),
+                      ),
+                    ),
                   ],
                 ),
               ),
             ),
           );
         },
+      ),
+    );
+  }
+
+  void _showServerUrlDialog(BuildContext context) {
+    final controller = TextEditingController(text: AppConfig.baseUrl);
+    String? errorText;
+
+    showDialog<String>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Сервер API'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Введите адрес вашего бэкенда:',
+                style: TextStyle(fontSize: 13, color: Colors.grey),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: controller,
+                autofocus: true,
+                decoration: InputDecoration(
+                  hintText: 'http://192.168.0.112:8000/api/v1',
+                  border: const OutlineInputBorder(),
+                  errorText: errorText,
+                  prefixIcon: const Icon(Icons.link),
+                ),
+                keyboardType: TextInputType.url,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Текущий: ${AppConfig.baseUrl}',
+                style: const TextStyle(fontSize: 12, color: Colors.grey),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Отмена'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final url = controller.text.trim();
+                if (url.isEmpty) {
+                  setDialogState(() => errorText = 'URL не может быть пустым');
+                  return;
+                }
+                if (!url.startsWith('http://') && !url.startsWith('https://')) {
+                  setDialogState(() => errorText = 'Начните с http:// или https://');
+                  return;
+                }
+                try {
+                  await AppConfig.setBaseUrl(url);
+                  await context.read<AuthProvider>().refreshApiClient();
+                  if (errorText != null) {
+                    setDialogState(() => errorText = null);
+                  }
+                  if (context.mounted) {
+                    Navigator.pop(context);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('Сервер: $url'),
+                        backgroundColor: Colors.green,
+                        duration: const Duration(seconds: 2),
+                      ),
+                    );
+                  }
+                } catch (e) {
+                  setDialogState(() => errorText = 'Ошибка: $e');
+                }
+              },
+              child: const Text('Сохранить'),
+            ),
+          ],
+        ),
       ),
     );
   }

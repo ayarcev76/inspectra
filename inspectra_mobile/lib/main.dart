@@ -25,7 +25,7 @@ class InspectraApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => InspectionProvider()),
       ],
       child: MaterialApp(
-        title: 'Inspectra',
+        title: 'Инспектра',
         debugShowCheckedModeBanner: false,
         theme: ThemeData(
           colorScheme: ColorScheme.fromSeed(
