@@ -31,6 +31,7 @@ class ApiService {
       connectTimeout: const Duration(seconds: 15),
       receiveTimeout: const Duration(seconds: 30),
     ));
+    print('API base URL: ${_dio.options.baseUrl}');
 
     _dio.interceptors.add(InterceptorsWrapper(
       onRequest: (options, handler) async {
