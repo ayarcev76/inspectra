@@ -165,6 +165,12 @@ class ApiService {
 
   Future<Map<String, dynamic>?> login(String email, String password) async {
     try {
+      final url = '${_dio.options.baseUrl}/auth/login';
+      print('=== LOGIN REQUEST ===');
+      print('Full URL: $url');
+      print('Email: $email');
+      print('Password length: ${password.length}');
+      
       final response = await _dio.post(
         '/auth/login',
         data: {
@@ -172,6 +178,10 @@ class ApiService {
           'password': password,
         },
       );
+      
+      print('=== LOGIN RESPONSE ===');
+      print('Status: ${response.statusCode}');
+      print('Data: ${response.data}');
       
       if (response.statusCode == 200) {
         final data = response.data as Map<String, dynamic>;
@@ -185,6 +195,14 @@ class ApiService {
         
         return data;
       }
+      return null;
+    } on DioException catch (e) {
+      print('=== LOGIN DIO ERROR ===');
+      print('Type: ${e.type}');
+      print('Message: ${e.message}');
+      print('Response data: ${e.response?.data}');
+      print('Response status: ${e.response?.statusCode}');
+      print('Request URL: ${e.requestOptions.uri}');
       return null;
     } catch (e) {
       print('Login error: $e');
@@ -280,6 +298,17 @@ class ApiService {
       _refreshId = await Storage.getString(_refreshIdKey);
     } catch (e) {
       print('Failed to load tokens: $e');
+    }
+  }
+
+  /// Проверка доступности сервера
+  Future<bool> checkServerAvailable() async {
+    try {
+      // Пробуем короткий запрос к health endpoint
+      final response = await get('/health');
+      return response.statusCode == 200;
+    } catch (e) {
+      return false;
     }
   }
 

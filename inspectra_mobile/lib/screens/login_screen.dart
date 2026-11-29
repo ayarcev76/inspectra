@@ -45,11 +45,14 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!mounted) return;
 
     if (!success) {
+      // Покажем детальную ошибку
+      final error = authProvider.errorMessage ?? 'Ошибка входа';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(authProvider.errorMessage ?? 'Ошибка входа'),
+          content: Text(error),
           backgroundColor: Colors.red.shade400,
           behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 5),
         ),
       );
     } else {
@@ -70,6 +73,11 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final errorMessage = context.watch<AuthProvider>().errorMessage;
+    final isLoading = context.watch<AuthProvider>().isLoading;
+    final serverAvailable = context.watch<AuthProvider>().serverAvailable;
+    final serverStatusText = context.watch<AuthProvider>().serverStatusText;
+
     return Scaffold(
       body: Container(
         decoration: const BoxDecoration(
@@ -89,6 +97,44 @@ class _LoginScreenState extends State<LoginScreen> {
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                // Server status indicator
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Container(
+                      width: 10,
+                      height: 10,
+                      decoration: BoxDecoration(
+                        color: serverAvailable 
+                            ? Colors.greenAccent 
+                            : Colors.redAccent,
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: (serverAvailable ? Colors.greenAccent : Colors.redAccent)
+                                .withOpacity(0.5),
+                            blurRadius: 8,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      serverStatusText ?? 'Проверка...',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: serverAvailable 
+                            ? Colors.white.withOpacity(0.9) 
+                            : Colors.white.withOpacity(0.7),
+                        fontWeight: serverAvailable 
+                            ? FontWeight.w500 
+                            : FontWeight.normal,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 24),
+
                 // Logo
                 Container(
                   width: 80,
@@ -191,10 +237,8 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           const SizedBox(height: 24),
                           ElevatedButton(
-                            onPressed: context.watch<AuthProvider>().isLoading
-                                ? null
-                                : _handleLogin,
-                            child: context.watch<AuthProvider>().isLoading
+                            onPressed: isLoading ? null : _handleLogin,
+                            child: isLoading
                                 ? const SizedBox(
                                     height: 20,
                                     width: 20,
@@ -223,7 +267,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                             ),
                           ],
-                          if (context.watch<AuthProvider>().errorMessage != null) ...[
+                          if (errorMessage != null) ...[
                             const SizedBox(height: 16),
                             Container(
                               padding: const EdgeInsets.all(12),
@@ -232,7 +276,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Text(
-                                context.watch<AuthProvider>().errorMessage!,
+                                errorMessage,
                                 style: TextStyle(
                                   color: Colors.red.shade700,
                                   fontSize: 14,

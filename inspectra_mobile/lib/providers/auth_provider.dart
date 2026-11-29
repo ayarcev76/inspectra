@@ -15,6 +15,8 @@ class AuthProvider extends ChangeNotifier {
   bool _isBiometricAvailable = false;
   bool _isBiometricRegistered = false;
   String? _deviceId;
+  bool _serverAvailable = false;
+  String? _serverStatusText;
 
   User? get user => _user;
   bool get isLoading => _isLoading;
@@ -25,6 +27,8 @@ class AuthProvider extends ChangeNotifier {
   bool get isBiometricAvailable => _isBiometricAvailable;
   bool get isBiometricRegistered => _isBiometricRegistered;
   String? get deviceId => _deviceId;
+  bool get serverAvailable => _serverAvailable;
+  String? get serverStatusText => _serverStatusText;
 
   AuthProvider() {
     _init();
@@ -35,6 +39,8 @@ class AuthProvider extends ChangeNotifier {
     if (_apiService.isAuthenticated) {
       _isOffline = false;
     }
+    // Проверяем доступность сервера
+    await checkServerAvailability();
     // Проверяем биометрию
     await _checkBiometric();
     // Загружаем deviceId
@@ -61,6 +67,20 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  /// Проверка доступности сервера
+  Future<void> checkServerAvailability() async {
+    try {
+      final available = await _apiService.checkServerAvailable();
+      _serverAvailable = available;
+      _serverStatusText = available ? 'Сервер доступен' : 'Сервер недоступен';
+      notifyListeners();
+    } catch (e) {
+      _serverAvailable = false;
+      _serverStatusText = 'Ошибка подключения';
+      notifyListeners();
+    }
+  }
+
   Future<bool> login(String email, String password) async {
     _isLoading = true;
     _errorMessage = null;
@@ -68,7 +88,7 @@ class AuthProvider extends ChangeNotifier {
 
     try {
       final result = await _apiService.login(email, password);
-      
+
       if (result != null && result['user'] != null) {
         _user = User.fromJson(result['user']);
         _isLoading = false;
@@ -82,7 +102,6 @@ class AuthProvider extends ChangeNotifier {
       }
     } catch (e) {
       _isLoading = false;
-      
       if (kDebugMode) {
         print('Login exception: $e');
       }
@@ -90,10 +109,10 @@ class AuthProvider extends ChangeNotifier {
       if (e.toString().contains('Connection') || 
           e.toString().contains('Socket') ||
           e.toString().contains('No internet')) {
-        _errorMessage = 'Нет подключения к сети';
+        _errorMessage = 'Нет подключения к сети. Проверьте WiFi.';
         _isOffline = true;
       } else {
-        _errorMessage = 'Ошибка авторизации. Проверьте данные.';
+        _errorMessage = 'Ошибка авторизации: ${e.toString()}';
       }
       
       notifyListeners();
