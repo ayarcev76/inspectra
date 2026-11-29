@@ -1,45 +1,44 @@
-import 'dart:convert';
-import 'dart:io';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class Storage {
-  static const String _filePath = 'inspectra_prefs.json';
-  
-  static Future<Map<String, String>> _read() async {
+  static const String _accessTokenKey = 'access_token';
+  static const String _refreshTokenKey = 'refresh_token';
+  static const String _apiBaseUrlKey = 'api_base_url';
+
+  static Future<String?> getString(String key) async {
     try {
-      final file = File(_filePath);
-      if (await file.exists()) {
-        final content = await file.readAsString();
-        return Map<String, String>.from(jsonDecode(content));
-      }
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getString(key);
     } catch (e) {
       print('Storage read error: $e');
+      return null;
     }
-    return {};
   }
-  
-  static Future<void> _write(Map<String, String> data) async {
+
+  static Future<void> setString(String key, String value) async {
     try {
-      final file = File(_filePath);
-      await file.writeAsString(jsonEncode(data));
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(key, value);
     } catch (e) {
       print('Storage write error: $e');
     }
   }
-  
-  static Future<String?> getString(String key) async {
-    final data = await _read();
-    return data[key];
-  }
-  
-  static Future<void> setString(String key, String value) async {
-    final data = await _read();
-    data[key] = value;
-    await _write(data);
-  }
-  
+
   static Future<void> remove(String key) async {
-    final data = await _read();
-    data.remove(key);
-    await _write(data);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(key);
+    } catch (e) {
+      print('Storage remove error: $e');
+    }
+  }
+
+  static Future<void> clear() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.clear();
+    } catch (e) {
+      print('Storage clear error: $e');
+    }
   }
 }

@@ -57,11 +57,11 @@ class InspectionProvider extends ChangeNotifier {
 
     try {
       final response = await ApiService.instance.post(
-        '/inspections',
+        '/inspections/',
         data: {
           'enterprise_id': enterpriseId,
           'department_id': null,
-          'primary_inspector_id': inspectorId ?? '',
+          'primary_inspector_id': inspectorId,
           'secondary_inspector_id': null,
           'work_order_no': workOrderNo,
           'checklist_types': checklistTypes,

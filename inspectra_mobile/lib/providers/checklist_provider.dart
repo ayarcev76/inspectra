@@ -9,6 +9,7 @@ class ChecklistProvider extends ChangeNotifier {
   Map<String, List<ItemAnswer>> _answers = {};
   String? _currentInspectionId;
   String? _currentChecklistType;
+  String? _currentInspectionChecklistId;
 
   List<Checklist> get checklists => _checklists;
   bool get isLoading => _isLoading;
@@ -16,6 +17,7 @@ class ChecklistProvider extends ChangeNotifier {
   Map<String, List<ItemAnswer>> get answers => _answers;
   String? get currentInspectionId => _currentInspectionId;
   String? get currentChecklistType => _currentChecklistType;
+  String? get currentInspectionChecklistId => _currentInspectionChecklistId;
 
   Future<void> loadChecklists() async {
     _isLoading = true;
@@ -23,7 +25,7 @@ class ChecklistProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final response = await ApiService.instance.get('/checklists', queryParameters: {
+      final response = await ApiService.instance.get('/checklists/', queryParameters: {
         'skip': 0,
         'limit': 100,
       });
@@ -48,9 +50,11 @@ class ChecklistProvider extends ChangeNotifier {
 
   Future<void> startInspection({
     required String inspectionId,
+    required String inspectionChecklistId,
     required String checklistType,
   }) async {
     _currentInspectionId = inspectionId;
+    _currentInspectionChecklistId = inspectionChecklistId;
     _currentChecklistType = checklistType;
     _answers.clear();
     notifyListeners();
@@ -79,7 +83,8 @@ class ChecklistProvider extends ChangeNotifier {
       (a) => a.checklistItemId == itemId,
       orElse: () => ItemAnswer(
         checklistItemId: itemId,
-        status: AnswerStatus.pass,
+        status: AnswerStatus.na,
+        naSubtype: null,
       ),
     );
   }
@@ -92,7 +97,7 @@ class ChecklistProvider extends ChangeNotifier {
     final checklist = _checklists.firstWhere(
       (c) => c.id == checklistId,
       orElse: () => Checklist(
-        id: '', name: '', type: '', version: 1, isActive: true, createdAt: DateTime.now()
+        id: '', name: '', type: '', version: 1, isActive: true, createdAt: DateTime.now(), sections: [],
       ),
     );
     
@@ -109,30 +114,57 @@ class ChecklistProvider extends ChangeNotifier {
     return answered > 0 && answered == total;
   }
 
-  Future<void> submitInspection() async {
-    if (_currentInspectionId == null) return;
+  Future<bool> submitInspection() async {
+    if (_currentInspectionId == null || _currentInspectionChecklistId == null) {
+      _errorMessage = 'Инспекция не начата';
+      return false;
+    }
 
     _isLoading = true;
     notifyListeners();
 
     try {
+      // Собираем все ответы
+      final allAnswers = <Map<String, dynamic>>[];
       for (final entry in _answers.entries) {
-        final answers = entry.value.map((a) => a.toJson()).toList();
-        
-        await ApiService.instance.post(
-          '/inspections/$_currentInspectionId/checklists/${entry.key}/answers',
-          data: {'answers': answers},
-        );
+        for (final answer in entry.value) {
+          allAnswers.add({
+            'checklist_item_id': answer.checklistItemId,
+            'status': answer.status.value,
+            if (answer.naSubtype != null) 'na_subtype': answer.naSubtype,
+            if (answer.comment != null) 'comment': answer.comment,
+          });
+        }
+      }
+
+      if (allAnswers.isEmpty) {
+        _errorMessage = 'Нет ответов для отправки';
+        return false;
+      }
+
+      // Отправляем через sync endpoint
+      final response = await ApiService.instance.post(
+        '/inspections/$_currentInspectionId/sync',
+        data: {
+          'inspection_checklist_id': _currentInspectionChecklistId,
+          'answers': allAnswers,
+        },
+      );
+
+      if (response.statusCode == 200) {
+        _answers.clear();
+        return true;
       }
     } catch (e) {
       if (kDebugMode) {
         print('Submit inspection error: $e');
       }
-      _errorMessage = 'Не удалось отправить результаты';
+      _errorMessage = 'Не удалось отправить результаты: $e';
     }
 
     _isLoading = false;
     notifyListeners();
+    return false;
   }
 
   void clearError() {
@@ -142,6 +174,7 @@ class ChecklistProvider extends ChangeNotifier {
 
   void resetInspection() {
     _currentInspectionId = null;
+    _currentInspectionChecklistId = null;
     _currentChecklistType = null;
     _answers.clear();
     notifyListeners();

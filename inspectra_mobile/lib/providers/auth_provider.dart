@@ -1,6 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:inspectra_mobile/services/http_client.dart';
+import 'package:inspectra_mobile/services/biometric_auth.dart';
+import 'package:inspectra_mobile/services/storage.dart';
 import 'package:inspectra_mobile/models/auth_models.dart';
+import 'package:uuid/uuid.dart';
 
 class AuthProvider extends ChangeNotifier {
   final ApiService _apiService = ApiService.instance;
@@ -9,6 +12,9 @@ class AuthProvider extends ChangeNotifier {
   bool _isLoading = false;
   String? _errorMessage;
   bool _isOffline = false;
+  bool _isBiometricAvailable = false;
+  bool _isBiometricRegistered = false;
+  String? _deviceId;
 
   User? get user => _user;
   bool get isLoading => _isLoading;
@@ -16,6 +22,9 @@ class AuthProvider extends ChangeNotifier {
   bool get isAuthenticated => _apiService.isAuthenticated;
   bool get isOffline => _isOffline;
   String? get accessToken => _apiService.accessToken;
+  bool get isBiometricAvailable => _isBiometricAvailable;
+  bool get isBiometricRegistered => _isBiometricRegistered;
+  String? get deviceId => _deviceId;
 
   AuthProvider() {
     _init();
@@ -25,7 +34,30 @@ class AuthProvider extends ChangeNotifier {
     await _apiService.loadTokens();
     if (_apiService.isAuthenticated) {
       _isOffline = false;
+    }
+    // Проверяем биометрию
+    await _checkBiometric();
+    // Загружаем deviceId
+    _deviceId = await Storage.getString('device_id');
+    if (_deviceId == null || _deviceId!.isEmpty) {
+      _deviceId = const Uuid().v4();
+      await Storage.setString('device_id', _deviceId!);
+    }
+    // Проверяем, зарегистрировано ли устройство
+    _isBiometricRegistered = await Storage.getString('biometric_registered') != null;
+    notifyListeners();
+  }
+
+  Future<void> _checkBiometric() async {
+    try {
+      final available = await BiometricAuth.isBiometricAvailable();
+      final enrolled = await BiometricAuth.isBiometricEnrolled();
+      _isBiometricAvailable = available && enrolled;
       notifyListeners();
+    } catch (e) {
+      if (kDebugMode) {
+        print('Biometric check error: $e');
+      }
     }
   }
 
@@ -87,6 +119,96 @@ class AuthProvider extends ChangeNotifier {
       _isOffline = false;
       _errorMessage = null;
       notifyListeners();
+    }
+  }
+
+  Future<void> refreshApiClient() async {
+    await _apiService.loadTokens();
+    notifyListeners();
+  }
+
+  Future<bool> validateToken() async {
+    try {
+      final response = await _apiService.get('/users/me');
+      return response.statusCode == 200;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /// Биометрическая авторизация
+  Future<bool> biometricLogin() async {
+    if (_deviceId == null) return false;
+
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      // Получаем challenge с сервера
+      final challenge = await _apiService.getBiometricChallenge(_deviceId!);
+      if (challenge == null) {
+        _errorMessage = 'Не удалось получить challenge';
+        _isLoading = false;
+        notifyListeners();
+        return false;
+      }
+
+      // Запоминаем время начала биометрической проверки
+      final biometricStartTime = DateTime.now().millisecondsSinceEpoch;
+
+      // Запрашиваем биометрию на устройстве
+      final biometricSuccess = await BiometricAuth.authenticate();
+
+      // Запоминаем время завершения
+      final biometricEndTime = DateTime.now().millisecondsSinceEpoch;
+
+      if (!biometricSuccess) {
+        _errorMessage = 'Биометрия отклонена';
+        _isLoading = false;
+        notifyListeners();
+        return false;
+      }
+
+      // Отправляем timestamp на сервер
+      final result = await _apiService.biometricLogin(_deviceId!, biometricEndTime);
+
+      if (result != null && result['user'] != null) {
+        _user = User.fromJson(result['user']);
+        _isLoading = false;
+        notifyListeners();
+        return true;
+      } else {
+        _errorMessage = 'Ошибка биометрической авторизации';
+        _isLoading = false;
+        notifyListeners();
+        return false;
+      }
+    } catch (e) {
+      _isLoading = false;
+      _errorMessage = 'Ошибка: ${e.toString()}';
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// Регистрация устройства для биометрии
+  Future<bool> registerBiometricDevice() async {
+    if (_deviceId == null || _user == null) return false;
+
+    try {
+      final success = await _apiService.registerBiometric(_deviceId!);
+      if (success) {
+        _isBiometricRegistered = true;
+        await Storage.setString('biometric_registered', 'true');
+        notifyListeners();
+      }
+      return success;
+    } catch (e) {
+      if (kDebugMode) {
+        print('Biometric register error: $e');
+      }
+      return false;
     }
   }
 

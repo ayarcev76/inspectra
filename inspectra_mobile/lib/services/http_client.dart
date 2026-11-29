@@ -13,11 +13,13 @@ class ApiService {
 
   static const String _accessTokenKey = 'access_token';
   static const String _refreshTokenKey = 'refresh_token';
+  static const String _refreshIdKey = 'refresh_id';
   
   late final Dio _dio;
   
   String? _accessToken;
   String? _refreshToken;
+  String? _refreshId;
   bool _isRefreshing = false;
   final List<Function(String)> _subscribers = [];
 
@@ -122,11 +124,15 @@ class ApiService {
   Future<String?> _refreshAccessToken() async {
     try {
       final refreshToken = await Storage.getString(_refreshTokenKey);
-      if (refreshToken == null) return null;
+      final refreshId = await Storage.getString(_refreshIdKey);
+      if (refreshToken == null || refreshId == null) return null;
       
       final response = await _dio.post(
         '/auth/refresh',
-        data: {'refresh_token': refreshToken},
+        data: {
+          'refresh_token': refreshToken,
+          'refresh_id': refreshId,
+        },
       );
       
       if (response.statusCode == 200) {
@@ -134,9 +140,11 @@ class ApiService {
         _accessToken = data['access_token'] as String;
         final newRefreshToken = data['refresh_token'] as String;
         _refreshToken = newRefreshToken;
+        _refreshId = data['refresh_id'] as String;
         
         await Storage.setString(_accessTokenKey, _accessToken!);
         await Storage.setString(_refreshTokenKey, newRefreshToken);
+        await Storage.setString(_refreshIdKey, _refreshId!);
         
         return _accessToken;
       }
@@ -149,8 +157,10 @@ class ApiService {
   Future<void> _clearTokens() async {
     await Storage.remove(_accessTokenKey);
     await Storage.remove(_refreshTokenKey);
+    await Storage.remove(_refreshIdKey);
     _accessToken = null;
     _refreshToken = null;
+    _refreshId = null;
   }
 
   Future<Map<String, dynamic>?> login(String email, String password) async {
@@ -167,9 +177,11 @@ class ApiService {
         final data = response.data as Map<String, dynamic>;
         _accessToken = data['access_token'] as String;
         _refreshToken = data['refresh_token'] as String;
+        _refreshId = data['refresh_id'] as String;
         
         await Storage.setString(_accessTokenKey, _accessToken!);
         await Storage.setString(_refreshTokenKey, _refreshToken!);
+        await Storage.setString(_refreshIdKey, _refreshId!);
         
         return data;
       }
@@ -180,12 +192,79 @@ class ApiService {
     }
   }
 
+  /// Биометрическая регистрация устройства
+  Future<bool> registerBiometric(String deviceId) async {
+    try {
+      final response = await _dio.post(
+        '/auth/biometric/register',
+        data: {
+          'device_id': deviceId,
+          'device_type': 'android',
+        },
+      );
+      return response.statusCode == 201;
+    } catch (e) {
+      print('Biometric register error: $e');
+      return false;
+    }
+  }
+
+  /// Получение challenge для биометрической авторизации
+  Future<String?> getBiometricChallenge(String deviceId) async {
+    try {
+      final response = await _dio.post(
+        '/auth/biometric/challenge',
+        data: {'device_id': deviceId},
+      );
+      if (response.statusCode == 200) {
+        return (response.data as Map<String, dynamic>)['challenge'] as String;
+      }
+      return null;
+    } catch (e) {
+      print('Biometric challenge error: $e');
+      return null;
+    }
+  }
+
+  /// Биометрическая авторизация
+  Future<Map<String, dynamic>?> biometricLogin(String deviceId, int timestamp) async {
+    try {
+      final response = await _dio.post(
+        '/auth/biometric/login',
+        data: {
+          'device_id': deviceId,
+          'timestamp': timestamp,
+        },
+      );
+      
+      if (response.statusCode == 200) {
+        final data = response.data as Map<String, dynamic>;
+        _accessToken = data['access_token'] as String;
+        _refreshToken = data['refresh_token'] as String;
+        _refreshId = data['refresh_id'] as String;
+        
+        await Storage.setString(_accessTokenKey, _accessToken!);
+        await Storage.setString(_refreshTokenKey, _refreshToken!);
+        await Storage.setString(_refreshIdKey, _refreshId!);
+        
+        return data;
+      }
+      return null;
+    } catch (e) {
+      print('Biometric login error: $e');
+      return null;
+    }
+  }
+
   Future<void> logout() async {
     try {
-      if (_refreshToken != null) {
+      if (_refreshToken != null && _refreshId != null) {
         await _dio.post(
           '/auth/logout',
-          data: {'refresh_token': _refreshToken},
+          data: {
+            'refresh_token': _refreshToken,
+            'refresh_id': _refreshId,
+          },
         );
       }
     } catch (e) {
@@ -198,6 +277,7 @@ class ApiService {
     try {
       _accessToken = await Storage.getString(_accessTokenKey);
       _refreshToken = await Storage.getString(_refreshTokenKey);
+      _refreshId = await Storage.getString(_refreshIdKey);
     } catch (e) {
       print('Failed to load tokens: $e');
     }

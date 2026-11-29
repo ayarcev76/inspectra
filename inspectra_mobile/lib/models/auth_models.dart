@@ -3,12 +3,14 @@ class User {
   final String email;
   final String? fullName;
   final List<String> roles;
+  final bool? isActive;
 
   User({
     required this.id,
     required this.email,
     this.fullName,
     required this.roles,
+    this.isActive,
   });
 
   factory User.fromJson(Map<String, dynamic> json) {
@@ -17,6 +19,7 @@ class User {
       email: json['email'] ?? '',
       fullName: json['full_name'],
       roles: List<String>.from(json['roles'] ?? []),
+      isActive: json['is_active'] as bool?,
     );
   }
 
@@ -26,6 +29,7 @@ class User {
       'email': email,
       'full_name': fullName,
       'roles': roles,
+      'is_active': isActive,
     };
   }
 }

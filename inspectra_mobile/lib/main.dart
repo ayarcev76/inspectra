@@ -6,6 +6,8 @@ import 'providers/checklist_provider.dart';
 import 'providers/inspection_provider.dart';
 import 'screens/login_screen.dart';
 import 'screens/dashboard_screen.dart';
+import 'screens/launch_screen.dart';
+import 'screens/welcome_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -65,22 +67,13 @@ class InspectraApp extends StatelessWidget {
             elevation: 0,
           ),
         ),
-        home: const HomePage(),
+        routes: {
+          '/': (context) => const LaunchScreen(),
+          '/login': (context) => const LoginScreen(),
+          '/welcome': (context) => const WelcomeScreen(),
+          '/dashboard': (context) => const DashboardScreen(),
+        },
       ),
     );
-  }
-}
-
-class HomePage extends StatelessWidget {
-  const HomePage({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final authProvider = context.watch<AuthProvider>();
-    
-    if (authProvider.isAuthenticated) {
-      return const DashboardScreen();
-    }
-    return const LoginScreen();
   }
 }

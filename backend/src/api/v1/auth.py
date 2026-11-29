@@ -6,8 +6,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ...core.dependencies import get_db
 from ...repositories.user_repo import UserRepository
 from ...services.auth_service import AuthService
-from ...schemas.auth import LoginRequest, TokenResponse, RefreshRequest, LogoutRequest
+from ...schemas.auth import (
+    LoginRequest,
+    TokenResponse,
+    RefreshRequest,
+    LogoutRequest,
+    BiometricRegisterRequest,
+    BiometricChallengeRequest,
+    BiometricLoginRequest,
+)
 from ...core.rate_limiter import login_limiter
+from ...core.security import get_current_user
+from ...api.deps import HTTPAuthorizationCredentials
 
 router = APIRouter(prefix="/auth")
 
@@ -72,3 +82,60 @@ async def logout(body: LogoutRequest, db: AsyncSession = Depends(get_db)):
         await service.logout(body.refresh_id)
     except ValueError:
         raise HTTPException(status_code=401, detail="Недействительный refresh-токен")
+
+
+# ---- Biometric endpoints ----
+
+
+@router.post("/biometric/register", status_code=status.HTTP_201_CREATED)
+async def biometric_register(
+    body: BiometricRegisterRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
+    """Регистрация устройства для биометрической авторизации."""
+    service = get_auth_service(db)
+    try:
+        await service.register_biometric_device(
+            body.device_id, body.device_type, current_user["sub"]
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/biometric/challenge")
+async def biometric_challenge(
+    body: BiometricChallengeRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
+    """Получить challenge для биометрической авторизации."""
+    service = get_auth_service(db)
+    challenge = await service.get_biometric_challenge(body.device_id)
+    if challenge is None:
+        raise HTTPException(
+            status_code=404, detail="Устройство не зарегистрировано"
+        )
+    return {"challenge": challenge}
+
+
+@router.post("/biometric/login", response_model=TokenResponse)
+async def biometric_login(
+    body: BiometricLoginRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    """Биометрическая авторизация — вход по challenge + timestamp."""
+    service = get_auth_service(db)
+    try:
+        result = await service.biometric_login(body.device_id, body.timestamp)
+    except ValueError as e:
+        raise HTTPException(status_code=429, detail=str(e))
+
+    if result is None:
+        raise HTTPException(status_code=401, detail="Неверное устройство или challenge истёк")
+
+    return {
+        "access_token": result["access_token"],
+        "refresh_token": result["refresh_token"],
+        "user": result["user"],
+    }

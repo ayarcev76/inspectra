@@ -13,6 +13,64 @@ from ..repositories.user_repo import UserRepository
 from ..models.user import User, UserRoleEntry
 
 
+class BiometricStore:
+    """In-memory хранилище для биометрических устройств и challenge."""
+
+    def __init__(self):
+        # device_id -> {user_id, device_type, registered_at, last_login_at, challenge}
+        self._devices: Dict[str, Dict[str, Any]] = {}
+
+    def register_device(self, device_id: str, device_type: str, user_id: str) -> None:
+        self._devices[device_id] = {
+            "user_id": user_id,
+            "device_type": device_type,
+            "registered_at": datetime.utcnow().isoformat(),
+            "last_login_at": None,
+            "challenge": None,
+        }
+
+    def get_device(self, device_id: str) -> Optional[Dict[str, Any]]:
+        return self._devices.get(device_id)
+
+    def set_challenge(self, device_id: str, challenge: str) -> None:
+        if device_id in self._devices:
+            self._devices[device_id]["challenge"] = challenge
+
+    def get_challenge(self, device_id: str) -> Optional[str]:
+        if device_id in self._devices:
+            return self._devices[device_id].get("challenge")
+
+    def update_last_login(self, device_id: str) -> None:
+        if device_id in self._devices:
+            self._devices[device_id]["last_login_at"] = datetime.utcnow().isoformat()
+
+    def cleanup_expired(self) -> None:
+        """Очистка challenge старше 5 минут."""
+        now = datetime.utcnow()
+        for device_id, data in self._devices.items():
+            if data.get("challenge"):
+                challenge_time_str = data["challenge"].split("|")[
+                    -1
+                ]  # format: "nonce|iso_timestamp"
+                try:
+                    challenge_time = datetime.fromisoformat(challenge_time_str)
+                    if (now - challenge_time).total_seconds() > 300:
+                        data["challenge"] = None
+                except (ValueError, IndexError):
+                    data["challenge"] = None
+
+
+# Singleton instance
+_biometric_store: Optional[BiometricStore] = None
+
+
+def get_biometric_store() -> BiometricStore:
+    global _biometric_store
+    if _biometric_store is None:
+        _biometric_store = BiometricStore()
+    return _biometric_store
+
+
 class AuthService:
     """Сервис аутентификации и управления сессиями."""
 
@@ -187,16 +245,116 @@ class AuthService:
 
         user.password_hash = hash_password(new_password)
 
+    # ---- Biometric methods ----
+
+    async def register_biometric_device(
+        self, device_id: str, device_type: str, user_id: UUID
+    ) -> None:
+        """Зарегистрировать устройство для биометрической авторизации."""
+        user = await self.user_repo.get_by_id(user_id)
+        if not user or not user.is_active:
+            raise ValueError("Пользователь не найден или заблокирован")
+
+        store = get_biometric_store()
+        store.register_device(device_id, device_type, str(user_id))
+
+    async def get_biometric_challenge(self, device_id: str) -> Optional[str]:
+        """Получить challenge для биометрической авторизации."""
+        store = get_biometric_store()
+        device = store.get_device(device_id)
+        if not device:
+            return None
+
+        # Генерируем challenge: "nonce|timestamp"
+        nonce = str(uuid4())
+        timestamp = datetime.utcnow().isoformat()
+        challenge = f"{nonce}|{timestamp}"
+
+        store.set_challenge(device_id, challenge)
+        return challenge
+
+    async def biometric_login(
+        self, device_id: str, timestamp: int
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Биометрическая авторизация по challenge.
+        timestamp — время биометрической аутентификации на устройстве (UNIX epoch ms).
+        """
+        import time
+
+        store = get_biometric_store()
+
+        # Проверяем, что устройство зарегистрировано
+        device = store.get_device(device_id)
+        if not device:
+            return None
+
+        # Проверяем, что challenge существует
+        challenge = store.get_challenge(device_id)
+        if not challenge:
+            return None
+
+        # Извлекаем timestamp из challenge и проверяем что challenge не старше 30 секунд
+        try:
+            challenge_parts = challenge.split("|")
+            if len(challenge_parts) != 2:
+                return None
+            challenge_time = datetime.fromisoformat(challenge_parts[1])
+            if (datetime.utcnow() - challenge_time).total_seconds() > 30:
+                return None
+        except (ValueError, IndexError):
+            return None
+
+        # Проверяем, что timestamp с устройства не старше 10 секунд
+        device_time_sec = timestamp / 1000.0
+        now_sec = time.time()
+        if abs(now_sec - device_time_sec) > 10:
+            return None
+
+        # Проверяем, что не было входа раньше чем 10 секунд назад
+        if device.get("last_login_at"):
+            last_login = datetime.fromisoformat(device["last_login_at"])
+            if (datetime.utcnow() - last_login).total_seconds() < 10:
+                raise ValueError("Подождите перед повторной попыткой входа")
+
+        # Получаем пользователя
+        user_id = UUID(device["user_id"])
+        user = await self.user_repo.get_with_roles(user_id)
+        if not user or not user.is_active:
+            return None
+
+        # Создаём токены
+        roles = [ur.role for ur in user.user_roles] if user.user_roles else []
+        access_token = create_access_token(
+            data={"sub": str(user.id), "roles": roles},
+        )
+        refresh_token = create_refresh_token(
+            data={"sub": str(user.id), "roles": roles},
+        )
+        refresh_id = str(uuid4())
+
+        # Обновляем last_login и очищаем challenge
+        store.update_last_login(device_id)
+        store.set_challenge(device_id, "")
+
+        return {
+            "user": self._user_to_dict(user),
+            "access_token": access_token,
+            "refresh_token": refresh_token,
+            "refresh_id": refresh_id,
+            "token_type": "Bearer",
+        }
+
     def _user_to_dict(self, user: User) -> Dict[str, Any]:
         """Преобразовать пользователя в словарь."""
         return {
             "id": str(user.id),
             "email": user.email,
             "full_name": user.full_name,
-            "phone": user.phone,
+            "phone": getattr(user, "phone", None),
             "manager_email": user.manager_email,
             "is_active": user.is_active,
-            "last_login": user.last_login.isoformat() if user.last_login else None,
+            "last_login": getattr(user, "last_login", None),
             "created_at": user.created_at.isoformat() if user.created_at else None,
             "roles": [ur.role for ur in (user.user_roles or [])],
         }
