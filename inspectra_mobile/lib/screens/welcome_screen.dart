@@ -52,6 +52,22 @@ class _WelcomeScreenState extends State<WelcomeScreen>
     );
   }
 
+  Future<void> _handleBiometricLogin() async {
+    if (!mounted) return;
+    final authProvider = context.read<AuthProvider>();
+    final success = await authProvider.biometricLogin();
+    if (!mounted) return;
+    if (!success) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(authProvider.errorMessage ?? 'Ошибка биометрии'),
+          backgroundColor: Colors.red.shade400,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final authProvider = context.watch<AuthProvider>();
@@ -202,14 +218,51 @@ class _WelcomeScreenState extends State<WelcomeScreen>
 
                 const Spacer(),
 
-                // Enter button
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 40),
-                  child: SlideTransition(
+                // Biometric login button (if available and registered)
+                if (authProvider.isBiometricAvailable &&
+                    authProvider.isBiometricRegistered)
+                  SlideTransition(
                     position: Tween<Offset>(
                       begin: const Offset(0, 0.5),
                       end: Offset.zero,
                     ).animate(_slideAnimation),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 32),
+                      child: ElevatedButton.icon(
+                        onPressed: authProvider.isLoading
+                            ? null
+                            : _handleBiometricLogin,
+                        icon: const Icon(Icons.fingerprint, size: 28),
+                        label: const Text(
+                          'Войти с отпечатком',
+                          style: TextStyle(fontSize: 16),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: const Color(0xFF1B73E8),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 32,
+                            vertical: 18,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          elevation: 8,
+                        ),
+                      ),
+                    ),
+                  ),
+
+                const SizedBox(height: 16),
+
+                // Enter button
+                SlideTransition(
+                  position: Tween<Offset>(
+                    begin: const Offset(0, 0.5),
+                    end: Offset.zero,
+                  ).animate(_slideAnimation),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 32),
                     child: FilledButton.icon(
                       onPressed: _navigateToDashboard,
                       icon: const Icon(Icons.arrow_forward_rounded),
@@ -233,6 +286,8 @@ class _WelcomeScreenState extends State<WelcomeScreen>
                     ),
                   ),
                 ),
+
+                const SizedBox(height: 16),
 
                 // Logout button
                 SlideTransition(
