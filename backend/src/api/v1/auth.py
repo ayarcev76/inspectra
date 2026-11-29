@@ -16,8 +16,7 @@ from ...schemas.auth import (
     BiometricLoginRequest,
 )
 from ...core.rate_limiter import login_limiter
-from ...core.security import get_current_user
-from ...api.deps import HTTPAuthorizationCredentials
+from ...api.deps import get_current_user, HTTPAuthorizationCredentials
 
 router = APIRouter(prefix="/auth")
 
