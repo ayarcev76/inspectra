@@ -26,8 +26,8 @@ RUN apk add --no-cache bash
 # Копируем собранный фронтенд
 COPY --from=build /app/dist /usr/share/nginx/html
 
-# Копируем APK мобильного приложения
-COPY --chmod=644 public/*.apk /usr/share/nginx/html/ 2>/dev/null || true
+# Копируем APK мобильного приложения (если есть)
+COPY public/*.apk /usr/share/nginx/html/
 
 # Копируем конфигурацию nginx
 COPY nginx.conf /etc/nginx/conf.d/default.conf
