@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:inspectra_mobile/providers/auth_provider.dart';
-import 'package:inspectra_mobile/config/app_config.dart';
-import 'settings_screen.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
@@ -84,22 +82,9 @@ class ProfileScreen extends StatelessWidget {
             title: 'Настройки',
             items: [
               _SettingsItem(
-                icon: Icons.settings_input_hdmi_rounded,
-                title: 'Сервер API',
-                subtitle: AppConfig.baseUrl,
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const SettingsScreen(),
-                    ),
-                  );
-                },
-              ),
-              _SettingsItem(
                 icon: Icons.info_outline,
                 title: 'О приложении',
-                subtitle: 'Инспектра v1.0.0',
+                subtitle: 'Инспектра v2.0.0',
                 onTap: () {},
               ),
             ],

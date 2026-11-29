@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'config/app_config.dart';
 import 'providers/auth_provider.dart';
 import 'providers/checklist_provider.dart';
 import 'providers/inspection_provider.dart';
@@ -11,7 +10,6 @@ import 'screens/welcome_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await AppConfig.initialize();
   runApp(const InspectraApp());
 }
 
