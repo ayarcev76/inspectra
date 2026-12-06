@@ -1,12 +1,26 @@
 import { User } from '@/types/user';
+import { UserRole, UserRoleEntry } from '@/types/common';
+
+function makeUserRole(userId: string, role: UserRole, scopeLevel: string = 'admin'): UserRoleEntry {
+  return {
+    id: `${userId}-${role}`,
+    user_id: userId,
+    enterprise_id: null,
+    organization_id: null,
+    scope_level: scopeLevel as any,
+    role,
+    created_at: '2024-01-15T10:00:00Z',
+  };
+}
 
 export const mockUsers: User[] = [
   {
     id: '1',
     email: 'admin@inspectra.ru',
     full_name: 'Иванов Алексей Петрович',
-    role: 'admin',
-    status: 'active',
+    is_active: true,
+    roles: ['admin'],
+    user_roles: [makeUserRole('1', 'admin')],
     phone: '+7 (495) 123-45-67',
     department: 'Администрирование',
     created_at: '2024-01-15T10:00:00Z',
@@ -17,8 +31,9 @@ export const mockUsers: User[] = [
     id: '2',
     email: 'manager@inspectra.ru',
     full_name: 'Петрова Мария Сергеевна',
-    role: 'manager',
-    status: 'active',
+    is_active: true,
+    roles: ['coordinator'],
+    user_roles: [makeUserRole('2', 'coordinator')],
     phone: '+7 (495) 123-45-68',
     department: 'Отдел безопасности',
     created_at: '2024-02-20T08:00:00Z',
@@ -29,8 +44,9 @@ export const mockUsers: User[] = [
     id: '3',
     email: 'inspector@inspectra.ru',
     full_name: 'Сидоров Дмитрий Олегович',
-    role: 'inspector',
-    status: 'active',
+    is_active: true,
+    roles: ['inspector'],
+    user_roles: [makeUserRole('3', 'inspector')],
     phone: '+7 (495) 123-45-69',
     department: 'Инспекция',
     created_at: '2024-03-10T12:00:00Z',
@@ -41,8 +57,9 @@ export const mockUsers: User[] = [
     id: '4',
     email: 'viewer@inspectra.ru',
     full_name: 'Козлова Елена Андреевна',
-    role: 'viewer',
-    status: 'active',
+    is_active: true,
+    roles: ['scheduler'],
+    user_roles: [makeUserRole('4', 'scheduler')],
     phone: '+7 (495) 123-45-70',
     department: 'HR',
     created_at: '2024-04-05T14:00:00Z',
@@ -53,8 +70,9 @@ export const mockUsers: User[] = [
     id: '5',
     email: 'inspector2@inspectra.ru',
     full_name: 'Новиков Артём Викторович',
-    role: 'inspector',
-    status: 'inactive',
+    is_active: false,
+    roles: ['inspector'],
+    user_roles: [makeUserRole('5', 'inspector')],
     phone: '+7 (495) 123-45-71',
     department: 'Инспекция',
     created_at: '2024-05-12T09:00:00Z',

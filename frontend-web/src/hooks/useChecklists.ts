@@ -1,8 +1,18 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getChecklists, createChecklist, updateChecklist, deleteChecklist } from '@/api/checklists';
-import { getEnterprises, getDepartments } from '@/api/platforms';
 import type { Checklist, ChecklistCreate } from '@/types/checklist';
-import type { Enterprise, SubDepartment } from '@/types/platform';
+
+// Safety rules queries
+export function useSafetyRules(is_active?: boolean) {
+  return useQuery({
+    queryKey: ['safety-rules', { is_active }],
+    queryFn: async () => {
+      const { getSafetyRules } = await import('@/api/checklists');
+      const data = await getSafetyRules({ is_active: is_active ?? true });
+      return data;
+    },
+  });
+}
 
 // Keys
 const checklistsKeys = {
@@ -12,33 +22,11 @@ const checklistsKeys = {
   detail: (id: string) => [...checklistsKeys.details(), id] as const,
 };
 
-const platformsKeys = {
-  all: ['platforms'] as const,
-  enterprises: () => [...platformsKeys.all, 'enterprises'] as const,
-  departments: () => [...platformsKeys.all, 'departments'] as const,
-};
-
 // Checklists queries
 export function useChecklists(is_active?: boolean) {
   return useQuery({
     queryKey: checklistsKeys.lists(),
     queryFn: () => getChecklists({ limit: 100, is_active: is_active ?? true }),
-  });
-}
-
-// Platforms queries
-export function useEnterprises() {
-  return useQuery({
-    queryKey: platformsKeys.enterprises(),
-    queryFn: () => getEnterprises(true),
-  });
-}
-
-export function useDepartments(enterprise_id?: string) {
-  return useQuery({
-    queryKey: platformsKeys.departments(),
-    queryFn: () => getDepartments({ active_only: true }),
-    enabled: !!enterprise_id,
   });
 }
 

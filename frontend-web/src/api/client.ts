@@ -102,7 +102,9 @@ api.interceptors.response.use(
         processQueue(null, newToken);
 
         if (newToken) {
-          originalRequest.headers.Authorization = `Bearer ${newToken}`;
+          if (originalRequest.headers) {
+            originalRequest.headers.Authorization = `Bearer ${newToken}`;
+          }
           return api(originalRequest);
         }
       } catch (refreshError) {

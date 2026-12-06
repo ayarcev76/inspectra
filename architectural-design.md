@@ -175,7 +175,7 @@ Draft → In Progress (Offline) → Completed (Mobile) → Submitted (Sync) → 
 ### 5.1 Стек
 - **Бэкенд**: Python 3.11+, FastAPI, SQLAlchemy 2.0, Alembic, Celery, Redis, PostgreSQL 15.
 - **Хранилище файлов**: MinIO (S3-compatible).
-- **Мобильное приложение**: React Native + Expo, SQLite, expo-camera, expo-image-manipulator.
+- **Мобильное приложение**: Flutter 3.16+ (проект создан, пустой), Dart, Provider, Dio.
 - **Веб-интерфейс**: React 18, TypeScript, Zustand, React Query, Material-UI.
 
 ### 5.2 Принципы
@@ -192,7 +192,7 @@ C4Container
   Person(coordinator, "Координатор", "Планирует и распределяет план по подразделениям")
   Person(scheduler, "Руководитель", "Формирует план на месяц, смотрит отчеты")
 
-  Container(mobile_app, "Mobile App\nReact Native + Expo", "Инспектор: работа офлайн, фото, sync")
+  Container(mobile_app, "Mobile App\nFlutter 3.16+ (проект создан)", "Инспектор: работа офлайн, фото, sync")
   Container(web_app, "Web App\nReact 18 + TypeScript", "Координация, планирование, отчеты")
 
   Container(api, "API Server\nFastAPI + Python", "REST API, JWT, RBAC")

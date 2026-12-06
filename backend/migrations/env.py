@@ -1,16 +1,27 @@
+import os
+import sys
 from logging.config import fileConfig
 from sqlalchemy import engine_from_config, pool
 
 from alembic import context
 
+# Добавляем /app в Python path
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
+
 config = context.config
+if config.config_file_name is None:
+    config.set_main_option("sqlalchemy.url", os.environ.get("DATABASE_URL", "postgresql://inspectra:inspectra_pass@postgres:5432/inspectra"))
+
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 from src.models.base import Base
 from src.models.user import User, UserRoleEntry
+from src.models.organization import Organization
+from src.models.checklist_type import ChecklistType
 from src.models.checklist import Checklist, ChecklistSection, ChecklistItem, ChecklistNormativeRef, ChecklistItemFlags, ChecklistItemTimeEstimate, GlobalSafetyRule
 from src.models.inspection import Inspection, InspectionChecklist, InspectionItemAnswer, InspectionPhoto, InspectionAssignment, MonthlyPlan, MonthlyPlanItem, Enterprise, SubDepartment
+from src.models.system_setting import SystemSetting
 
 target_metadata = Base.metadata
 

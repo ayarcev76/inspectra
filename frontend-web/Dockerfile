@@ -9,7 +9,7 @@ COPY package.json package-lock.json* ./
 # Устанавливаем зависимости
 RUN npm ci --no-audit --no-fund 2>&1
 
-# Копируем исходный код
+# Копируем исходный код (rebuild v1.9)
 COPY . .
 
 # Собираем проект
@@ -27,7 +27,7 @@ RUN apk add --no-cache bash
 COPY --from=build /app/dist /usr/share/nginx/html
 
 # Копируем APK мобильного приложения (если есть)
-COPY --chmod=644 public/*.apk /usr/share/nginx/html/ 2>/dev/null || true
+COPY public/*.apk /usr/share/nginx/html/
 
 # Копируем конфигурацию nginx
 COPY nginx.conf /etc/nginx/conf.d/default.conf
@@ -35,14 +35,9 @@ COPY nginx.conf /etc/nginx/conf.d/default.conf
 # Создаём директорию для PID и кэша
 RUN mkdir -p /var/cache/nginx /var/log/nginx /run/nginx
 
-# Копируем entrypoint для подстановки BACKEND_HOST
-COPY docker-entrypoint.sh /docker-entrypoint.sh
-RUN chmod +x /docker-entrypoint.sh
-
 EXPOSE 80
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
-  CMD wget -qO- http://localhost:80/health || exit 1
+  CMD wget -qO- http://127.0.0.1:80/health || exit 1
 
-ENTRYPOINT ["/docker-entrypoint.sh"]
 CMD ["nginx", "-g", "daemon off;"]

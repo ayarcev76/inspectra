@@ -35,7 +35,6 @@ import {
   ChevronLeft as ChevronLeftIcon,
   ChevronRight as ChevronRightIcon,
   Assignment as AssignmentIcon,
-  Security as SecurityIcon,
   Notifications as NotificationsIcon,
   Person as PersonIcon,
   Schedule as ScheduleIcon,
@@ -88,9 +87,8 @@ const navItems: NavItem[] = [
   { label: 'Дашборд', icon: <DashboardIcon />, path: '/' },
   { label: 'Инспекции', icon: <AssessmentIcon />, path: '/inspections' },
   { label: 'Планирование', icon: <PlanIcon />, path: '/plans' },
-  { label: 'Площадки', icon: <BusinessIcon />, path: '/platforms' },
+  { label: 'Организация', icon: <BusinessIcon />, path: '/organizations' },
   { label: 'Чек-листы', icon: <ChecklistIcon />, path: '/checklists' },
-  { label: 'Безопасность', icon: <SecurityIcon />, path: '/safety-rules' },
   { label: 'Мобильное приложение', icon: <PhoneAndroidIcon />, path: '/mobile-app' },
 ];
 
@@ -119,8 +117,7 @@ const pageTitleMap: Record<string, string> = {
   '/checklists': 'Шаблоны чек-листов',
   '/plans': 'Планы',
   '/assignments': 'Назначения',
-  '/platforms': 'Площадки',
-  '/safety-rules': 'Правила безопасности',
+  '/organizations': 'Организация',
   '/mobile-app': 'Мобильное приложение',
   '/users': 'Пользователи',
   '/settings': 'Настройки',
@@ -308,8 +305,8 @@ export default function AppLayout({ children }: AppLayoutProps) {
               {/* Иконка-щит */}
               <Box
                 sx={{
-                  width: 40,
-                  height: 40,
+                  width: 56,
+                  height: 56,
                   flexShrink: 0,
                   position: 'relative',
                 }}
@@ -356,7 +353,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
                   sx={{
                     fontWeight: 800,
                     color: '#0f172a',
-                    fontSize: '1.15rem',
+                    fontSize: '2.0rem',
                     letterSpacing: '-0.03em',
                     lineHeight: 1.1,
                     fontFamily: "'Manrope', sans-serif",
@@ -483,10 +480,10 @@ export default function AppLayout({ children }: AppLayoutProps) {
                     overflow: 'hidden',
                   }}
                 >
-                  {user?.photo ? (
+                  {(user as any)?.photo ? (
                     <Box
                       component="img"
-                      src={user.photo}
+                      src={(user as any).photo}
                       alt={user.full_name}
                       sx={{
                         width: '100%',

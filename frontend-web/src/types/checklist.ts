@@ -1,4 +1,15 @@
+import { BaseEntity } from './common';
+
 export type ChecklistType = 'repair' | 'hot_work' | 'work_at_height' | 'gas_dangerous' | 'earth_work' | 'lifting' | 'electrical' | 'workspace';
+
+/** Сущность типа чек-листа из БД (редактируемый через UI) */
+export interface ChecklistTypeEntity extends BaseEntity {
+  code: string;
+  name: string;
+  description: string | null;
+  is_active: boolean;
+  order_index: number;
+}
 
 export interface ChecklistSection extends BaseEntity {
   checklist_id: string;
@@ -29,8 +40,10 @@ export interface ItemFlags extends BaseEntity {
   item_id: string;
   stop_work: boolean;
   gross_violation: boolean;
-  safety_rule: string | null;
-  photo_required: boolean;
+  safety_rule_id: string | null;
+  photo_required_yes: boolean;
+  photo_required_no: boolean;
+  allow_na: boolean;
 }
 
 export interface TimeEstimate extends BaseEntity {

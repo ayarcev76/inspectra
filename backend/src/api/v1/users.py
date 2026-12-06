@@ -8,9 +8,9 @@ from uuid import UUID
 from ...core.dependencies import get_db
 from ...models.user import User, UserRoleEntry
 from ...schemas.user import UserCreate, UserOut, UserUpdate, UserRoleCreate, UserListResponse
-from ...api.deps import get_current_user
+from ...api.deps import get_current_user, get_current_user_full, get_current_user_with_scope
 from ...api.v1.registration import get_admin_user
-from ...core.security import hash_password
+from ...core.security import hash_password, verify_password
 
 router = APIRouter(prefix="/users")
 
@@ -39,6 +39,8 @@ def _user_dict(user: User) -> dict:
                 "id": str(r.id),
                 "user_id": str(r.user_id),
                 "enterprise_id": str(r.enterprise_id) if r.enterprise_id else None,
+                "organization_id": str(r.organization_id) if r.organization_id else None,
+                "scope_level": r.scope_level,
                 "role": r.role,
                 "created_at": r.created_at.isoformat() if r.created_at else None,
             }
@@ -113,13 +115,16 @@ async def create_user(
 
     # Создаём роли если указаны
     if body.roles:
-        for role_name in body.roles:
+        for role_data in body.roles:
             role_entry = UserRoleEntry(
                 user_id=user.id,
-                role=role_name,
+                role=role_data.get("role", "inspector"),
+                enterprise_id=UUID(role_data["enterprise_id"]) if role_data.get("enterprise_id") else None,
+                organization_id=UUID(role_data["organization_id"]) if role_data.get("organization_id") else None,
+                scope_level=role_data.get("scope_level", "admin"),
             )
             db.add(role_entry)
-        await db.commit()
+        await db.flush()
 
     return _user_dict(user)
 
@@ -145,20 +150,22 @@ async def update_user(
 
     # Обновляем роли — заменяем весь список
     if new_roles is not None:
-        print(f"[DEBUG] Updating roles to: {new_roles}")
         # Удаляем старые роли
         for role_entry in list(user.user_roles):
             await db.delete(role_entry)
 
         # Создаём новые роли
-        for role_name in new_roles:
+        for role_data in new_roles:
             role_entry = UserRoleEntry(
                 user_id=user.id,
-                role=role_name,
+                role=role_data.get("role", "inspector"),
+                enterprise_id=UUID(role_data["enterprise_id"]) if role_data.get("enterprise_id") else None,
+                organization_id=UUID(role_data["organization_id"]) if role_data.get("organization_id") else None,
+                scope_level=role_data.get("scope_level", "admin"),
             )
             db.add(role_entry)
 
-    await db.commit()
+    await db.flush()
 
     # Перегрузим пользователя с ролями
     updated_user = await _get_user_with_roles(db, UUID(user_id))
@@ -181,3 +188,66 @@ async def delete_user(
 
     await db.delete(user)
     await db.commit()
+
+
+# ── Self-service endpoints ──────────────────────────────────────────
+
+@router.get("/me", response_model=dict)
+async def get_my_profile(
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user_full),
+):
+    """Получить профиль текущего пользователя."""
+    return _user_dict(user)
+
+
+@router.put("/me", response_model=dict)
+async def update_my_profile(
+    body: UserUpdate,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user_full),
+):
+    """Обновить свой профиль (ФИО, email, телефон)."""
+    # Проверяем, не занят ли email другим пользователем
+    if body.email:
+        result = await db.execute(
+            select(User).where(User.email == body.email, User.id != user.id)
+        )
+        if result.scalar_one_or_none():
+            raise HTTPException(status_code=400, detail="Email уже занят")
+
+    for field, value in body.model_dump(exclude_none=True).items():
+        if field not in ("full_name", "email", "phone", "manager_email"):
+            continue
+        setattr(user, field, value)
+
+    await db.commit()
+    await db.refresh(user)
+
+    updated_user = await _get_user_with_roles(db, user.id)
+    return _user_dict(updated_user)
+
+
+@router.post("/me/change-password", response_model=dict)
+async def change_my_password(
+    body: dict,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user_full),
+):
+    """Сменить пароль текущего пользователя."""
+    current_password = body.get("current_password")
+    new_password = body.get("new_password")
+
+    if not current_password or not new_password:
+        raise HTTPException(status_code=400, detail="Укажите текущий и новый пароль")
+
+    if len(new_password) < 6:
+        raise HTTPException(status_code=400, detail="Новый пароль минимум 6 символов")
+
+    if not verify_password(current_password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Неверный текущий пароль")
+
+    user.password_hash = hash_password(new_password)
+    await db.commit()
+
+    return {"message": "Пароль успешно изменён"}

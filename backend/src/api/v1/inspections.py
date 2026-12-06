@@ -3,6 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from typing import List, Any
 from uuid import UUID
+from datetime import datetime, timezone
 
 from ...core.dependencies import get_db
 from ...api.deps import get_current_user
@@ -57,7 +58,29 @@ async def list_inspections(
     result = await db.execute(stmt)
     inspections = result.scalars().all()
 
-    return {"total": total, "skip": skip, "limit": limit, "items": inspections}
+    return {"total": total, "skip": skip, "limit": limit, "items": list(inspections)}
+
+
+# === Helper: serialize inspection to dict for manual responses ===
+def _inspection_to_dict(inspection) -> dict:
+    """Serialize Inspection ORM object to dict for JSON response."""
+    return {
+        "id": str(inspection.id),
+        "enterprise_id": str(inspection.enterprise_id),
+        "department_id": str(inspection.department_id) if inspection.department_id else None,
+        "primary_inspector_id": str(inspection.primary_inspector_id),
+        "secondary_inspector_id": str(inspection.secondary_inspector_id) if inspection.secondary_inspector_id else None,
+        "work_order_no": inspection.work_order_no,
+        "checklist_types": list(inspection.checklist_types) if inspection.checklist_types else [],
+        "status": inspection.status,
+        "started_at": inspection.started_at.isoformat() if inspection.started_at else None,
+        "completed_at": inspection.completed_at.isoformat() if inspection.completed_at else None,
+        "submitted_at": inspection.submitted_at.isoformat() if inspection.submitted_at else None,
+        "created_at": inspection.created_at.isoformat() if inspection.created_at else None,
+        "score": inspection.score,
+        "violations_count": inspection.violations_count,
+        "source": inspection.source,
+    }
 
 
 @router.get("/{inspection_id}", response_model=InspectionOut)
@@ -71,6 +94,18 @@ async def get_inspection(
     if not inspection:
         raise HTTPException(status_code=404, detail="Инспекция не найдена")
     return inspection
+
+
+def _inspection_checklist_to_dict(ic) -> dict:
+    return {
+        "id": str(ic.id),
+        "inspection_id": str(ic.inspection_id),
+        "checklist_id": str(ic.checklist_id),
+        "checklist_type": ic.checklist_type_code,
+        "status": ic.status,
+        "started_at": ic.started_at.isoformat() if ic.started_at else None,
+        "completed_at": ic.completed_at.isoformat() if ic.completed_at else None,
+    }
 
 
 @router.post("/", response_model=InspectionOut, status_code=201)
@@ -97,7 +132,7 @@ async def create_inspection(
     for ct in body.checklist_types:
         ic = InspectionChecklist(
             inspection_id=inspection.id,
-            checklist_type=ct,
+            checklist_type_code=ct,
             status=InspectionStatus.DRAFT,
         )
         db.add(ic)
@@ -121,7 +156,7 @@ async def update_inspection(
 
     for field, value in body.model_dump(exclude_none=True).items():
         if field == "status" and value == InspectionStatus.IN_PROGRESS.value:
-            inspection.started_at = inspection.started_at or func.now()
+            inspection.started_at = inspection.started_at or datetime.now(timezone.utc)
         setattr(inspection, field, value)
 
     await db.flush()
@@ -141,7 +176,7 @@ async def start_inspection(
         raise HTTPException(status_code=404, detail="Инспекция не найдена")
 
     inspection.status = InspectionStatus.IN_PROGRESS
-    inspection.started_at = inspection.started_at or func.now()
+    inspection.started_at = inspection.started_at or datetime.now(timezone.utc)
 
     for ic in inspection.checklists:
         ic.status = InspectionStatus.IN_PROGRESS
@@ -163,11 +198,11 @@ async def complete_inspection(
         raise HTTPException(status_code=404, detail="Инспекция не найдена")
 
     inspection.status = InspectionStatus.COMPLETED
-    inspection.completed_at = func.now()
+    inspection.completed_at = datetime.now(timezone.utc)
 
     for ic in inspection.checklists:
         ic.status = InspectionStatus.COMPLETED
-        ic.completed_at = func.now()
+        ic.completed_at = datetime.now(timezone.utc)
 
     await db.flush()
     await db.refresh(inspection)
@@ -211,7 +246,7 @@ async def sync_answers(
     # Обновляем статус инспекции
     if inspection.status == InspectionStatus.DRAFT:
         inspection.status = InspectionStatus.IN_PROGRESS
-        inspection.started_at = func.now()
+        inspection.started_at = datetime.now(timezone.utc)
 
     await db.flush()
     await db.refresh(inspection)
@@ -251,7 +286,7 @@ async def list_assignments(
     result = await db.execute(stmt)
     assignments = result.scalars().all()
 
-    return {"total": total, "skip": skip, "limit": limit, "items": assignments}
+    return {"total": total, "skip": skip, "limit": limit, "items": list(assignments)}
 
 
 @router.post("/assignments/", response_model=InspectionAssignmentOut, status_code=201)
@@ -265,7 +300,7 @@ async def create_assignment(
         inspector_id=UUID(body.inspector_id),
         enterprise_id=UUID(body.enterprise_id),
         department_id=UUID(body.department_id) if body.department_id else None,
-        checklist_type=body.checklist_type,
+        checklist_type_code=body.checklist_type,
         planned_count=body.planned_count,
         month=body.month,
         year=body.year,
@@ -327,7 +362,7 @@ async def list_plans(
 
     result = await db.execute(stmt)
     plans = result.scalars().all()
-    return plans
+    return list(plans)
 
 
 @router.post("/plans/", response_model=MonthlyPlanOut, status_code=201)
@@ -348,7 +383,7 @@ async def create_plan(
     for item_data in body.items:
         item = MonthlyPlanItem(
             plan_id=plan.id,
-            checklist_type=item_data.checklist_type,
+            checklist_type_code=item_data.checklist_type,
             planned_count=item_data.planned_count,
         )
         db.add(item)
@@ -367,7 +402,7 @@ async def list_enterprises(
 ):
     """Список предприятий."""
     result = await db.execute(select(Enterprise).order_by(Enterprise.name))
-    return result.scalars().all()
+    return list(result.scalars().all())
 
 
 @router.post("/enterprises/", response_model=EnterpriseOut, status_code=201)
@@ -398,7 +433,7 @@ async def list_departments(
         stmt = stmt.where(SubDepartment.enterprise_id == UUID(enterprise_id))
 
     result = await db.execute(stmt)
-    return result.scalars().all()
+    return list(result.scalars().all())
 
 
 @router.post("/departments/", response_model=SubDepartmentOut, status_code=201)

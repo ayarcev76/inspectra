@@ -42,3 +42,10 @@ class InspectionSource(str, Enum):
     WEB = "web"
     MOBILE = "mobile"
     API = "api"
+
+
+class UserScopeLevel(str, Enum):
+    ADMIN = "admin"
+    ORGANIZATION = "organization"
+    ENTERPRISE = "enterprise"
+    DEPARTMENT = "department"

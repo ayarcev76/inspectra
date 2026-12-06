@@ -9,10 +9,9 @@ import RegisterPage from './pages/RegisterPage';
 import DashboardPage from './pages/DashboardPage';
 import ChecklistsPage from './pages/ChecklistsPage';
 import ChecklistEditorPage from './pages/ChecklistEditorPage';
-import SafetyRulesPage from './pages/SafetyRulesPage';
 import InspectionsPage from './pages/InspectionsPage';
 import InspectionDetailPage from './pages/InspectionDetailPage';
-import PlatformsPage from './pages/PlatformsPage';
+import OrganizationsPage from './pages/OrganizationsPage';
 import UsersPage from './pages/UsersPage';
 import ProfilePage from './pages/ProfilePage';
 import SettingsPage from './pages/SettingsPage';
@@ -43,8 +42,7 @@ export function Routes() {
         <Route path="checklists/new" element={<ChecklistEditorPage />} />
         <Route path="checklists/:id/edit" element={<ChecklistEditorPage />} />
         <Route path="checklists/:id" element={<ChecklistEditorPage />} />
-        <Route path="safety-rules" element={<SafetyRulesPage />} />
-        <Route path="platforms" element={<PlatformsPage />} />
+        <Route path="organizations" element={<OrganizationsPage />} />
         <Route
           path="users"
           element={

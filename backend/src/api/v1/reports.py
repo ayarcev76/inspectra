@@ -64,16 +64,30 @@ async def get_weekly_report(
     # Процент прохождения
     pass_rate = (pass_count / total_answers * 100) if total_answers > 0 else 0
 
-    # Нарушения по категориям
+    # Нарушения по категориям — batch-load всех ChecklistItem одним запросом (N+1 fix)
+    fail_item_ids = set()
+    for inspection in inspections:
+        for ic in inspection.checklists:
+            for answer in ic.answers:
+                if answer.status == AnswerStatus.FAIL.value:
+                    fail_item_ids.add(answer.checklist_item_id)
+
+    category_map: dict[UUID, str] = {}
+    if fail_item_ids:
+        items_result = await db.execute(
+            select(ChecklistItem.id, ChecklistItem.category)
+            .where(ChecklistItem.id.in_(fail_item_ids))
+        )
+        category_map = {row.id: row.category for row in items_result.all()}
+
     violations_by_category = {}
     for inspection in inspections:
         for ic in inspection.checklists:
             for answer in ic.answers:
                 if answer.status == AnswerStatus.FAIL.value:
-                    # Получаем категорию из checklist_item
-                    item = await db.get(ChecklistItem, answer.checklist_item_id)
-                    if item and item.category:
-                        violations_by_category[item.category] = violations_by_category.get(item.category, 0) + 1
+                    category = category_map.get(answer.checklist_item_id)
+                    if category:
+                        violations_by_category[category] = violations_by_category.get(category, 0) + 1
 
     return {
         "week_start": week_start,

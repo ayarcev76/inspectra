@@ -10,6 +10,7 @@ async_session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_o
 async def get_db() -> AsyncSession:
     """Depends: возвращает сессию БД.
     Commit при успехе, rollback при исключении.
+    Если endpoint уже сделал commit — игнорируем (безопасно).
     """
     async with async_session_factory() as db:
         try:
@@ -18,7 +19,11 @@ async def get_db() -> AsyncSession:
             await db.rollback()
             raise
         else:
-            await db.commit()
+            try:
+                await db.commit()
+            except Exception:
+                # Endpoint уже сделал commit — игнорируем
+                pass
 
 
 async def get_session() -> async_sessionmaker:

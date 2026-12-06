@@ -1,196 +1,137 @@
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+"""ChecklistService — бизнес-логика чек-листов."""
+
+from typing import Optional, List, Dict, Any, Tuple
 from uuid import UUID
 
-from ..models.checklist import (
-    Checklist, ChecklistSection, ChecklistItem,
-    ChecklistNormativeRef, ChecklistItemFlags, ChecklistItemTimeEstimate,
-    GlobalSafetyRule,
+from ..repositories.checklist_repo import (
+    ChecklistRepository, SafetyRuleRepository,
 )
+from ..models.checklist import Checklist, GlobalSafetyRule
 
 
 class ChecklistService:
-    """Сервис работы с чек-листами."""
+    """Сервис для работы с чек-листами и правилами безопасности."""
 
-    def __init__(self, db: AsyncSession):
-        self.db = db
+    def __init__(self, checklist_repo: ChecklistRepository, safety_rule_repo: SafetyRuleRepository):
+        self.checklist_repo = checklist_repo
+        self.safety_rule_repo = safety_rule_repo
 
-    async def get_by_id(self, checklist_id: str) -> Checklist | None:
-        """Получить чек-лист по ID."""
-        return await self.db.get(Checklist, UUID(checklist_id))
+    # ── CRUD чек-листов ───────────────────────────────────────────
 
-    async def list(self, is_active: bool = None, skip: int = 0, limit: int = 100):
-        """Список чек-листов."""
-        stmt = select(Checklist).order_by(Checklist.name).offset(skip).limit(limit)
-        if is_active is not None:
-            stmt = stmt.where(Checklist.is_active == is_active)
-
-        result = await self.db.execute(stmt)
-        return result.scalars().all()
-
-    async def create(self, name: str, type: str, enterprise_id: str = None) -> Checklist:
-        """Создать чек-лист."""
-        checklist = Checklist(
-            name=name,
-            type=type,
-            enterprise_id=UUID(enterprise_id) if enterprise_id else None,
-        )
-        self.db.add(checklist)
-        await self.db.flush()
-        await self.db.refresh(checklist)
-        return checklist
-
-    async def create_section(self, checklist_id: str, name: str, order_index: int, description: str = None) -> ChecklistSection:
-        """Добавить раздел в чек-лист."""
-        section = ChecklistSection(
-            checklist_id=UUID(checklist_id),
-            name=name,
-            order_index=order_index,
-            description=description,
-        )
-        self.db.add(section)
-        await self.db.flush()
-        await self.db.refresh(section)
-        return section
-
-    async def create_item(
+    async def list(
         self,
-        section_id: str,
-        question: str,
-        order_index: int,
-        category: str = None,
-        normative_refs: list = None,
-        flags: dict = None,
-        time_estimate: dict = None,
-    ) -> ChecklistItem:
-        """Добавить пункт в раздел."""
-        item = ChecklistItem(
-            section_id=UUID(section_id),
-            question=question,
-            order_index=order_index,
-            category=category,
-        )
-        self.db.add(item)
-        await self.db.flush()
-        await self.db.refresh(item)
+        skip: int = 0,
+        limit: int = 100,
+        filters: Optional[Dict[str, Any]] = None,
+    ) -> Tuple[List[Checklist], int]:
+        """Получить список чек-листов."""
+        return await self.checklist_repo.list_with_sections(skip, limit, filters)
 
-        if normative_refs:
-            for ref_data in normative_refs:
-                ref = ChecklistNormativeRef(
-                    item_id=item.id,
-                    normative_doc=ref_data["normative_doc"],
-                    normative_clause=ref_data["normative_clause"],
-                    normative_text=ref_data.get("normative_text"),
-                )
-                self.db.add(ref)
+    async def get_by_id(self, checklist_id: UUID) -> Optional[Checklist]:
+        """Получить чек-лист с секциями."""
+        return await self.checklist_repo.get_with_sections(checklist_id)
 
-        if flags:
-            flag_obj = ChecklistItemFlags(
-                item_id=item.id,
-                stop_work=flags.get("stop_work", False),
-                gross_violation=flags.get("gross_violation", False),
-                safety_rule_id=flags.get("safety_rule_id"),
-                photo_required_yes=flags.get("photo_required_yes", False),
-                photo_required_no=flags.get("photo_required_no", False),
-                allow_na=flags.get("allow_na", False),
-            )
-            self.db.add(flag_obj)
+    async def create(
+        self,
+        name: str,
+        checklist_type: str,
+        sections: List[Dict[str, Any]],
+    ) -> Checklist:
+        """Создать чек-лист с секциями."""
+        return await self.checklist_repo.create_with_sections(name, checklist_type, sections)
 
-        if time_estimate:
-            te = ChecklistItemTimeEstimate(
-                item_id=item.id,
-                estimated_seconds=time_estimate.get("estimated_seconds", 15),
-                weight=time_estimate.get("weight", 1.0),
-            )
-            self.db.add(te)
-
-        await self.db.flush()
-        await self.db.refresh(item)
-        return item
-
-    async def update(self, checklist_id: str, **kwargs) -> Checklist:
+    async def update(
+        self,
+        checklist_id: UUID,
+        name: Optional[str] = None,
+        is_active: Optional[bool] = None,
+    ) -> Optional[Checklist]:
         """Обновить чек-лист."""
-        checklist = await self.db.get(Checklist, UUID(checklist_id))
-        if not checklist:
-            raise ValueError("Чек-лист не найден")
-
-        for key, value in kwargs.items():
-            if hasattr(checklist, key):
-                setattr(checklist, key, value)
-
-        await self.db.flush()
-        await self.db.refresh(checklist)
-        return checklist
-
-    async def get_items_by_section(self, section_id: str) -> list:
-        """Получить все пункты раздела."""
-        result = await self.db.execute(
-            select(ChecklistItem)
-            .where(ChecklistItem.section_id == UUID(section_id))
-            .order_by(ChecklistItem.order_index)
-        )
-        return result.scalars().all()
-
-    async def get_checklist_by_type(self, checklist_type: str) -> Checklist | None:
-        """Получить активный чек-лист по типу."""
-        result = await self.db.execute(
-            select(Checklist)
-            .where(Checklist.type == checklist_type, Checklist.is_active == True)
-            .order_by(Checklist.version.desc())
-            .limit(1)
-        )
-        return result.scalar_one_or_none()
-
-    # === Глобальные правила безопасности ===
-
-    async def get_safety_rule(self, rule_id: str) -> GlobalSafetyRule | None:
-        """Получить правило безопасности по ID."""
-        return await self.db.get(GlobalSafetyRule, UUID(rule_id))
-
-    async def list_safety_rules(self, is_active: bool = None, skip: int = 0, limit: int = 100):
-        """Список правил безопасности."""
-        stmt = select(GlobalSafetyRule).order_by(GlobalSafetyRule.order_index, GlobalSafetyRule.name).offset(skip).limit(limit)
+        updates = {}
+        if name is not None:
+            updates["name"] = name
         if is_active is not None:
-            stmt = stmt.where(GlobalSafetyRule.is_active == is_active)
+            updates["is_active"] = is_active
 
-        result = await self.db.execute(stmt)
-        return result.scalars().all()
+        if not updates:
+            return await self.get_by_id(checklist_id)
 
-    async def create_safety_rule(self, name: str, code: str, description: str = None, is_active: bool = True, order_index: int = 0) -> GlobalSafetyRule:
+        return await self.checklist_repo.update(checklist_id, **updates)
+
+    async def delete(self, checklist_id: UUID) -> bool:
+        """Удалить чек-лист."""
+        return await self.checklist_repo.delete(checklist_id)
+
+    async def get_active(self) -> List[Checklist]:
+        """Получить все активные чек-листы."""
+        return await self.checklist_repo.get_active()
+
+    # ── Правила безопасности ──────────────────────────────────────
+
+    async def list_safety_rules(
+        self,
+        skip: int = 0,
+        limit: int = 100,
+        is_active: Optional[bool] = None,
+    ) -> Tuple[List[GlobalSafetyRule], int]:
+        """Список правил безопасности."""
+        filters = {}
+        if is_active is not None:
+            filters["is_active"] = is_active
+
+        return await self.safety_rule_repo.list(
+            skip=skip,
+            limit=limit,
+            filters=filters,
+            order_by=GlobalSafetyRule.order_index,
+            order_dir="asc",
+        )
+
+    async def get_safety_rule(self, rule_id: UUID) -> Optional[GlobalSafetyRule]:
+        """Получить правило безопасности."""
+        return await self.safety_rule_repo.get_by_id(rule_id)
+
+    async def create_safety_rule(
+        self,
+        name: str,
+        code: str,
+        description: Optional[str] = None,
+    ) -> GlobalSafetyRule:
         """Создать правило безопасности."""
-        # Проверка уникальности code
-        result = await self.db.execute(select(GlobalSafetyRule).where(GlobalSafetyRule.code == code))
-        if result.scalar_one_or_none():
-            raise ValueError("Правило с таким кодом уже существует")
-
-        rule = GlobalSafetyRule(
+        return await self.safety_rule_repo.create(
             name=name,
             code=code,
             description=description,
-            is_active=is_active,
-            order_index=order_index,
         )
-        self.db.add(rule)
-        await self.db.flush()
-        await self.db.refresh(rule)
-        return rule
 
-    async def update_safety_rule(self, rule_id: str, **kwargs) -> GlobalSafetyRule:
+    async def update_safety_rule(
+        self,
+        rule_id: UUID,
+        name: Optional[str] = None,
+        code: Optional[str] = None,
+        description: Optional[str] = None,
+        is_active: Optional[bool] = None,
+        order_index: Optional[int] = None,
+    ) -> Optional[GlobalSafetyRule]:
         """Обновить правило безопасности."""
-        rule = await self.db.get(GlobalSafetyRule, UUID(rule_id))
-        if not rule:
-            raise ValueError("Правило безопасности не найдено")
+        updates = {}
+        if name is not None:
+            updates["name"] = name
+        if code is not None:
+            updates["code"] = code
+        if description is not None:
+            updates["description"] = description
+        if is_active is not None:
+            updates["is_active"] = is_active
+        if order_index is not None:
+            updates["order_index"] = order_index
 
-        for key, value in kwargs.items():
-            if hasattr(rule, key):
-                setattr(rule, key, value)
+        return await self.safety_rule_repo.update(rule_id, **updates)
 
-        await self.db.flush()
-        await self.db.refresh(rule)
-        return rule
-
-    async def delete_safety_rule(self, rule_id: str):
+    async def delete_safety_rule(self, rule_id: UUID) -> bool:
         """Удалить правило безопасности."""
-        rule = await self.db.get(GlobalSafetyRule, UUID(rule_id))
-        if rule:
-            await self.db.delete(rule)
+        return await self.safety_rule_repo.delete(rule_id)
+
+    async def get_active_safety_rules(self) -> List[GlobalSafetyRule]:
+        """Получить активные правила безопасности."""
+        return await self.safety_rule_repo.get_active()

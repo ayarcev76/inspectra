@@ -3,8 +3,10 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship, Mapped, mapped_column
 import uuid
 
-from .base import Base, UUIDMixin, TimestampMixin, pg_enum
-from ..core.constants import ChecklistType
+from .base import Base, UUIDMixin, TimestampMixin
+
+from .organization import Organization  # noqa: F401
+from .checklist_type import ChecklistType  # noqa: F401
 
 
 class GlobalSafetyRule(Base, UUIDMixin, TimestampMixin):
@@ -21,10 +23,14 @@ class Checklist(Base, UUIDMixin, TimestampMixin):
     __tablename__ = "checklists"
 
     name: Mapped[str] = mapped_column(String(255), nullable=False)
-    type: Mapped[str] = mapped_column(pg_enum(ChecklistType), nullable=False)
+    type_code: Mapped[str] = mapped_column(String(50), ForeignKey("checklist_types.code"), nullable=False, index=True)
     version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     enterprise_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    organization_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("organizations.id"), nullable=True)
+    
+    organization: Mapped["Organization | None"] = relationship("Organization")
+    checklist_type: Mapped[ChecklistType | None] = relationship(ChecklistType)
 
     sections: Mapped[list["ChecklistSection"]] = relationship(
         "ChecklistSection", back_populates="checklist", cascade="all, delete-orphan"

@@ -14,7 +14,6 @@ import {
 import {
   Email as EmailIcon,
   Lock as LockIcon,
-  Security as SecurityIcon,
 } from '@mui/icons-material';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -46,8 +45,8 @@ export default function LoginPage() {
   } = useForm<LoginFormData>({
     resolver: zodResolver(loginSchema),
     defaultValues: {
-      email: 'admin@inspectra.ru',
-      password: 'password',
+      email: '',
+      password: '',
     },
   });
 
@@ -81,16 +80,20 @@ export default function LoginPage() {
               borderRadius: 2,
               mx: 'auto',
               mb: 2,
-              background: `linear-gradient(135deg, #1976d2 0%, #1565c0 100%)`,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
+              '& img': {
+                width: '100%',
+                height: '100%',
+                objectFit: 'contain',
+              },
             }}
           >
-            <SecurityIcon sx={{ fontSize: 40, color: 'white' }} />
+            <img src="/logo.svg" alt="Инспектра" />
           </Box>
           <Typography variant="h4" sx={{ fontWeight: 700, mb: 1 }}>
-            Inspectra
+            Инспектра
           </Typography>
           <Typography variant="body1" color="text.secondary">
             Система инспекций производственной безопасности
@@ -176,10 +179,6 @@ export default function LoginPage() {
             <Link component={RouterLink} to="/register" sx={{ fontWeight: 600 }}>
               Подать заявку на регистрацию
             </Link>
-          </Typography>
-
-          <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center' }}>
-            Демо: admin@inspectra.ru / password
           </Typography>
         </Box>
       </Paper>

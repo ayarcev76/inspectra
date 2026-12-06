@@ -1,8 +1,8 @@
 # Inspectra — Прогресс разработки
 
-> Обновлено: 22 ноября 2026
-> Версия: v1.7
-> Статус: Фаза 1 завершена (Phase 0-1.7)
+> Обновлено: 6 декабря 2026
+> Версия: v1.9
+> Статус: Фаза 1 завершена, критические баги исправлены, типы чек-листов редактируемые
 
 ---
 
@@ -37,7 +37,7 @@ Inspector: заполняет чек-лист офлайн → Синхрони�
 | **Очереди** | Celery + Redis |
 | **Хранилище файлов** | MinIO (S3-compatible) |
 | **Веб-интерфейс** | React 18 + TypeScript + Material-UI + React Query |
-| **Мобильное приложение** | React Native + Expo (TODO) |
+| **Мобильное приложение** | Flutter 3.16+ (проект создан, пустой) |
 | **Контейнеры** | Docker + Docker Compose |
 
 ---
@@ -70,7 +70,7 @@ Inspector: заполняет чек-лист офлайн → Синхрони�
 - ✅ `SAWarning` в `UserRoleEntry` исправлен (правильный `UniqueConstraint`)
 
 #### 4. Docker-инфраструктура
-- ✅ 6 сервисов в Docker Compose:
+- ✅ 7 сервисов в Docker Compose:
   - `postgres:15-alpine` (порт 5432)
   - `redis:7-alpine` (порт 6379)
   - `alpine/minio` (порты 9000/9001)
@@ -78,7 +78,7 @@ Inspector: заполняет чек-лист офлайн → Синхрони�
   - `celery-worker` (воркер задач)
   - `celery-beat` (планировщик)
   - `frontend` (Nginx, порт 80)
-- ✅ Healthchecks для postgres, redis, minio
+- ✅ Healthchecks для postgres, redis, minio, backend
 - ✅ Network `inspectra-network`
 
 ---
@@ -331,6 +331,57 @@ Inspector: заполняет чек-лист офлайн → Синхрони�
 
 ---
 
+### ✅ Фаза 1.8: Критические исправления и улучшение UX (6 декабря 2026)
+
+#### Backend — критические баги авторизации и безопасности
+- ✅ **Blacklist не работал** — проверялся по JWT-токену, добавлялся по `refresh_id`. Исправлено: blacklist теперь работает по самому JWT-токену (`token_blacklist.py`, `deps.py`, `auth_service.py`)
+- ✅ **Refresh rotation сломан** — `refresh_id` не сохранялся в токене. Убран `refresh_id` полностью, rotation работает по JWT-токену (`auth_service.py`, `auth.py`, `schemas/auth.py`)
+- ✅ **ORM-объекты в response** — FastAPI не мог сериализовать UUID/datetime. Все list-запросы обернуты в `list()`, response_model уже был (`inspections.py`, `checklists.py`, `organizations.py`, `media.py`)
+- ✅ **Авто-commit конфликт** — endpoint'ы делали commit явно, get_db тоже. Авто-commit обернут в try/except (`dependencies.py`)
+- ✅ **run_in_executor конфликт** — конфликт с async event loop. Заменено на `asyncio.to_thread()` (`media.py`)
+- ✅ **N+1 запросы** — `db.get(ChecklistItem)` в цикле. Batch-load через `id.in_(...)` (`reports.py`)
+- ✅ **Дублирование scope logic** — 60 строк дубликата × 4 места. Вынесено в `_compute_scope()` static method (`auth_service.py`)
+- ✅ **Антипаттерн `__import__('sqlalchemy')`** — заменён на proper imports (`inspection_service.py`)
+
+#### Frontend — улучшения
+- ✅ **authStore — нет проверки TTL** — токен загружался из localStorage без проверки. Добавлена `isJwtValid()` — парсит JWT exp claim, сбрасывает сессию если истёк (`authStore.ts`)
+- ✅ **PlansPage — useState вместо useEffect** — loadData мог вызваться дважды. Заменено на `useEffect` (`PlansPage.tsx`)
+- ✅ **Множественные flush в цикле** — 200 flush-ей для чек-листа. Один flush в конце (`checklists.py` — backend)
+
+#### Frontend — UX
+- ✅ **"Безопасность" переименована в "Ключевые правила"** — убран отдельный пункт меню, добавлена вкладка в `/checklists` (`routes.tsx`, `AppLayout.tsx`, `ChecklistsPage.tsx`)
+- ✅ **Дерево организаций** — добавлены стрелки для сворачивания/разворачивания узлов (`OrganizationsPage.tsx`)
+- ✅ **Логотип увеличен** — шрифт с `1.15rem` до `2.0rem`, щит с `40×40` до `56×56` (`AppLayout.tsx`)
+
+#### Тесты
+- ✅ `test_auth_service.py` — обновлены все тесты (убран `refresh_id`)
+- ✅ `test_auth_integration.py` — обновлены refresh/logout тесты
+
+---
+
+### ✅ Фаза 1.9: Редактируемые типы чек-листов (6 декабря 2026)
+
+#### Backend — новая сущность ChecklistType
+- ✅ **Модель `ChecklistType`** — таблица `checklist_types` с полями: `id`, `code`, `name`, `description`, `is_active`, `order_index`, `created_at`, `updated_at` (`models/checklist_type.py`)
+- ✅ **Pydantic схемы** — `ChecklistTypeBase`, `ChecklistTypeCreate`, `ChecklistTypeUpdate`, `ChecklistTypeOut`, `ChecklistTypeListResponse` (`schemas/checklist_type.py`)
+- ✅ **API endpoints** — 5 CRUD endpoint'ов: `GET /`, `GET /{id}`, `POST /`, `PUT /{id}`, `DELETE /{id}` (`api/v1/checklist_types.py`)
+- ✅ **Регистрация роута** — добавлен в `router.py` с тегом `checklist-types`
+- ✅ **Экспорт моделей/схем** — `ChecklistType` добавлен в `models/__init__.py` и `schemas/__init__.py`
+- ✅ **Миграция `006`** — SQL-миграция с созданием таблицы и seed-данными (`migrations/migration_006_checklist_types.sql`)
+- ✅ **Seed данные** — 8 типов из старого хардкода: repair, hot_work, work_at_height, gas_dangerous, earth_work, lifting, electrical, workspace
+
+#### Frontend — страница CRUD типов
+- ✅ **ChecklistTypesPage** — новая страница с таблицей, пагинацией, диалогом создания/редактирования (`pages/ChecklistTypesPage.tsx`)
+- ✅ **Вкладка "Типы"** — добавлена в `ChecklistsPage.tsx` рядом с "Чек-листы" и "Ключевые правила"
+- ✅ **API client** — `checklistTypes.ts` с функциями: `getChecklistTypes`, `createChecklistType`, `updateChecklistType`, `deleteChecklistType`
+- ✅ **Исправление типов** — API client импортирует `ChecklistTypeEntity` вместо строкового типа (`api/checklistTypes.ts`)
+
+#### Frontend — интеграция в редактор чек-листов
+- ✅ **CHECKLIST_TYPES удалён из хардкода** — `ChecklistEditorPage.tsx` теперь загружает типы из API при монтировании
+- ✅ **Динамический dropdown** — тип чек-листа выбирается из списка, загруженного через `getChecklistTypes()`
+
+---
+
 ## API Reference
 
 ### Аутентификация
@@ -395,6 +446,17 @@ Inspector: заполняет чек-лист офлайн → Синхрони�
 | `GET` | `/api/v1/platforms/departments/` | Подразделения | Все |
 | `GET` | `/api/v1/platforms/departments/tree` | Дерево подразделений | Все |
 
+### Организации (альтернативный API)
+| Метод | Путь | Описание | Доступ |
+|-------|------|----------|--------|
+| `GET` | `/api/v1/inspections/enterprises/` | Список предприятий | Все |
+| `GET` | `/api/v1/inspections/departments/` | Подразделения | Все |
+| `POST` | `/api/v1/inspections/enterprises/` | Создать предприятие | Все |
+| `POST` | `/api/v1/inspections/departments/` | Создать подразделение | Все |
+| `GET` | `/api/v1/inspections/plans/` | Месячные планы | Все |
+| `POST` | `/api/v1/inspections/plans/` | Создать план | Все |
+| `GET` | `/api/v1/inspections/assignments/` | Назначения | Все |
+
 ### Полная документация: `http://localhost:8000/docs`
 
 ---
@@ -414,20 +476,19 @@ Inspector: заполняет чек-лист офлайн → Синхрони�
 
 ### Frontend (веб-интерфейс)
 - [ ] Добавить страницу: создание инспекции
-- [ ] Добавить страницу: редактирование чек-листа
 - [ ] Реактивный UI индикатор офлайн-статуса сети
 - [ ] Dark mode
 - [ ] Тесты (Vitest + Testing Library)
 - [ ] Performance optimization (virtual scrolling для больших таблиц)
-- [ ] Фикс `DELETE /users/` — 500 error (commit/rollback issue)
 - [ ] Заменить оставшиеся mock-данные в InspectionDetailPage
-- [ ] **TODO: Вернуть `React.lazy` при росте приложения (20+ страниц) с правильной настройкой Suspense**
 
 ### Mobile (React Native + Expo)
 - [ ] Скейлить проект
 - [ ] Экраны: логин, список назначений, чек-листы, фото, статус сети
 - [ ] Local SQLite + Sync Engine
 - [ ] Camera + image compression
+
+> ⚠️ Mobile: проект переписан на Flutter 3.16+. Файлы в `inspectra_mobile/lib/` отсутствуют — проект пустой.
 
 ### DevOps / Production
 - [ ] Выбрать VDS (Ubuntu 22.04 LTS, 2CPU, 4GB RAM, 40GB SSD)
@@ -451,7 +512,8 @@ Inspector: заполняет чек-лист офлайн → Синхрони�
 | celery-beat | inspectra-celery-beat (custom) | — | ✅ Running |
 | frontend | inspectra-frontend (custom) | :80 | ✅ Running |
 
-### Как запустить
+> ⚠️ **После каждого изменения кода — пересобирай контейнеры!**
+> `docker compose up -d --build backend` или `docker compose up -d --build frontend`
 
 ```bash
 # Запустить всё
@@ -485,18 +547,9 @@ docker compose exec backend python setup_test_admin.py
 ## Git history
 
 ```
+[Не создано] feat: критические исправления — blacklist, auth, UI improvements
 1f58537 feat(users): множественные роли для пользователей
 9ee1670 fix(auth): complete auth overhaul — refresh token retry, logout, API protection
-f39a2e1 fix(frontend): заменить React.lazy на обычные импорты — исправлены пустые страницы
-a3e47b2 docs: обновить PROGRESS.md с Phase 1.5
-4ac06d6 docs: обновить PROGRESS.md с Phase 1.3-1.4 + DEPLOY.md для VDS
-4121216 feat: React Query + smoke-тесты
-01fed9f docs: обновить PROGRESS.md с Phase 0-1.2, TODO обновлены
-404fdd5 fix: обновить CORS_ORIGINS и debug/api_port в config, добавить setup_test_admin
-5072f91 fix(backend): заменить passlib[bcrypt] на bcrypt 5.0.0 для Docker
-77de838 Phase 1.1-1.2: bcrypt вместо SHA-256 + подключение фронтенда к API
-4547232 Phase 0: инициализация и разблокировка
-d4aeac6 Inspectra v0.1: инициализация проекта
 ```
 
-**Версия**: v1.7 | **Дата**: 22 ноября 2026 | **Фаза**: 1 завершена
+**Версия**: v1.9 | **Дата**: 6 декабря 2026 | **Фаза**: 1 завершена + критические исправления + редактируемые типы чек-листов

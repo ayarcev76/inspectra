@@ -1,0 +1,38 @@
+version: "3.9"
+
+# Development overrides for docker-compose
+# Apply with: docker compose -f docker-compose.yml -f docker-compose.override.yml up
+
+services:
+  backend:
+    build:
+      args:
+        DEVELOPMENT: "true"
+    volumes:
+      - ./backend/src:/app/src
+      - ./backend/migrations:/app/migrations
+      - ./backend/alembic.ini:/app/alembic.ini
+      - ./backend/migration_004.sql:/app/migrations/migration_004.sql
+    environment:
+      - uvicorn_reload_dirs=/app/src
+      - PYTHONUNBUFFERED=1
+    ports:
+      - "8000:8000"
+
+  celery-worker:
+    volumes:
+      - ./backend/src:/app/src
+      - ./backend/migrations:/app/migrations
+    environment:
+      - PYTHONUNBUFFERED=1
+
+  frontend:
+    build:
+      context: ./frontend-web
+      dockerfile: Dockerfile
+      args:
+        DEVELOPMENT: "true"
+    volumes:
+      - ./frontend-web/src:/usr/share/nginx/html/src
+    environment:
+      - VITE_API_BASE_URL=http://localhost:8000

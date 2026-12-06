@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import {
   Box,
   Card,
@@ -12,6 +12,7 @@ import {
   Divider,
   Stack,
   alpha,
+  Paper,
 } from '@mui/material';
 import DownloadIcon from '@mui/icons-material/Download';
 import AndroidIcon from '@mui/icons-material/Android';
@@ -19,7 +20,11 @@ import QrCode2Icon from '@mui/icons-material/QrCode2';
 import PhoneAndroidIcon from '@mui/icons-material/PhoneAndroid';
 import SecurityIcon from '@mui/icons-material/Security';
 import CloudSyncIcon from '@mui/icons-material/CloudSync';
+import InfoIcon from '@mui/icons-material/Info';
 import QRCode from 'qrcode';
+
+const APK_DOWNLOAD_URL = 'https://github.com/ayarcev76/inspectra/releases/download/v2.0.6/inspectra-mobile.apk';
+const INSTALL_GUIDE_URL = '/inspectra-mobile.apk';
 
 // Feature row component
 function FeatureRow({ icon, title, desc }: { icon: React.ReactNode; title: string; desc: string }) {
@@ -38,10 +43,9 @@ function FeatureRow({ icon, title, desc }: { icon: React.ReactNode; title: strin
   );
 }
 
-const APK_DOWNLOAD_URL = '/inspectra-mobile.apk';
-
 export default function MobileAppPage() {
   const [qrCodeUrl, setQrCodeUrl] = useState<string>('');
+  const [isApkAvailable, setIsApkAvailable] = useState<boolean>(false);
 
   const generateQRCode = useCallback(async () => {
     try {
@@ -54,10 +58,16 @@ export default function MobileAppPage() {
         },
       });
       setQrCodeUrl(url);
+      setIsApkAvailable(true);
     } catch (err) {
       console.error('QR code generation failed:', err);
+      setIsApkAvailable(false);
     }
   }, []);
+
+  useEffect(() => {
+    generateQRCode();
+  }, [generateQRCode]);
 
   return (
     <Box>
@@ -88,11 +98,11 @@ export default function MobileAppPage() {
           </Box>
         </Stack>
         <Chip
-          label="Android"
+          label={isApkAvailable ? "Android" : "Скоро будет доступно"}
           size="small"
           sx={{
-            backgroundColor: alpha('#10b981', 0.1),
-            color: '#059669',
+            backgroundColor: isApkAvailable ? alpha('#10b981', 0.1) : alpha('#f59e0b', 0.1),
+            color: isApkAvailable ? '#059669' : '#d97706',
             fontWeight: 600,
             fontSize: '0.75rem',
           }}
@@ -107,29 +117,50 @@ export default function MobileAppPage() {
               <Typography variant="h6" sx={{ fontWeight: 700, mb: 2, fontFamily: "'Manrope', sans-serif" }}>
                 Скачать для Android
               </Typography>
-              <Typography variant="body2" sx={{ color: '#64748b', mb: 3 }}>
-                Совместимо с Android 8.0+. Установите APK-файл на устройство.
-                При первом запуске разрешите установку из неизвестных источников.
-              </Typography>
 
-              <Button
-                variant="contained"
-                size="large"
-                startIcon={<DownloadIcon />}
-                href={APK_DOWNLOAD_URL}
-                download="inspectra-mobile.apk"
-                sx={{
-                  backgroundColor: '#10b981',
-                  '&:hover': { backgroundColor: '#059669' },
-                  px: 4,
-                  py: 1.25,
-                  fontWeight: 700,
-                  borderRadius: 2,
-                  boxShadow: '0 4px 12px rgba(16,185,129,0.3)',
-                }}
-              >
-                Загрузить APK (v1.0.0)
-              </Button>
+              {isApkAvailable ? (
+                <>
+                  <Typography variant="body2" sx={{ color: '#64748b', mb: 3 }}>
+                    Совместимо с Android 8.0+. Установите APK-файл на устройство.
+                    При первом запуске разрешите установку из неизвестных источников.
+                  </Typography>
+
+                  <Button
+                    variant="contained"
+                    size="large"
+                    startIcon={<DownloadIcon />}
+                    href={APK_DOWNLOAD_URL}
+                    download="inspectra-mobile.apk"
+                    sx={{
+                      backgroundColor: '#10b981',
+                      '&:hover': { backgroundColor: '#059669' },
+                      px: 4,
+                      py: 1.25,
+                      fontWeight: 700,
+                      borderRadius: 2,
+                      boxShadow: '0 4px 12px rgba(16,185,129,0.3)',
+                    }}
+                  >
+                    Загрузить APK (v2.0.6)
+                  </Button>
+                </>
+              ) : (
+                <Alert
+                  severity="info"
+                  icon={<InfoIcon />}
+                  sx={{
+                    mb: 3,
+                    backgroundColor: alpha('#3b82f6', 0.05),
+                    borderColor: alpha('#3b82f6', 0.2),
+                    '& .MuiAlert-icon': { color: '#3b82f6' },
+                  }}
+                >
+                  <Typography variant="body2">
+                    <strong>Приложение скоро будет доступно.</strong> APK-файл загружается на GitHub Releases.
+                    Следите за обновлениями или подключитесь к бета-тестированию.
+                  </Typography>
+                </Alert>
+              )}
 
               <Divider sx={{ my: 3 }} />
 
@@ -183,7 +214,11 @@ export default function MobileAppPage() {
                 }}
               >
                 {qrCodeUrl ? (
-                  <img src={qrCodeUrl} alt="QR Code для скачивания APK" style={{ width: 256, height: 256, display: 'block' }} />
+                  <img
+                    src={qrCodeUrl}
+                    alt="QR Code для скачивания APK"
+                    style={{ width: 256, height: 256, display: 'block' }}
+                  />
                 ) : (
                   <Box
                     sx={{
@@ -236,8 +271,8 @@ export default function MobileAppPage() {
             {[
               { step: '1', title: 'Скачайте APK', desc: 'Нажмите кнопку «Загрузить APK» выше' },
               { step: '2', title: 'Передайте на устройство', desc: 'Отправьте файл на телефон (USB, мессенджер, облако)' },
-              { step: '3', title: 'Установите', desc: 'Откройте APK и разрешите установку из неизвестных источников в настройках' },
-              { step: '4', title: 'Войдите', desc: 'Введите email и пароль от учётной записи Inspectra' },
+              { step: '3', title: 'Установите', desc: 'Откройте APK и разрешите установку из неизвестных источников' },
+              { step: '4', title: 'Войдите', desc: 'Введите email и пароль от учётной записи' },
             ].map((item) => (
               <Grid item xs={6} md={3} key={item.step}>
                 <Box sx={{ textAlign: 'center', px: 1 }}>

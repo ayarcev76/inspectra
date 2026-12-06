@@ -90,7 +90,7 @@ export const authStore = create<AuthState>()((set, get) => {
       try {
         const response = await loginApi(credentials);
         const nextState = {
-          user: response.user,
+          user: { ...response.user, user_roles: response.user.user_roles ?? [] },
           accessToken: response.access_token,
           refreshToken: response.refresh_token,
           isAuthenticated: true,

@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getUsers, createUser, updateUser, deleteUser } from '@/api/users';
-import type { User, UserCreate, UserUpdate } from '@/types/user';
+import type { User } from '@/types/user';
 
 // Keys
 const usersKeys = {
@@ -22,7 +22,7 @@ export function useUsers(filters?: { skip?: number; limit?: number }) {
 export function useUser(id: string | undefined) {
   return useQuery({
     queryKey: usersKeys.detail(id || ''),
-    queryFn: () => getUsers().then((users) => users.find((u) => u.id === id)),
+    queryFn: () => getUsers().then((res) => res.items.find((u: User) => u.id === id)),
     enabled: !!id,
   });
 }
@@ -41,7 +41,7 @@ export function useDeleteUser() {
 export function useCreateUser() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (data: UserCreate) => createUser(data),
+    mutationFn: (data: { full_name: string; email: string; password: string; roles?: any[] }) => createUser(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: usersKeys.all });
     },
@@ -51,7 +51,7 @@ export function useCreateUser() {
 export function useUpdateUser() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, data }: { id: string; data: Partial<UserUpdate> }) => updateUser(id, data),
+    mutationFn: ({ id, data }: { id: string; data: Partial<{ full_name: string; email: string; roles?: any[] }> }) => updateUser(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: usersKeys.all });
     },

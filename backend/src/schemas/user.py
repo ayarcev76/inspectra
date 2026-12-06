@@ -12,7 +12,7 @@ class UserBase(BaseModel):
 
 class UserCreate(UserBase):
     password: str
-    roles: Optional[List[str]] = None
+    roles: Optional[List[dict]] = None  # List of {role, enterprise_id, organization_id, scope_level}
 
 
 class UserUpdate(BaseModel):
@@ -20,13 +20,15 @@ class UserUpdate(BaseModel):
     email: Optional[str] = None
     manager_email: Optional[str] = None
     is_active: Optional[bool] = None
-    roles: Optional[List[str]] = None
+    roles: Optional[List[dict]] = None  # List of {role, enterprise_id, organization_id, scope_level}
 
 
 class UserRoleOut(BaseModel):
     id: UUID
     user_id: UUID
     enterprise_id: Optional[UUID] = None
+    organization_id: Optional[UUID] = None
+    scope_level: str = "admin"
     role: str
     created_at: datetime
 
@@ -47,6 +49,8 @@ class UserOut(BaseModel):
 
 class UserRoleCreate(BaseModel):
     enterprise_id: Optional[str] = None
+    organization_id: Optional[str] = None
+    scope_level: str = "admin"
     role: str
 
 

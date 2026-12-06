@@ -9,7 +9,7 @@
 - Material-UI 5
 - React Router v6
 - Zustand (state management)
-- React Query
+- React Query v5
 - react-hook-form + zod
 
 ## Установка
@@ -35,11 +35,19 @@ npm run build
 ## Docker
 
 ```bash
-docker build -t inspectra-frontend .
-docker run -d --name inspectra-frontend -p 3000:80 inspectra-frontend
+docker compose up -d --build frontend
 ```
+
+Фронтенд раздается через Nginx на порту 80.
 
 ## Демо-доступ
 
 Email: `admin@inspectra.ru`
 Пароль: `password`
+
+## Известные паттерны
+
+- **authStore** — без `persist` middleware. Синхронное localStorage. Проверка TTL токена при загрузке.
+- **routes.tsx** — обычные import (НЕ React.lazy). RouteGuard для auth/role.
+- **api/client.ts** — axios с refresh token retry (401 → auto refresh → retry).
+- **PlansPage** — использует `useEffect` для загрузки данных.

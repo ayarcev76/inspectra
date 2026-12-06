@@ -1,4 +1,4 @@
-import { BaseEntity, UserRole, Status, UserRoleEntry } from './common';
+import { BaseEntity, UserRole, Status, UserRoleEntry, UserScopeLevel } from './common';
 
 export interface User extends BaseEntity {
   email: string;
@@ -10,6 +10,9 @@ export interface User extends BaseEntity {
   phone?: string;
   department?: string;
   last_login?: string;
+  scope_level?: UserScopeLevel;
+  organization_id?: string | null;
+  enterprise_id?: string | null;
 }
 
 export interface LoginCredentials {
@@ -30,6 +33,13 @@ export interface LoginResponse {
     id: string;
     email: string;
     full_name: string;
+    is_active: boolean;
+    created_at: string;
+    updated_at: string;
     roles: UserRole[];
+    user_roles?: UserRoleEntry[];
+    scope_level?: UserScopeLevel;
+    organization_id?: string | null;
+    enterprise_id?: string | null;
   };
 }

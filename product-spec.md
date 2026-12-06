@@ -291,8 +291,8 @@ Platform 1 ───N Platform (иерархия)
 | Хранилище файлов | MinIO (S3-совместимое) | Открытое, self-hosted, масштабируемое |
 | Очереди задач | Celery + Redis | Распределённые задачи, фоновая обработка |
 | Кэширование | Redis | Сессии, rate limiting, очередь синхронизации |
-| Мобильное приложение | React Native + Expo | Кроссплатформенность, доступ к камере, офлайн-режим |
-| Локальная БД (мобильное) | Expo SQLite / Realm | Работа офлайн, очередь синхронизации |
+| Мобильное приложение | Flutter 3.16+ (проект создан, пустой) | Кроссплатформенность, доступ к камере, офлайн-режим |
+| Локальная БД (мобильное) | Hive / SQLite (Flutter) | Работа офлайн, очередь синхронизации |
 | Веб-интерфейс | React 18 + TypeScript | UI-компоненты, типизация, экосистема |
 | UI-фреймворк (веб) | Material-UI / Ant Design | Готовые компоненты, enterprise-стиль |
 | API-документация | OpenAPI / Swagger | Автогенерация из FastAPI |
@@ -326,17 +326,17 @@ Inspectra/
 │   ├── public/
 │   └── Dockerfile
 │
-├── mobile/                   # React Native + Expo
-│   ├── src/
+├── mobile/                   # Flutter (проект создан, пустой)
+│   ├── lib/
 │   │   ├── screens/          # Экраны
 │   │   ├── components/       # Компоненты
-│   │   ├── store/            # State (Redux Toolkit)
-│   │   ├── api/              # API-клиент (axios)
+│   │   ├── store/            # State (Provider)
+│   │   ├── api/              # API-клиент (Dio)
 │   │   ├── db/               # Локальная БД
 │   │   ├── sync/             # Логика синхронизации
 │   │   └── utils/
 │   ├── assets/
-│   └── app.json
+│   └── pubspec.yaml
 │
 ├── infra/
 │   ├── docker-compose.yml

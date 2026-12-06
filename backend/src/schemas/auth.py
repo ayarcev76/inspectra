@@ -21,3 +21,20 @@ class RefreshRequest(BaseModel):
 class LogoutRequest(BaseModel):
     """Запрос на выход — передаётся refresh_token для инвалидации."""
     refresh_token: str
+
+
+class BiometricRegisterRequest(BaseModel):
+    """Регистрация устройства для биометрии."""
+    device_id: str
+    device_type: str = "android"
+
+
+class BiometricChallengeRequest(BaseModel):
+    """Запрос challenge для биометрической авторизации."""
+    device_id: str
+
+
+class BiometricLoginRequest(BaseModel):
+    """Биометрическая авторизация по challenge."""
+    device_id: str
+    timestamp: int

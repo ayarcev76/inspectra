@@ -55,7 +55,7 @@ class InspectionChecklistOut(BaseModel):
     id: UUID
     inspection_id: UUID
     checklist_id: UUID
-    checklist_type: str
+    checklist_type_code: str
     status: str
     started_at: Optional[datetime] = None
     completed_at: Optional[datetime] = None
@@ -118,6 +118,8 @@ class InspectionAssignmentCreate(BaseModel):
     month: int
     year: int
 
+    model_config = {"populate_by_name": True}
+
 
 class InspectionAssignmentUpdate(BaseModel):
     planned_count: Optional[int] = None
@@ -131,7 +133,7 @@ class InspectionAssignmentOut(BaseModel):
     inspector_id: UUID
     enterprise_id: UUID
     department_id: Optional[UUID] = None
-    checklist_type: str
+    checklist_type_code: str
     planned_count: int
     completed_count: int
     status: str
@@ -165,7 +167,7 @@ class MonthlyPlanCreate(BaseModel):
 class MonthlyPlanItemOut(BaseModel):
     id: UUID
     plan_id: UUID
-    checklist_type: str
+    checklist_type_code: str
     planned_count: int
 
     model_config = {"from_attributes": True}
@@ -187,6 +189,7 @@ class MonthlyPlanOut(BaseModel):
 class EnterpriseCreate(BaseModel):
     name: str
     address: Optional[str] = None
+    organization_id: Optional[str] = None
 
 
 class EnterpriseUpdate(BaseModel):
@@ -194,6 +197,7 @@ class EnterpriseUpdate(BaseModel):
     address: Optional[str] = None
     is_active: Optional[bool] = None
     coordinator_id: Optional[str] = None
+    organization_id: Optional[str] = None
 
 
 class EnterpriseOut(BaseModel):
@@ -201,6 +205,7 @@ class EnterpriseOut(BaseModel):
     name: str
     address: Optional[str] = None
     is_active: bool
+    organization_id: Optional[UUID] = None
     created_at: datetime
 
     model_config = {"from_attributes": True}

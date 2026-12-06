@@ -4,12 +4,16 @@ from sqlalchemy.orm import relationship, Mapped, mapped_column
 import uuid
 
 from .base import Base, UUIDMixin, TimestampMixin, pg_enum
-from ..core.constants import InspectionStatus, AnswerStatus, NAType, ChecklistType, InspectionSource
+from ..core.constants import InspectionStatus, AnswerStatus, NAType, InspectionSource
+
+from .organization import Organization  # noqa: F401
+from .checklist_type import ChecklistType as ChecklistTypeModel  # noqa: F401
 
 class Inspection(Base, UUIDMixin, TimestampMixin):
     __tablename__ = "inspections"
 
     enterprise_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    organization_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     department_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     primary_inspector_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     secondary_inspector_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
@@ -37,7 +41,7 @@ class InspectionChecklist(Base, UUIDMixin, TimestampMixin):
     
     inspection_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("inspections.id"), nullable=False)
     checklist_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    checklist_type: Mapped[str] = mapped_column(pg_enum(ChecklistType), nullable=False)
+    checklist_type_code: Mapped[str] = mapped_column(String(50), ForeignKey("checklist_types.code"), nullable=False, index=True)
     status: Mapped[str] = mapped_column(pg_enum(InspectionStatus), default=InspectionStatus.DRAFT)
     started_at: Mapped[DateTime | None] = mapped_column(DateTime, nullable=True)
     completed_at: Mapped[DateTime | None] = mapped_column(DateTime, nullable=True)
@@ -85,7 +89,7 @@ class InspectionAssignment(Base, UUIDMixin, TimestampMixin):
     inspector_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     enterprise_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     department_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
-    checklist_type: Mapped[str] = mapped_column(pg_enum(ChecklistType), nullable=False)
+    checklist_type_code: Mapped[str] = mapped_column(String(50), ForeignKey("checklist_types.code"), nullable=False, index=True)
     planned_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     completed_count: Mapped[int] = mapped_column(Integer, default=0)
     status: Mapped[str] = mapped_column(pg_enum(InspectionStatus), default=InspectionStatus.DRAFT)
@@ -109,7 +113,7 @@ class MonthlyPlanItem(Base, UUIDMixin, TimestampMixin):
     __tablename__ = "monthly_plan_items"
     
     plan_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("monthly_plans.id"), nullable=False)
-    checklist_type: Mapped[str] = mapped_column(pg_enum(ChecklistType), nullable=False)
+    checklist_type_code: Mapped[str] = mapped_column(String(50), ForeignKey("checklist_types.code"), nullable=False, index=True)
     planned_count: Mapped[int] = mapped_column(Integer, nullable=False)
     
     plan: Mapped["MonthlyPlan"] = relationship("MonthlyPlan", back_populates="items")
@@ -121,6 +125,9 @@ class Enterprise(Base, UUIDMixin, TimestampMixin):
     address: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     coordinator_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    organization_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("organizations.id"), nullable=True)
+    
+    organization: Mapped["Organization | None"] = relationship("Organization", back_populates="enterprises")
 
 class SubDepartment(Base, UUIDMixin, TimestampMixin):
     __tablename__ = "sub_departments"

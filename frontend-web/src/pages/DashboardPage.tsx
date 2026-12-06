@@ -112,8 +112,8 @@ export default function DashboardPage() {
                       </Typography>
                     </Box>
                     <Typography variant="h4" sx={{ fontWeight: 700, mb: 0.5 }}>
-                      {card.key === 'complianceScore'
-                        ? `${stats.complianceScore}%`
+                      {(card.key as string) === 'complianceScore'
+                        ? `${(stats as any).complianceScore}%`
                         : stats[card.key]}
                     </Typography>
                     <Typography variant="caption" color="text.secondary">

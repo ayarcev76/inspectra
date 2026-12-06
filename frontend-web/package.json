@@ -1,11 +1,11 @@
 {
   "name": "inspectra-frontend",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build --emptyOutDir",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -17,20 +17,23 @@
     "@mui/x-data-grid": "^7.22.1",
     "@tanstack/react-query": "^5.108.2",
     "@tanstack/react-query-persist-client": "^5.108.2",
+    "@vitejs/plugin-react-swc": "^4.3.3",
     "axios": "^1.7.7",
+    "qrcode": "^1.5.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-hook-form": "^7.53.1",
     "react-router-dom": "^6.28.0",
+    "source-map": "^0.8.0",
     "zod": "^3.23.8",
-    "zustand": "^5.0.1"
+    "zustand": "^4.5.7"
   },
   "devDependencies": {
     "@tanstack/react-query-devtools": "^5.108.2",
     "@types/node": "^20.17.6",
-    "@types/react": "^18.3.12",
-    "@types/react-dom": "^18.3.1",
-    "@vitejs/plugin-react": "^4.3.4",
+    "@types/react": "^18.3.32",
+    "@types/react-dom": "^18.3.7",
+    "@vitejs/plugin-react": "^4.7.0",
     "typescript": "^5.6.3",
     "vite": "^5.4.11"
   }

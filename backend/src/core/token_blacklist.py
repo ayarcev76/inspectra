@@ -12,19 +12,19 @@ from typing import Optional
 
 class TokenBlacklist:
     def __init__(self) -> None:
-        self._blacklist: dict[str, float] = {}  # token -> expire_at timestamp
+        self._blacklist: dict[str, float] = {}  # jwt_token -> expire_at timestamp
 
     def add(self, token: str, expire_at: float) -> None:
-        """Добавляет токен в blacklist.
+        """Добавляет JWT-токен в blacklist.
 
         Args:
-            token: JWT токен для блокировки.
+            token: Полный JWT-токен (refresh или access) для блокировки.
             expire_at: Unix timestamp когда токен истекает.
         """
         self._blacklist[token] = expire_at
 
     def is_blacklisted(self, token: str) -> bool:
-        """Проверяет, находится ли токен в blacklist."""
+        """Проверяет, находится ли JWT-токен в blacklist."""
         return token in self._blacklist
 
     def remove(self, token: str) -> bool:

@@ -226,5 +226,6 @@ echo "0 2 * * * /opt/inspectra/backup-db.sh" | sudo tee /etc/cron.d/inspectra-ba
 # │   ├── nginx.conf
 # │   ├── docker-entrypoint.sh
 # │   └── src/
+# ├── inspectra_mobile/         # Flutter (пустой проект)
 # ├── backups/                  # бэкапы БД
 # └── backup-db.sh

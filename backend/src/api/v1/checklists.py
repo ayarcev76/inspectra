@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
+from sqlalchemy import select, func, delete
 from typing import List, Optional
 from uuid import UUID
 
@@ -120,7 +120,7 @@ async def _load_full_checklist(db: AsyncSession, checklist_id: UUID) -> dict:
     return {
         "id": str(checklist.id),
         "name": checklist.name,
-        "type": checklist.type,
+        "type": checklist.type_code,
         "version": checklist.version,
         "is_active": checklist.is_active,
         "enterprise_id": str(checklist.enterprise_id) if checklist.enterprise_id else None,
@@ -155,7 +155,7 @@ async def list_safety_rules(
     result = await db.execute(stmt)
     rules = result.scalars().all()
 
-    return {"total": total, "skip": skip, "limit": limit, "items": rules}
+    return {"total": total, "skip": skip, "limit": limit, "items": list(rules)}
 
 
 @router.get("/safety-rules/{rule_id}", response_model=GlobalSafetyRuleOut)
@@ -319,7 +319,7 @@ async def list_checklists(
                 "items": items_list,
             })
         items.append({
-            "id": str(cl.id), "name": cl.name, "type": cl.type,
+            "id": str(cl.id), "name": cl.name, "type": cl.type_code,
             "version": cl.version, "is_active": cl.is_active,
             "enterprise_id": str(cl.enterprise_id) if cl.enterprise_id else None,
             "created_at": cl.created_at, "updated_at": cl.updated_at,
@@ -349,7 +349,7 @@ async def create_checklist(
 ):
     checklist = Checklist(
         name=body.name,
-        type=body.type,
+        type_code=body.type,
         enterprise_id=UUID(body.enterprise_id) if body.enterprise_id else None,
     )
     db.add(checklist)
@@ -406,6 +406,7 @@ async def create_checklist(
                     )
                     db.add(te)
 
+    await db.flush()
     await db.refresh(checklist)
     return await _load_full_checklist(db, checklist.id)
 
@@ -413,7 +414,7 @@ async def create_checklist(
 @router.put("/{checklist_id}", response_model=dict)
 async def update_checklist(
     checklist_id: str,
-    body: ChecklistUpdate,
+    body: dict,
     db: AsyncSession = Depends(get_db),
     user: any = Depends(get_current_user),
 ):
@@ -421,8 +422,97 @@ async def update_checklist(
     if not checklist:
         raise HTTPException(status_code=404, detail="Шаблон чек-листа не найден")
 
-    for field, value in body.model_dump(exclude_none=True).items():
-        setattr(checklist, field, value)
+    # Update checklist fields
+    for field in ("name", "type_code", "is_active", "enterprise_id"):
+        if field in body:
+            value = body[field]
+            if field == "enterprise_id" and value:
+                value = UUID(value)
+            setattr(checklist, field, value)
+
+    # Delete old sections and their children
+    sections_result = await db.execute(
+        select(ChecklistSection).where(ChecklistSection.checklist_id == checklist.id)
+    )
+    for section in sections_result.scalars().all():
+        # Get all items in this section first
+        items_result = await db.execute(
+            select(ChecklistItem).where(ChecklistItem.section_id == section.id)
+        )
+        items = items_result.scalars().all()
+
+        for item in items:
+            # Delete child records by item_id (FK constraint)
+            await db.execute(
+                delete(ChecklistNormativeRef).where(ChecklistNormativeRef.item_id == item.id)
+            )
+            await db.execute(
+                delete(ChecklistItemFlags).where(ChecklistItemFlags.item_id == item.id)
+            )
+            await db.execute(
+                delete(ChecklistItemTimeEstimate).where(
+                    ChecklistItemTimeEstimate.item_id == item.id
+                )
+            )
+            # Delete item
+            await db.delete(item)
+
+        # Delete section
+        await db.delete(section)
+
+    await db.flush()
+
+    # Create new sections/items
+    if "sections" in body:
+        for section_data in body["sections"]:
+            section = ChecklistSection(
+                checklist_id=checklist.id,
+                name=section_data["name"],
+                order_index=section_data.get("order_index", 0),
+                description=section_data.get("description"),
+            )
+            db.add(section)
+            await db.flush()
+
+            for item_data in section_data.get("items", []):
+                item = ChecklistItem(
+                    section_id=section.id,
+                    question=item_data["question"],
+                    order_index=item_data.get("order_index", 0),
+                    category=item_data.get("category"),
+                )
+                db.add(item)
+                await db.flush()
+
+                if item_data.get("normative_refs"):
+                    for ref_data in item_data["normative_refs"]:
+                        ref = ChecklistNormativeRef(
+                            item_id=item.id,
+                            normative_doc=ref_data["normative_doc"],
+                            normative_clause=ref_data["normative_clause"],
+                            normative_text=ref_data.get("normative_text"),
+                        )
+                        db.add(ref)
+
+                if item_data.get("flags"):
+                    flags = ChecklistItemFlags(
+                        item_id=item.id,
+                        stop_work=item_data["flags"].get("stop_work", False),
+                        gross_violation=item_data["flags"].get("gross_violation", False),
+                        safety_rule_id=item_data["flags"].get("safety_rule_id"),
+                        photo_required_yes=item_data["flags"].get("photo_required_yes", False),
+                        photo_required_no=item_data["flags"].get("photo_required_no", False),
+                        allow_na=item_data["flags"].get("allow_na", False),
+                    )
+                    db.add(flags)
+
+                if item_data.get("time_estimate"):
+                    te = ChecklistItemTimeEstimate(
+                        item_id=item.id,
+                        estimated_seconds=item_data["time_estimate"].get("estimated_seconds", 15),
+                        weight=item_data["time_estimate"].get("weight", 1.0),
+                    )
+                    db.add(te)
 
     await db.flush()
     await db.refresh(checklist)
