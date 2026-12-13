@@ -1,3 +1,5 @@
+import asyncio
+
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -25,6 +27,7 @@ from ...schemas.inspection import (
     AnswerSaveRequest, AnswerSaveResponse,
 )
 from .organizations import router as organizations_router
+from ...services.media_service import MediaService
 
 router = APIRouter(prefix="/inspections")
 
@@ -503,10 +506,36 @@ async def delete_inspection(
     db: AsyncSession = Depends(get_db),
     user: Any = Depends(get_current_user),
 ):
-    """Удалить инспекцию."""
+    """Удалить инспекцию.
+
+    Перед удалением записей из БД удаляем связанные файлы фото из MinIO,
+    чтобы не оставлять «осиротевшие» объекты в хранилище.
+    """
     inspection = await db.get(Inspection, UUID(inspection_id))
     if not inspection:
         raise HTTPException(status_code=404, detail="Инспекция не найдена")
+
+    # Собираем file_url всех фото инспекции (answers -> checklists -> inspection)
+    photo_stmt = (
+        select(InspectionPhoto.file_url)
+        .join(
+            InspectionItemAnswer,
+            InspectionPhoto.answer_id == InspectionItemAnswer.id,
+        )
+        .join(
+            InspectionChecklist,
+            InspectionItemAnswer.inspection_checklist_id == InspectionChecklist.id,
+        )
+        .where(InspectionChecklist.inspection_id == inspection.id)
+    )
+    photo_urls = [row[0] for row in (await db.execute(photo_stmt)).all()]
+
+    if photo_urls:
+        media_service = MediaService()
+        for file_url in photo_urls:
+            # delete_photo не бросает исключений — сбой удаления файла не блокирует удаление инспекции
+            await asyncio.to_thread(media_service.delete_photo, file_url)
+
     await db.delete(inspection)
     await db.flush()
 
