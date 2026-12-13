@@ -8,12 +8,12 @@ __pycache__/
 *.pyo
 *.pyd
 .Python
-env/
-venv/
+/env/
+/venv/
 .venv/
 *.egg-info/
-dist/
-build/
+/dist/
+/build/
 .eggs/
 *.egg
 
@@ -29,7 +29,7 @@ build/
 .env.*.local
 
 # MinIO data
-data/
+/data/
 
 # OS
 .DS_Store
@@ -68,7 +68,17 @@ mobile-app/node_modules/
 mobile-app/.expo/
 mobile-app/android/
 mobile-app/ios/
-inspectra_mobile/
+# Mobile app (Flutter)
+inspectra_mobile/.dart_tool/
+inspectra_mobile/build/
+inspectra_mobile/.idea/
+inspectra_mobile/.flutter-plugins
+inspectra_mobile/.flutter-plugins-dependencies
+inspectra_mobile/ios/Pods/
+inspectra_mobile/ios/.symlinks/
+inspectra_mobile/android/.gradle/
+inspectra_mobile/android/app/build/
+inspectra_mobile/**/*.apk
 
 # APK files (generated, don't commit)
 **/*.apk

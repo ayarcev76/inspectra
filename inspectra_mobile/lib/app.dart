@@ -1,0 +1,37 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:provider/provider.dart';
+
+import 'core/router/app_router.dart';
+import 'core/theme/app_theme.dart';
+import 'features/auth/auth_provider.dart';
+
+/// Корневой виджет приложения.
+class InspectraApp extends StatefulWidget {
+  const InspectraApp({super.key});
+
+  @override
+  State<InspectraApp> createState() => _InspectraAppState();
+}
+
+class _InspectraAppState extends State<InspectraApp> {
+  late final _router = buildRouter(context.read<AuthProvider>());
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp.router(
+      title: 'Inspectra',
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.light(),
+      darkTheme: AppTheme.dark(),
+      locale: const Locale('ru'),
+      supportedLocales: const [Locale('ru'), Locale('en')],
+      localizationsDelegates: const [
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      routerConfig: _router,
+    );
+  }
+}

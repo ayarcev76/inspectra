@@ -726,6 +726,16 @@ async def save_checklist_answers(
             status_code=404, detail="Инспекция-чек-лист не найден"
         )
 
+    # 1b. Редактировать ответы можно только у инспекции «В работе».
+    inspection = await db.get(Inspection, ic.inspection_id)
+    if inspection is None:
+        raise HTTPException(status_code=404, detail="Инспекция не найдена")
+    if inspection.status != InspectionStatus.IN_PROGRESS.value:
+        raise HTTPException(
+            status_code=409,
+            detail="Редактирование доступно только для инспекции в статусе «В работе»",
+        )
+
     # 2. Для каждого ответа: найти существующий или создать новый
     answer_map: dict = {}
     for ans_data in body.answers:
@@ -742,6 +752,8 @@ async def save_checklist_answers(
             existing.na_subtype = ans_data.na_subtype
             existing.comment = ans_data.comment
             existing.answered_at = datetime.now(timezone.utc).replace(tzinfo=None)
+            existing.is_offline = ans_data.is_offline
+            existing.synced_at = datetime.now(timezone.utc).replace(tzinfo=None)
             answer_map[ans_data.checklist_item_id] = existing
         else:
             new_answer = InspectionItemAnswer(
@@ -751,6 +763,8 @@ async def save_checklist_answers(
                 na_subtype=ans_data.na_subtype,
                 comment=ans_data.comment,
                 answered_at=datetime.now(timezone.utc).replace(tzinfo=None),
+                is_offline=ans_data.is_offline,
+                synced_at=datetime.now(timezone.utc).replace(tzinfo=None),
             )
             db.add(new_answer)
             answer_map[ans_data.checklist_item_id] = new_answer

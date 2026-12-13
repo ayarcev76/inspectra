@@ -13,6 +13,8 @@ class InspectionItemAnswerCreate(BaseModel):
     status: str  # pass, fail, na
     na_subtype: Optional[str] = None  # not_required, no_data
     comment: Optional[str] = None
+    # true, если ответ был сохранён на устройстве без сети (офлайн-синхронизация)
+    is_offline: bool = False
 
 
 class InspectionItemAnswerBulkCreate(BaseModel):

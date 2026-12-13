@@ -3,7 +3,7 @@ import asyncio
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
-from typing import Any, List
+from typing import Any, List, Optional
 from uuid import UUID
 
 from ...core.dependencies import get_db
@@ -67,10 +67,16 @@ async def _ensure_photo_access(db: AsyncSession, photo: InspectionPhoto, user: A
 async def upload_photo(
     answer_id: str = Form(...),
     file: UploadFile = File(...),
+    latitude: Optional[float] = Form(None),
+    longitude: Optional[float] = Form(None),
     db: AsyncSession = Depends(get_db),
     user: Any = Depends(get_current_user),
 ):
-    """Загрузка фото к ответу на пункт чек-листа (MinIO S3)."""
+    """Загрузка фото к ответу на пункт чек-листа (MinIO S3).
+
+    Опционально принимает геометку (`latitude`/`longitude`) — мобильное
+    приложение передаёт координаты, зафиксированные на момент съёмки.
+    """
     answer = await db.get(InspectionItemAnswer, UUID(answer_id))
     if not answer:
         raise HTTPException(status_code=404, detail="Ответ не найден")
@@ -97,6 +103,8 @@ async def upload_photo(
         )
 
     photo = await asyncio.to_thread(_upload)
+    photo.latitude = latitude
+    photo.longitude = longitude
 
     db.add(photo)
     await db.flush()

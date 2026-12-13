@@ -1,0 +1,16 @@
+# Настройки статического анализа Dart/Flutter.
+#
+# Основа — рекомендуемый набор правил `flutter_lints`.
+# Отдельные правила отключены сознательно (см. ниже).
+include: package:flutter_lints/flutter.yaml
+
+linter:
+  rules:
+    # Конструкторы с приватными полями и одноимёнными именованными параметрами
+    # (`_client = client`) читаются понятнее, чем initializing formals.
+    prefer_initializing_formals: false
+
+analyzer:
+  errors:
+    # Локальная БД Drift генерирует часть кода — предупреждения в .g.dart не важны.
+    unused_import: warning

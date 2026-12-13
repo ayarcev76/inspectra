@@ -1,0 +1,61 @@
+import '../../data/local/app_database.dart';
+import '../../features/sync/sync_service.dart';
+import '../network/connectivity_service.dart';
+import '../../data/remote/auth_api.dart';
+import '../../data/remote/checklist_types_api.dart';
+import '../../data/remote/inspections_api.dart';
+import '../../data/remote/media_api.dart';
+import '../../data/remote/organizations_api.dart';
+import '../../data/repositories/auth_repository.dart';
+import '../../data/repositories/inspections_repository.dart';
+import '../../data/repositories/media_repository.dart';
+import '../../data/repositories/organizations_repository.dart';
+import '../auth/token_storage.dart';
+import '../network/api_client.dart';
+
+/// Простой контейнер сервисов (ручная инициализация зависимостей).
+///
+/// Единый экземпляр создаётся в `main()` и передаётся в дерево через Provider.
+class AppServices {
+  AppServices._();
+
+  static final AppServices instance = AppServices._();
+
+  late final TokenStorage tokenStorage = TokenStorage();
+  late final ApiClient apiClient = ApiClient(tokenStorage: tokenStorage);
+  late final ConnectivityService connectivity = ConnectivityService();
+
+  late final AuthApi authApi = AuthApi(apiClient);
+  late final OrganizationsApi organizationsApi = OrganizationsApi(apiClient);
+  late final ChecklistTypesApi checklistTypesApi = ChecklistTypesApi(apiClient);
+  late final InspectionsApi inspectionsApi = InspectionsApi(apiClient);
+  late final MediaApi mediaApi = MediaApi(apiClient);
+
+  late final AppDatabase database = AppDatabase();
+
+  late final AuthRepository authRepository = AuthRepository(
+    client: apiClient,
+    storage: tokenStorage,
+    api: authApi,
+  );
+
+  late final OrganizationsRepository organizationsRepository =
+      OrganizationsRepository(
+    api: organizationsApi,
+    checklistTypesApi: checklistTypesApi,
+    db: database,
+  );
+
+  late final InspectionsRepository inspectionsRepository = InspectionsRepository(
+    api: inspectionsApi,
+    db: database,
+  );
+
+  late final MediaRepository mediaRepository = MediaRepository(api: mediaApi);
+
+  late final SyncService syncService = SyncService(
+    db: database,
+    inspections: inspectionsRepository,
+    media: mediaRepository,
+  );
+}

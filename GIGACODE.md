@@ -66,12 +66,40 @@ npm run build        # production сборка
 - **Важно:** `PlansPage.tsx` использует `useEffect` для загрузки данных (не `useState`).
 
 ## Mobile (inspectra_mobile/)
-Flutter 3.16+, Dart 3.12.2, Provider state management, Dio HTTP.
+Flutter 3.44+, Dart 3.12.2. Стек: Provider (state), Dio (HTTP), Drift/SQLite
+(локальная БД), go_router (навигация), camera/image_picker/geolocator/image
+(фото со штампом даты/времени/геометки), connectivity_plus (офлайн-индикатор).
+
+Офлайн-первое приложение инспектора: авторизация, создание инспекции
+(каскад Организация → Предприятие → Подразделение с фильтрацией по scope),
+заполнение чек-листов, фото со штампом, очередь синхронизации.
+
 ```
 flutter pub get
-flutter run
+dart run build_runner build        # генерация Drift (app_database.g.dart)
+flutter run                        # запуск (API_BASE_URL по умолчанию 10.0.2.2:8000)
+flutter build apk --debug          # сборка APK (compileSdk = 37)
 ```
-> ⚠️ Мобильное приложение — пустой проект. Файлы в `lib/` отсутствуют.
+
+Структура `lib/`: `core/` (config, network, auth, di, router, theme, constants),
+`data/` (models, remote, repositories, local/Drift), `features/` (auth,
+inspections, checklists, photos, sync, profile, splash).
+
+> Конфигурация API задаётся `--dart-define=API_BASE_URL=http://host:8000/api/v1`.
+> По умолчанию `http://10.0.2.2:8000/api/v1` (хост из Android-эмулятора).
+> Адрес сервера можно сменить в приложении: **Профиль → «Адрес сервера»**
+> (сохраняется в secure storage, применяется к `Dio.options.baseUrl` в рантайме).
+> Для физического устройства по USB: `adb reverse tcp:8000 tcp:8000`.
+
+Правила редактирования: ответы/фото доступны только когда инспекция «В работе»
+(`in_progress`). Для `draft`/`completed` экран заполнения переходит в режим
+только чтения (баннер, неактивные кнопки); бэкенд также отклоняет сохранение
+ответов (HTTP 409).
+
+Фото (офлайн-первый режим): снятый файл сразу пишется в `LocalPhotos` и, если
+ответ уже синхронизирован, загружается на сервер; иначе — уходит при
+синхронизации (`SyncService`, по сети/таймеру). Локальные и серверные фото не
+дублируются в UI.
 
 ## Auth Pattern
 - JWT HS256: access token 15 мин, refresh 7 дней.

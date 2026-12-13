@@ -8,7 +8,7 @@
 |-----------|-----------|--------|
 | Backend API | ~85% | Ядро + settings + media + reports работают |
 | Frontend (React) | ~90% | Все страницы подключены к API, ключевые баги исправлены |
-| Mobile (Flutter) | ~5% | Проект создан, пустой |
+| Mobile (Flutter) | ~70% | Офлайн-первый каркас: auth, создание инспекции, заполнение чек-листов, фото со штампом, sync-engine |
 | Workers (Celery) | ~20% | report_gen работает, notification/photo_sync — stubs |
 | Тесты | ~30% | smoke + security + auth service tests |
 | DevOps | ~60% | Docker работает, VDS не выполнен |
@@ -81,22 +81,23 @@
 ## Этап 3: Mobile App (3 недели)
 
 ### 3.1 Auth & Storage
-- [ ] Auth через Dio + SharedPreferences
-- [ ] JWT storage с TTL check
-- [ ] Биометрический вход (local_auth)
+- [x] Auth через Dio + flutter_secure_storage
+- [x] JWT storage с TTL check (парсинг `exp` из токена)
+- [ ] Биометрический вход (local_auth) — опционально
 
 ### 3.2 Core features
-- [ ] Inspection creation flow (FAB dialog)
-- [ ] Inspection detail screen
-- [ ] Photo capture + upload (camera + permission_handler)
+- [x] Inspection creation flow (каскад орг/предприятие/подразделение + работы)
+- [x] Inspection detail screen (start/complete, score)
+- [x] Checklist filling screen (Да/Нет/Н/П, флаги, комментарии, авто-сейв)
+- [x] Photo capture + upload (camera/image_picker/geolocator + штамп + permission_handler)
 - [ ] Registration screen
-- [ ] Platform selection
+- [x] Platform selection (с фильтрацией по scope пользователя)
 
 ### 3.3 Offline & Sync
-- [ ] Offline answer caching (hive/sqflite)
-- [ ] Sync queue с exponential backoff
+- [x] Offline answer caching (Drift/SQLite)
+- [x] Sync queue (dirty-ответы + несинхронизированные фото, ретраи)
 - [ ] Conflict resolution при sync
-- [ ] Background sync
+- [ ] Background sync (workmanager)
 
 ---
 

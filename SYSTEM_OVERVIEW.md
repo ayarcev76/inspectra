@@ -600,7 +600,9 @@ DRAFT ──start──▶ IN_PROGRESS ──complete──▶ COMPLETED
 - [ ] **Real MinIO upload** — presigned URL заглушка, upload временно в /tmp
 - [ ] **Reports** — weekly/monthly endpoints работают, но данные не агрегируются сложным образом
 - [ ] **Mobile/offline mode** — is_offline flag есть, но PWA/кэширование не реализовано
-- [ ] **Mobile app (Flutter)** — проект создан, но пустой (`lib/` отсутствует)
+- [x] **Mobile app (Flutter)** — офлайн-первый каркас реализован: auth, создание
+  инспекции, заполнение чек-листов, фото со штампом даты/времени/геометки,
+  очередь синхронизации (Drift). Осталось: биометрия, регистрация, background sync
 
 ### 📋 В планах
 
