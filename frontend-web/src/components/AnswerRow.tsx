@@ -8,14 +8,12 @@ import {
   Select,
   MenuItem,
   TextField,
-  IconButton,
 } from '@mui/material';
 import {
-  CloudUpload as CloudUploadIcon,
-  Warning as WarningIcon,
   Cancel as CancelIcon,
 } from '@mui/icons-material';
 import type { ChecklistQuestion } from '@/types/inspection';
+import PhotoUploader from './PhotoUploader';
 
 interface AnswerRowProps {
   question: ChecklistQuestion;
@@ -28,6 +26,8 @@ interface AnswerRowProps {
   isDirty: boolean;
   inspectionStatus?: string;
   readOnly?: boolean;
+  /** ID ответа для прикрепления фото (появляется после сохранения ответа). */
+  answerId?: string | null;
 }
 
 interface AnswerButtonProps {
@@ -79,12 +79,12 @@ export default function AnswerRow({
   isDirty,
   inspectionStatus,
   readOnly = false,
+  answerId = null,
 }: AnswerRowProps) {
   const hasStopWork = question.flags?.stop_work ?? false;
   const hasGrossViolation = question.flags?.gross_violation ?? false;
   const allowNa = question.flags?.allow_na ?? false;
   const photoRequiredYes = question.flags?.photo_required_yes ?? false;
-  const photoRequiredNo = question.flags?.photo_required_no ?? false;
 
   // Track if user is actively editing to prevent auto-save on undo
   const [isEditing, setIsEditing] = useState(false);
@@ -352,20 +352,16 @@ export default function AnswerRow({
         )
       )}
 
-      {/* Photo upload button */}
-      {(photoRequiredYes || photoRequiredNo) && !isLocked && (
-        <Box sx={{ mt: 1, mb: 1, display: 'flex', alignItems: 'center', gap: 1 }}>
-          <IconButton size="small" sx={{ color: 'primary.main' }}>
-            <CloudUploadIcon />
-          </IconButton>
-          <Typography variant="caption" color="text.secondary">
-            {photoRequiredYes && answerValue.status === 'pass'
-              ? 'Фото обязательно (Да)'
-              : photoRequiredNo && answerValue.status === 'fail'
-              ? 'Фото обязательно (Нет)'
-              : 'Прикрепить фото'}
-          </Typography>
-        </Box>
+      {/* Photos: обязательны при «Нет», либо по флагам пункта */}
+      {answerValue.status && (
+        <PhotoUploader
+          answerId={answerId}
+          readOnly={isLocked}
+          required={
+            answerValue.status === 'fail' ||
+            (photoRequiredYes && answerValue.status === 'pass')
+          }
+        />
       )}
 
       {/* Time estimate */}

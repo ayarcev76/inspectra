@@ -177,8 +177,24 @@ backend/src/
 | Method | Endpoint | Description | Auth |
 |--------|----------|-------------|------|
 | POST | `/media/upload` | Upload photo to answer (multipart/form-data) | any |
-| GET | `/media/presigned` | Get presigned URL for MinIO upload | any |
+| POST | `/media/presigned` | Get presigned URL for MinIO upload (body: answer_id, file_name, mime_type) | any |
 | GET | `/media/answer/{id}/photos` | Get all photos for answer | any |
+| GET | `/media/{id}/content` | Скачать/отобразить файл фото через backend (proxy в MinIO) | any |
+| DELETE | `/media/{id}` | Удалить фото (БД + MinIO) | any |
+
+> **Доступ к фото**: изображения отдаются через backend (`/media/{id}/content`) с JWT-авторизацией,
+> без публичного доступа к MinIO и CORS. Проверка прав выполняется по инспекции (primary/secondary
+> inspector, а также роли admin/coordinator/scheduler).
+>
+> **Настройки MinIO** (`backend/src/config.py`): `MINIO_ENDPOINT`, `MINIO_PUBLIC_ENDPOINT`
+> (публичный адрес для хранения `file_url`), `MINIO_SECURE`, `MINIO_BUCKET` (по умолчанию `inspectra`).
+
+> **Фото к пунктам чек-листа**: ответ на пункт (`InspectionItemAnswer`) хранит фото (`InspectionPhoto`).
+> При сохранении ответов `POST /inspections/checklists/{id}/answers` в ответе возвращается
+> `answer_ids` (соответствие `checklist_item_id → answer_id`) — это нужно клиенту, чтобы прикрепить
+> фото к только что сохранённому ответу. Обязательность фото контролируется флагами пункта
+> `photo_required_yes` / `photo_required_no` и статусом ответа (`fail` требует фото); при отсутствии
+> фото в `warnings` попадает «Не прикреплено фото к обязательным пунктам».
 
 #### Reports (prefix: `/api/v1/reports`)
 | Method | Endpoint | Description | Auth |

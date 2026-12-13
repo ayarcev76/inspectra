@@ -106,6 +106,8 @@ export interface AnswerSaveResponse {
   answered_count: number;
   total_count: number;
   warnings: string[];
+  /** Соответствие checklist_item_id -> answer_id (для прикрепления фото) */
+  answer_ids?: Record<string, string>;
 }
 
 export interface AnswerSaveRequest {

@@ -63,10 +63,12 @@
 - [ ] Badge с реальным счётчиком во frontend
 
 ### 2.3 Media / Photos
+- [x] Прикрепление фото к пунктам чек-листа в веб-интерфейсе (upload/list/delete/preview)
+- [x] Отдача фото через backend proxy (JWT-авторизация, без публичного MinIO)
+- [x] Валидация обязательных фото по флагам `photo_required_yes` / `photo_required_no`
 - [ ] Photo capture в мобильном приложении (camera package)
 - [ ] Compression before upload
 - [ ] GPS tagging для фото
-- [ ] Photo download в frontend (presigned URL)
 
 ### 2.4 Frontend polish
 - [ ] InspectionDetailPage — реальные данные вместо mock

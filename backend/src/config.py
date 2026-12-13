@@ -8,6 +8,11 @@ class Settings(BaseSettings):
     DATABASE_URL: str = "postgresql+asyncpg://inspectra:inspectra_pass@localhost:5432/inspectra"
     REDIS_URL: str = "redis://localhost:6379/0"
     MINIO_ENDPOINT: str = "localhost:9000"
+    # Публичный адрес MinIO для построения ссылок на файлы (если пусто — используется MINIO_ENDPOINT).
+    # Для локальной разработки: localhost:9000; для прода: домен.
+    MINIO_PUBLIC_ENDPOINT: str = ""
+    MINIO_SECURE: bool = False
+    MINIO_BUCKET: str = "inspectra"
     MINIO_ACCESS_KEY: str = "minio"
     MINIO_SECRET_KEY: str = "minio123"
     JWT_SECRET: str = "CHANGE-ME-in-production-use-python-mc-secret-gen.py"

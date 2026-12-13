@@ -29,6 +29,19 @@ from .organizations import router as organizations_router
 router = APIRouter(prefix="/inspections")
 
 
+def _photo_to_dict(p):
+    """Convert InspectionPhoto ORM object to dict."""
+    return {
+        "id": str(p.id),
+        "answer_id": str(p.answer_id),
+        "file_url": p.file_url,
+        "file_size": p.file_size,
+        "mime_type": p.mime_type,
+        "latitude": p.latitude,
+        "longitude": p.longitude,
+    }
+
+
 def _answer_to_dict(a):
     """Convert InspectionItemAnswer ORM object to dict."""
     return {
@@ -41,8 +54,29 @@ def _answer_to_dict(a):
         "answered_at": a.answered_at.isoformat() if a.answered_at else None,
         "is_offline": a.is_offline,
         "synced_at": a.synced_at.isoformat() if a.synced_at else None,
-        "photos": [],
+        "photos": [_photo_to_dict(p) for p in (getattr(a, "photos", None) or [])],
     }
+
+
+async def _recompute_inspection_totals(db: AsyncSession, inspection_id) -> tuple:
+    """Пересчитать score и число нарушений по ВСЕМ чек-листам инспекции.
+
+    Возвращает (total_answered, passed_count, violations_count, score).
+    """
+    stmt = (
+        select(InspectionItemAnswer)
+        .join(
+            InspectionChecklist,
+            InspectionItemAnswer.inspection_checklist_id == InspectionChecklist.id,
+        )
+        .where(InspectionChecklist.inspection_id == inspection_id)
+    )
+    answers = (await db.execute(stmt)).scalars().all()
+    total = len(answers)
+    passed = sum(1 for a in answers if a.status == AnswerStatus.PASS.value)
+    violations = sum(1 for a in answers if a.status == AnswerStatus.FAIL.value)
+    score = int((passed / total) * 100) if total > 0 else 0
+    return total, passed, violations, score
 
 
 def _ic_to_dict(ic):
@@ -336,7 +370,8 @@ async def create_inspection(
     # Reload inspection with checklists eagerly loaded to avoid MissingGreenlet on serialization
     reload_stmt = select(Inspection).options(
         selectinload(Inspection.checklists)
-        .selectinload(InspectionChecklist.answers),
+        .selectinload(InspectionChecklist.answers)
+        .selectinload(InspectionItemAnswer.photos),
     ).where(Inspection.id == inspection.id)
     reload_result = await db.execute(reload_stmt)
     inspection = reload_result.unique().scalar_one()
@@ -366,7 +401,8 @@ async def update_inspection(
     # Перезагружаем с eager-load, чтобы _inspection_to_dict не вызвал lazy-load (MissingGreenlet)
     reload_stmt = select(Inspection).options(
         selectinload(Inspection.checklists)
-        .selectinload(InspectionChecklist.answers),
+        .selectinload(InspectionChecklist.answers)
+        .selectinload(InspectionItemAnswer.photos),
     ).where(Inspection.id == inspection.id)
     reload_result = await db.execute(reload_stmt)
     inspection = reload_result.unique().scalar_one()
@@ -393,7 +429,8 @@ async def start_inspection(
     # Reload with eager loading
     reload_stmt = select(Inspection).options(
         selectinload(Inspection.checklists)
-        .selectinload(InspectionChecklist.answers),
+        .selectinload(InspectionChecklist.answers)
+        .selectinload(InspectionItemAnswer.photos),
     ).where(Inspection.id == inspection.id)
     reload_result = await db.execute(reload_stmt)
     inspection = reload_result.unique().scalar_one()
@@ -428,12 +465,19 @@ async def complete_inspection(
     inspection.status = InspectionStatus.COMPLETED.value
     inspection.completed_at = datetime.now(timezone.utc).replace(tzinfo=None)
     await db.flush()
+
+    # Пересчитать score и нарушения по всем чек-листам инспекции перед фиксацией
+    _, _, insp_violations, insp_score = await _recompute_inspection_totals(db, inspection.id)
+    inspection.score = insp_score
+    inspection.violations_count = insp_violations
+    await db.flush()
     await db.refresh(inspection)
 
     # Reload with eager loading to avoid MissingGreenlet on serialization
     reload_stmt = select(Inspection).options(
         selectinload(Inspection.checklists)
-        .selectinload(InspectionChecklist.answers),
+        .selectinload(InspectionChecklist.answers)
+        .selectinload(InspectionItemAnswer.photos),
     ).where(Inspection.id == inspection.id)
     reload_result = await db.execute(reload_stmt)
     inspection = reload_result.unique().scalar_one()
@@ -569,10 +613,11 @@ async def get_checklist_questions(
                 "weight": r.weight,
             }
 
-    # 4. Загрузить существующие ответы для этого InspectionChecklist
+    # 4. Загрузить существующие ответы для этого InspectionChecklist (с фото)
     answers_stmt = (
         select(InspectionItemAnswer)
         .where(InspectionItemAnswer.inspection_checklist_id == ic.id)
+        .options(selectinload(InspectionItemAnswer.photos))
     )
     answers_result = await db.execute(answers_stmt)
     answers = answers_result.scalars().all()
@@ -653,6 +698,7 @@ async def save_checklist_answers(
         )
 
     # 2. Для каждого ответа: найти существующий или создать новый
+    answer_map: dict = {}
     for ans_data in body.answers:
         # Ищем существующий ответ по checklist_item_id + inspection_checklist_id
         existing_stmt = select(InspectionItemAnswer).where(
@@ -667,6 +713,7 @@ async def save_checklist_answers(
             existing.na_subtype = ans_data.na_subtype
             existing.comment = ans_data.comment
             existing.answered_at = datetime.now(timezone.utc).replace(tzinfo=None)
+            answer_map[ans_data.checklist_item_id] = existing
         else:
             new_answer = InspectionItemAnswer(
                 inspection_checklist_id=ic.id,
@@ -677,8 +724,12 @@ async def save_checklist_answers(
                 answered_at=datetime.now(timezone.utc).replace(tzinfo=None),
             )
             db.add(new_answer)
+            answer_map[ans_data.checklist_item_id] = new_answer
 
     await db.flush()
+
+    # Соответствие checklist_item_id -> answer_id (для прикрепления фото на клиенте)
+    answer_ids = {item_id: str(a.id) for item_id, a in answer_map.items() if a.id}
 
     # 3. Пересчитать score и violations
     all_answers_stmt = select(InspectionItemAnswer).where(
@@ -697,22 +748,48 @@ async def save_checklist_answers(
 
     score = int((passed_count / total_answered) * 100) if total_answered > 0 else 0
 
-    # 4. Проверить warnings — batch-load all items with flags
+    # 4. Проверить warnings — batch-load flags для всех отвеченных пунктов
     warnings: List[str] = []
-    item_ids = [a.checklist_item_id for a in all_answers if a.status == AnswerStatus.FAIL.value]
-    if item_ids:
+    answered_item_ids = [a.checklist_item_id for a in all_answers]
+    flags_by_item: dict = {}
+    if answered_item_ids:
         items_result = await db.execute(
             select(ChecklistItem).options(selectinload(ChecklistItem.flags)).where(
-                ChecklistItem.id.in_(item_ids)
+                ChecklistItem.id.in_(answered_item_ids)
             )
         )
-        items = items_result.scalars().all()
-        for item in items:
+        for item in items_result.scalars().all():
             if item.flags:
+                flags_by_item[item.id] = item.flags
                 if item.flags.stop_work and "Остановка работ!" not in warnings:
                     warnings.append("Остановка работ!")
                 if item.flags.gross_violation and "Грубое нарушение!" not in warnings:
                     warnings.append("Грубое нарушение!")
+
+    # 4.1 Проверка обязательных фото (по флагам пункта и статусу ответа)
+    answers_with_photos: set = set()
+    if all_answers:
+        photo_result = await db.execute(
+            select(InspectionPhoto.answer_id).where(
+                InspectionPhoto.answer_id.in_([a.id for a in all_answers])
+            )
+        )
+        answers_with_photos = {row[0] for row in photo_result.all()}
+
+    missing_photo = False
+    for a in all_answers:
+        flags = flags_by_item.get(a.checklist_item_id)
+        photo_required = a.status == AnswerStatus.FAIL.value
+        if flags is not None:
+            if a.status == AnswerStatus.PASS.value and flags.photo_required_yes:
+                photo_required = True
+            if a.status == AnswerStatus.FAIL.value and flags.photo_required_no:
+                photo_required = True
+        if photo_required and a.id not in answers_with_photos:
+            missing_photo = True
+            break
+    if missing_photo and "Не прикреплено фото к обязательным пунктам" not in warnings:
+        warnings.append("Не прикреплено фото к обязательным пунктам")
 
     if total_answered > 0:
         # Нужно узнать общее количество вопросов
@@ -748,22 +825,27 @@ async def save_checklist_answers(
 
     await db.flush()
 
-    # 5. Сохранить score и violations в Inspection
+    # 5. Агрегировать score и нарушения по ВСЕМ чек-листам инспекции
+    #    (иначе последний сохранённый чек-лист перезаписывает общий счётчик)
+    _, _, insp_violations, insp_score = await _recompute_inspection_totals(
+        db, ic.inspection_id
+    )
     insp_stmt = select(Inspection).where(Inspection.id == ic.inspection_id)
     insp_result = await db.execute(insp_stmt)
     inspection = insp_result.scalar_one_or_none()
     if inspection:
-        inspection.score = score
-        inspection.violations_count = violations_count
+        inspection.score = insp_score
+        inspection.violations_count = insp_violations
 
     await db.flush()
 
     return AnswerSaveResponse(
-        score=score,
-        violations_count=violations_count,
+        score=insp_score,
+        violations_count=insp_violations,
         answered_count=total_answered,
         total_count=total_count,
         warnings=warnings,
+        answer_ids=answer_ids,
     )
 
 

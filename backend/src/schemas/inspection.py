@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field
-from typing import Optional, List, Any
+from typing import Optional, List, Any, Dict
 from uuid import UUID
 from datetime import datetime
 
@@ -79,6 +79,8 @@ class AnswerSaveResponse(BaseModel):
     answered_count: int
     total_count: int
     warnings: List[str] = []
+    # Соответствие checklist_item_id -> answer_id (для прикрепления фото)
+    answer_ids: Dict[str, str] = {}
 
 
 # === Photo ===

@@ -38,6 +38,7 @@ import type { Inspection, InspectionChecklist } from '@/types/inspection';
 import type { AnswerSaveResponse } from '@/types/inspection';
 import StatusBadge from '@/components/StatusBadge';
 import ChecklistFiller from '@/components/ChecklistFiller';
+import PhotoUploader from '@/components/PhotoUploader';
 
 const inspectionStatusMap: Record<string, { label: string }> = {
   draft: { label: 'Черновик' },
@@ -76,7 +77,7 @@ export default function InspectionDetailPage() {
       // Fallback: try to get from list
       try {
         const all = await getInspections({ limit: 100 });
-        const found = all.find((i) => i.id === id);
+        const found = all.find((i: any) => i.id === id);
         if (found) setInspection(found);
       } catch {
         // Ignore
@@ -192,7 +193,7 @@ export default function InspectionDetailPage() {
   const handleComplete = async () => {
     if (!allChecklistsComplete) {
       const names = incompleteChecklists
-        .map((icl) => icl.checklist_name || 'Неизвестный чек-лист')
+        .map((icl: any) => icl.checklist_name || 'Неизвестный чек-лист')
         .join(', ');
       setError(`Не заполнены чек-листы: ${names}. Заполните все чек-листы перед завершением.`);
       return;
@@ -586,6 +587,10 @@ export default function InspectionDetailPage() {
                             </Typography>
                           ))}
                         </Box>
+                      )}
+                      {/* Фото к нарушению (только для чтения) */}
+                      {v.photos && v.photos.length > 0 && (
+                        <PhotoUploader answerId={v.id} readOnly />
                       )}
                     </CardContent>
                   </Card>

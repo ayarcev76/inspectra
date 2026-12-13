@@ -60,6 +60,9 @@ export default function ChecklistFiller({
     comment?: string | null;
   }>>({});
 
+  // Соответствие item_id -> answer_id (для прикрепления фото)
+  const [answerIds, setAnswerIds] = useState<Record<string, string>>({});
+
   const lastSavedRef = useRef<string>('');
   const answersRef = useRef(answers);
   answersRef.current = answers;
@@ -84,6 +87,7 @@ export default function ChecklistFiller({
 
         // Initialize answers from existing data
         const initAnswers: Record<string, typeof answers[string]> = {};
+        const initAnswerIds: Record<string, string> = {};
         for (const section of questions.sections) {
           for (const q of section.questions) {
             if (q.answer) {
@@ -92,10 +96,14 @@ export default function ChecklistFiller({
                 na_subtype: q.answer.na_subtype,
                 comment: q.answer.comment,
               };
+              if (q.answer.id) {
+                initAnswerIds[q.item_id] = q.answer.id;
+              }
             }
           }
         }
         setAnswers(initAnswers);
+        setAnswerIds(initAnswerIds);
         lastSavedRef.current = JSON.stringify(initAnswers);
       } catch (err: unknown) {
         if (!cancelled) {
@@ -130,7 +138,10 @@ export default function ChecklistFiller({
           comment: answer.comment || undefined,
         }));
       const safeAnswers: AnswerSaveRequest['answers'] = answersArray as AnswerSaveRequest['answers'];
-      await saveChecklistAnswers(checklistId, safeAnswers);
+      const response = await saveChecklistAnswers(checklistId, safeAnswers);
+      if (response.answer_ids) {
+        setAnswerIds((prev) => ({ ...prev, ...response.answer_ids }));
+      }
       lastSavedRef.current = JSON.stringify(currentAnswers);
     } catch {
       // Auto-save failure - silent for now
@@ -154,6 +165,9 @@ export default function ChecklistFiller({
         }));
       const safeAnswers: AnswerSaveRequest['answers'] = answersArray as AnswerSaveRequest['answers'];
       const response = await saveChecklistAnswers(checklistId, safeAnswers);
+      if (response.answer_ids) {
+        setAnswerIds((prev) => ({ ...prev, ...response.answer_ids }));
+      }
       lastSavedRef.current = JSON.stringify(currentAnswers);
       onSaveComplete?.(response);
     } catch {
@@ -257,6 +271,7 @@ export default function ChecklistFiller({
                   isDirty={!readOnly && JSON.stringify(answers) !== lastSavedRef.current}
                   inspectionStatus={inspectionStatus}
                   readOnly={readOnly}
+                  answerId={answerIds[q.item_id] || q.answer?.id || null}
                 />
               );
             })}
