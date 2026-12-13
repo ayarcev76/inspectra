@@ -18,6 +18,7 @@ class Inspection(Base, UUIDMixin, TimestampMixin):
     primary_inspector_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     secondary_inspector_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     work_order_no: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    inspection_no: Mapped[str | None] = mapped_column(String(20), nullable=True, unique=True)
     checklist_types: Mapped[list[str]] = mapped_column(ARRAY(String), nullable=False)
     status: Mapped[str] = mapped_column(pg_enum(InspectionStatus), default=InspectionStatus.DRAFT)
     started_at: Mapped[DateTime | None] = mapped_column(DateTime, nullable=True)
@@ -26,12 +27,10 @@ class Inspection(Base, UUIDMixin, TimestampMixin):
     score: Mapped[int | None] = mapped_column(Integer, nullable=True)
     violations_count: Mapped[int | None] = mapped_column(Integer, default=0)
     source: Mapped[str | None] = mapped_column(pg_enum(InspectionSource), nullable=True)
+    workplace: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     checklists: Mapped[list["InspectionChecklist"]] = relationship(
         "InspectionChecklist", back_populates="inspection", cascade="all, delete-orphan"
-    )
-    assignment: Mapped["InspectionAssignment | None"] = relationship(
-        "InspectionAssignment", back_populates="inspection", uselist=False
     )
 
     model_config = {"from_attributes": True}
@@ -40,7 +39,7 @@ class InspectionChecklist(Base, UUIDMixin, TimestampMixin):
     __tablename__ = "inspection_checklists"
     
     inspection_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("inspections.id"), nullable=False)
-    checklist_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    checklist_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     checklist_type_code: Mapped[str] = mapped_column(String(50), ForeignKey("checklist_types.code"), nullable=False, index=True)
     status: Mapped[str] = mapped_column(pg_enum(InspectionStatus), default=InspectionStatus.DRAFT)
     started_at: Mapped[DateTime | None] = mapped_column(DateTime, nullable=True)
@@ -81,42 +80,6 @@ class InspectionPhoto(Base, UUIDMixin, TimestampMixin):
     longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
     
     answer: Mapped["InspectionItemAnswer"] = relationship("InspectionItemAnswer", back_populates="photos")
-
-class InspectionAssignment(Base, UUIDMixin, TimestampMixin):
-    __tablename__ = "inspection_assignments"
-    
-    inspection_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("inspections.id"), nullable=True, unique=True)
-    inspector_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    enterprise_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    department_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
-    checklist_type_code: Mapped[str] = mapped_column(String(50), ForeignKey("checklist_types.code"), nullable=False, index=True)
-    planned_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    completed_count: Mapped[int] = mapped_column(Integer, default=0)
-    status: Mapped[str] = mapped_column(pg_enum(InspectionStatus), default=InspectionStatus.DRAFT)
-    month: Mapped[int] = mapped_column(Integer, nullable=False)
-    year: Mapped[int] = mapped_column(Integer, nullable=False)
-    
-    inspection: Mapped["Inspection | None"] = relationship("Inspection", back_populates="assignment", uselist=False)
-
-class MonthlyPlan(Base, UUIDMixin, TimestampMixin):
-    __tablename__ = "monthly_plans"
-    
-    year: Mapped[int] = mapped_column(Integer, nullable=False)
-    month: Mapped[int] = mapped_column(Integer, nullable=False)
-    status: Mapped[str] = mapped_column(pg_enum(InspectionStatus), default=InspectionStatus.DRAFT)
-    
-    items: Mapped[list["MonthlyPlanItem"]] = relationship(
-        "MonthlyPlanItem", back_populates="plan", cascade="all, delete-orphan"
-    )
-
-class MonthlyPlanItem(Base, UUIDMixin, TimestampMixin):
-    __tablename__ = "monthly_plan_items"
-    
-    plan_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("monthly_plans.id"), nullable=False)
-    checklist_type_code: Mapped[str] = mapped_column(String(50), ForeignKey("checklist_types.code"), nullable=False, index=True)
-    planned_count: Mapped[int] = mapped_column(Integer, nullable=False)
-    
-    plan: Mapped["MonthlyPlan"] = relationship("MonthlyPlan", back_populates="items")
 
 class Enterprise(Base, UUIDMixin, TimestampMixin):
     __tablename__ = "enterprises"

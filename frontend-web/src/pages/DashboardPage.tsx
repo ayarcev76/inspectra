@@ -145,10 +145,10 @@ export default function DashboardPage() {
                   <Table size="small">
                     <TableHead>
                       <TableRow>
-                        <TableCell>Название</TableCell>
-                        <TableCell>Статус</TableCell>
+                        <TableCell>Номер</TableCell>
                         <TableCell>Дата</TableCell>
-                        <TableCell align="right">Балл</TableCell>
+                        <TableCell>Статус</TableCell>
+                        <TableCell align="right">Оценка</TableCell>
                       </TableRow>
                     </TableHead>
                     <TableBody>
@@ -160,19 +160,19 @@ export default function DashboardPage() {
                           sx={{ cursor: 'pointer' }}
                         >
                           <TableCell>
-                            <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                              {inspection.title || 'Без названия'}
+                            <Typography variant="body2" sx={{ fontWeight: 500, fontFamily: 'monospace' }}>
+                              {(inspection as any).inspection_no || '—'}
+                            </Typography>
+                          </TableCell>
+                          <TableCell>
+                            <Typography variant="body2" color="text.secondary">
+                              {inspection.created_at
+                                ? new Date(inspection.created_at).toLocaleDateString('ru-RU')
+                                : '—'}
                             </Typography>
                           </TableCell>
                           <TableCell>
                             <StatusBadge status={inspection.status} />
-                          </TableCell>
-                          <TableCell>
-                            <Typography variant="body2" color="text.secondary">
-                              {inspection.started_at
-                                ? new Date(inspection.started_at).toLocaleDateString('ru-RU')
-                                : '—'}
-                            </Typography>
                           </TableCell>
                           <TableCell align="right">
                             {(inspection as any).score != null ? (

@@ -17,6 +17,48 @@ from ...schemas.inspection import EnterpriseCreate, EnterpriseUpdate, SubDepartm
 router = APIRouter(prefix="/organizations")
 
 
+def _assert_org_access(user, organization_id):
+    """Разрешить доступ только администратору или владельцу организации."""
+    scope = user.get("scope_level")
+    if scope == "admin":
+        return
+    if scope == "organization" and organization_id is not None and user.get("organization_id") == organization_id:
+        return
+    raise HTTPException(status_code=403, detail="Доступ запрещён")
+
+
+# ── Global Enterprises endpoint (for inspection creation) ────────────
+
+@router.get("/enterprises", response_model=List[dict])
+async def list_all_enterprises(
+    active_only: bool = True,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Список всех предприятий (для создания инспекции)."""
+    stmt = select(Enterprise)
+    if active_only:
+        stmt = stmt.where(Enterprise.is_active == True)
+    stmt = stmt.order_by(Enterprise.name)
+    
+    result = await db.execute(stmt)
+    enterprises = result.scalars().all()
+    
+    return [
+        {
+            "id": str(e.id),
+            "name": e.name,
+            "address": e.address,
+            "is_active": e.is_active,
+            "organization_id": str(e.organization_id) if e.organization_id else None,
+        }
+        for e in enterprises
+    ]
+
+
+# ── Organization CRUD ───────────────────────────────────────────────
+
+
 @router.get("/", response_model=List[OrganizationOut])
 async def list_organizations(
     active_only: bool = True,
@@ -259,7 +301,9 @@ async def create_enterprise(
     org = await db.get(Organization, UUID(organization_id))
     if not org:
         raise HTTPException(status_code=404, detail="Организация не найдена")
-    
+
+    _assert_org_access(user, org.id)
+
     enterprise = Enterprise(
         name=body.name,
         address=body.address,
@@ -289,7 +333,9 @@ async def update_enterprise(
     enterprise = await db.get(Enterprise, UUID(enterprise_id))
     if not enterprise:
         raise HTTPException(status_code=404, detail="Предприятие не найдено")
-    
+
+    _assert_org_access(user, enterprise.organization_id)
+
     for field, value in body.model_dump(exclude_none=True).items():
         setattr(enterprise, field, value)
     
@@ -315,7 +361,9 @@ async def delete_enterprise(
     enterprise = await db.get(Enterprise, UUID(enterprise_id))
     if not enterprise:
         raise HTTPException(status_code=404, detail="Предприятие не найдено")
-    
+
+    _assert_org_access(user, enterprise.organization_id)
+
     # Проверка что нет подразделений
     result = await db.execute(
         select(func.count()).select_from(SubDepartment).where(SubDepartment.enterprise_id == enterprise.id)
@@ -372,7 +420,9 @@ async def create_department(
     ent = await db.get(Enterprise, UUID(enterprise_id))
     if not ent:
         raise HTTPException(status_code=404, detail="Предприятие не найдено")
-    
+
+    _assert_org_access(user, ent.organization_id)
+
     dept = SubDepartment(
         enterprise_id=UUID(enterprise_id),
         parent_id=UUID(body.parent_id) if body.parent_id else None,
@@ -404,7 +454,10 @@ async def update_department(
     dept = await db.get(SubDepartment, UUID(department_id))
     if not dept:
         raise HTTPException(status_code=404, detail="Подразделение не найдено")
-    
+
+    ent = await db.get(Enterprise, dept.enterprise_id)
+    _assert_org_access(user, ent.organization_id if ent else None)
+
     for field, value in body.model_dump(exclude_none=True).items():
         setattr(dept, field, value)
     
@@ -431,7 +484,10 @@ async def delete_department(
     dept = await db.get(SubDepartment, UUID(department_id))
     if not dept:
         raise HTTPException(status_code=404, detail="Подразделение не найдено")
-    
+
+    ent = await db.get(Enterprise, dept.enterprise_id)
+    _assert_org_access(user, ent.organization_id if ent else None)
+
     # Проверка что нет дочерних подразделений
     result = await db.execute(
         select(func.count()).select_from(SubDepartment).where(SubDepartment.parent_id == dept.id)

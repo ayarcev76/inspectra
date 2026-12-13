@@ -8,8 +8,7 @@ from uuid import UUID
 from .base import BaseRepository
 from ..models.inspection import (
     Inspection, InspectionChecklist, InspectionItemAnswer,
-    InspectionPhoto, InspectionAssignment, MonthlyPlan, MonthlyPlanItem,
-    Enterprise, SubDepartment,
+    InspectionPhoto, Enterprise, SubDepartment,
 )
 from ..core.constants import InspectionStatus
 
@@ -203,49 +202,6 @@ class PhotoRepository(BaseRepository[InspectionPhoto]):
             .where(InspectionPhoto.answer_id == answer_id)
         )
         return result.scalars().all()
-
-
-class AssignmentRepository(BaseRepository[InspectionAssignment]):
-    """Репозиторий для назначений."""
-
-    def __init__(self, session: AsyncSession):
-        super().__init__(session, InspectionAssignment)
-
-    async def get_by_inspector(
-        self,
-        inspector_id: UUID,
-        month: Optional[int] = None,
-        year: Optional[int] = None,
-    ) -> List[InspectionAssignment]:
-        """Получить назначения инспектора."""
-        stmt = select(InspectionAssignment).where(
-            InspectionAssignment.inspector_id == inspector_id
-        )
-        if month:
-            stmt = stmt.where(InspectionAssignment.month == month)
-        if year:
-            stmt = stmt.where(InspectionAssignment.year == year)
-        result = await self.session.execute(stmt.order_by(InspectionAssignment.created_at.desc()))
-        return result.scalars().all()
-
-
-class MonthlyPlanRepository(BaseRepository[MonthlyPlan]):
-    """Репозиторий для месячных планов."""
-
-    def __init__(self, session: AsyncSession):
-        super().__init__(session, MonthlyPlan)
-
-    async def get_with_items(
-        self, plan_id: UUID
-    ) -> Optional[MonthlyPlan]:
-        """Получить план с элементами."""
-        return await self.get_with_relations(plan_id, MonthlyPlan.items)
-
-    async def get_by_period(
-        self, year: int, month: int
-    ) -> Optional[MonthlyPlan]:
-        """Получить план по году и месяцу."""
-        return await self.get_by_fields(year=year, month=month)
 
 
 class EnterpriseRepository(BaseRepository[Enterprise]):

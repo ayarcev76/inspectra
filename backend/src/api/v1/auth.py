@@ -45,10 +45,12 @@ async def login(request: Request, body: LoginRequest, db: AsyncSession = Depends
     try:
         result = await get_auth_service(db).login(body.email, body.password)
     except ValueError as e:
-        # Сбрасываем лимит при неудачной попытке
-        if client_ip in login_limiter._attempts:
-            login_limiter._attempts[client_ip] = []
+        # Неудачная попытка: счётчик уже учтён в is_allowed().
+        # НЕ сбрасываем его — иначе защита от брутфорса отключается.
         raise HTTPException(status_code=401, detail=str(e))
+
+    # Успешный вход — сбрасываем счётчик попыток для этого IP
+    login_limiter._attempts.pop(client_ip, None)
 
     return {
         "access_token": result["access_token"],

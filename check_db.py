@@ -1,30 +1,13 @@
-import sys
-sys.path.insert(0, r'C:\Users\Александр\Inspectra\backend')
-
+import asyncio
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy import text
-import asyncio
 
-async def main():
-    engine = create_async_engine('postgresql+asyncpg://inspectra:inspectra_pass@localhost:5432/inspectra')
-    f = None
-    try:
-        f = open('C:/tmp/db_check.txt', 'w', encoding='utf-8')
-        async with engine.connect() as conn:
-            result = await conn.execute(text("SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'"))
-            n = result.scalar()
-            f.write('Tables: ' + str(n) + '\n')
-            if n > 0:
-                await conn.execute(text('DROP SCHEMA public CASCADE'))
-                await conn.execute(text('CREATE SCHEMA public'))
-                f.write('Dropped\n')
-                await conn.commit()
-    except Exception as e:
-        if f:
-            f.write('Error: ' + str(e) + '\n')
-    finally:
-        if f:
-            f.close()
-        await engine.dispose()
+async def check():
+    async with create_async_engine("postgresql+asyncpg://inspectra:inspectra123@localhost:5432/inspectra").begin() as conn:
+        result = await conn.execute(text("SELECT COUNT(*) FROM inspections"))
+        print('Count:', result.scalar_one())
+        result2 = await conn.execute(text("SELECT id, status, work_order_no, created_at FROM inspections LIMIT 5"))
+        for row in result2:
+            print('Row:', row)
 
-asyncio.run(main())
+asyncio.run(check())

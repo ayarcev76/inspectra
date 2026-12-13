@@ -7,6 +7,7 @@ export interface UserRoleEntry {
   user_id: string;
   enterprise_id: string | null;
   organization_id: string | null;
+  department_id: string | null;
   scope_level: UserScopeLevel;
   role: UserRole;
   created_at: string;

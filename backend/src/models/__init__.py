@@ -8,7 +8,7 @@ from .checklist import (
 )
 from .inspection import (
     Inspection, InspectionChecklist, InspectionItemAnswer, InspectionPhoto,
-    InspectionAssignment, MonthlyPlan, MonthlyPlanItem, Enterprise, SubDepartment,
+    Enterprise, SubDepartment,
 )
 
 __all__ = [
@@ -25,6 +25,5 @@ __all__ = [
     "ChecklistItemTimeEstimate", "ChecklistNormativeRef", "GlobalSafetyRule",
     # Inspections
     "Inspection", "InspectionChecklist", "InspectionItemAnswer", "InspectionPhoto",
-    "InspectionAssignment", "MonthlyPlan", "MonthlyPlanItem",
     "Enterprise", "SubDepartment",
 ]

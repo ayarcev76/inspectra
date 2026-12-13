@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import {
   Paper,
   Typography,
@@ -21,10 +21,17 @@ import {
   Divider,
   IconButton,
   CircularProgress,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
 } from '@mui/material';
-import { Search as SearchIcon, Add as AddIcon, Visibility as VisibilityIcon } from '@mui/icons-material';
-import { useInspections } from '@/hooks/useInspections';
+import { Delete as DeleteIcon, Edit as EditIcon } from '@mui/icons-material';
+import { Search as SearchIcon, Add as AddIcon } from '@mui/icons-material';
+import { useInspections, useIsAdmin, useDeleteInspection } from '@/hooks/useInspections';
 import { useNavigate } from 'react-router-dom';
+import { toastStore } from '@/stores/toastStore';
+import type { Inspection } from '@/types/inspection';
 
 const inspectionStatusMap: Record<string, { label: string; color: string }> = {
   draft: { label: 'Черновик', color: 'default' },
@@ -51,19 +58,49 @@ export default function InspectionsPage() {
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const isAdmin = useIsAdmin();
+
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [deletingInspectionId, setDeletingInspectionId] = useState<string | null>(null);
+
+  const deleteMutation = useDeleteInspection();
   const { data: inspections = [], isLoading, error } = useInspections(
     statusFilter !== 'all' ? { status: statusFilter as any } : undefined
   );
 
+  // Debug logging for InspectionsPage emptiness issue
+  useEffect(() => {
+    console.log('[InspectionsPage] data:', inspections.length, 'items, isLoading:', isLoading, 'error:', error);
+    if (inspections.length > 0) console.log('[InspectionsPage] first item:', inspections[0]);
+  }, [inspections, isLoading, error]);
+
   const filtered = inspections.filter((insp) => {
-    const matchesSearch =
-      insp.title?.toLowerCase().includes(search.toLowerCase()) ||
-      insp.description?.toLowerCase().includes(search.toLowerCase());
-    return matchesSearch;
+    if (!search) return true;
+    const searchLower = search.toLowerCase();
+    const inspNo = ((insp as any).inspection_no || '').toLowerCase();
+    const workOrder = ((insp as any).work_order_no || '').toLowerCase();
+    return inspNo.includes(searchLower) || workOrder.includes(searchLower);
   });
 
   const handleStatusChange = (e: SelectChangeEvent) => {
     setStatusFilter(e.target.value);
+  };
+
+  const handleDelete = (id: string) => {
+    setDeletingInspectionId(id);
+    setDeleteDialogOpen(true);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deletingInspectionId) return;
+    try {
+      await deleteMutation.mutateAsync(deletingInspectionId);
+      setDeleteDialogOpen(false);
+      setDeletingInspectionId(null);
+      toastStore.getState().addToast({ message: 'Инспекция удалена', type: 'success' });
+    } catch {
+      toastStore.getState().addToast({ message: 'Ошибка удаления', type: 'error' });
+    }
   };
 
   return (
@@ -130,36 +167,22 @@ export default function InspectionsPage() {
             <Table>
               <TableHead>
                 <TableRow>
-                  <TableCell>Название</TableCell>
-                  <TableCell>Тип</TableCell>
+                  <TableCell>№</TableCell>
                   <TableCell>Статус</TableCell>
-                  <TableCell>Дата</TableCell>
-                  <TableCell align="right">Балл</TableCell>
+                  <TableCell>Дата создания</TableCell>
+                  <TableCell>Источник</TableCell>
+                  <TableCell align="right">Оценка</TableCell>
                   <TableCell align="center">Нарушения</TableCell>
-                  <TableCell align="right">Действия</TableCell>
+                  <TableCell align="center">Действия</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
                 {filtered.map((insp) => (
                   <TableRow key={insp.id} hover>
                     <TableCell>
-                      <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                        {insp.title || 'Без названия'}
+                      <Typography variant="body2" sx={{ fontWeight: 500, fontFamily: 'monospace' }}>
+                        {(insp as any).inspection_no || '—'}
                       </Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        {insp.description?.slice(0, 60) || '—'}...
-                      </Typography>
-                    </TableCell>
-                    <TableCell>
-                      <Chip
-                        label={
-                          (insp.checklist_types as string[] | undefined)?.[0]
-                            ? inspectionTypeMap[(insp.checklist_types as string[])[0]]?.label
-                            : '—'
-                        }
-                        size="small"
-                        variant="outlined"
-                      />
                     </TableCell>
                     <TableCell>
                       <Chip
@@ -171,10 +194,24 @@ export default function InspectionsPage() {
                     </TableCell>
                     <TableCell>
                       <Typography variant="body2" color="text.secondary">
-                        {insp.started_at
-                          ? new Date(insp.started_at).toLocaleDateString('ru-RU')
+                        {insp.created_at
+                          ? new Date(insp.created_at).toLocaleString('ru-RU', {
+                              day: '2-digit',
+                              month: '2-digit',
+                              year: 'numeric',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })
                           : '—'}
                       </Typography>
+                    </TableCell>
+                    <TableCell>
+                      <Chip
+                        label={(insp as any).source === 'mobile' ? 'Мобильное' : (insp as any).source === 'web' ? 'Веб' : '—'}
+                        size="small"
+                        variant="outlined"
+                        color={(insp as any).source === 'mobile' ? 'secondary' : 'default'}
+                      />
                     </TableCell>
                     <TableCell align="right">
                       {(insp as any).score != null ? (
@@ -211,10 +248,15 @@ export default function InspectionsPage() {
                         </Typography>
                       )}
                     </TableCell>
-                    <TableCell align="right">
+                    <TableCell align="center">
                       <IconButton size="small" onClick={() => navigate(`/inspections/${insp.id}`)}>
-                        <VisibilityIcon fontSize="small" />
+                        <EditIcon fontSize="small" />
                       </IconButton>
+                      {isAdmin && (
+                        <IconButton size="small" onClick={() => handleDelete(insp.id)} color="error">
+                          <DeleteIcon fontSize="small" />
+                        </IconButton>
+                      )}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -232,6 +274,25 @@ export default function InspectionsPage() {
           </TableContainer>
         )}
       </Paper>
+
+      {/* Delete Dialog */}
+      <Dialog open={deleteDialogOpen} onClose={() => setDeleteDialogOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>Удалить инспекцию?</DialogTitle>
+        <DialogContent>
+          <Typography>Это действие нельзя отменить. Все данные инспекции будут удалены.</Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDeleteDialogOpen(false)}>Отмена</Button>
+          <Button
+            onClick={handleConfirmDelete}
+            variant="contained"
+            color="error"
+            disabled={deleteMutation.isPending}
+          >
+            {deleteMutation.isPending ? 'Удаление...' : 'Удалить'}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 }

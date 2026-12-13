@@ -139,6 +139,32 @@ class ChecklistUpdate(BaseModel):
     is_active: Optional[bool] = None
 
 
+# === Update Full Schemas (for nested update endpoint) ===
+
+class ChecklistItemUpdateData(BaseModel):
+    question: Optional[str] = None
+    order_index: Optional[int] = None
+    category: Optional[str] = None
+    normative_refs: Optional[List["NormativeRefCreate"]] = []
+    flags: Optional["ItemFlagsCreate"] = None
+    time_estimate: Optional["TimeEstimateCreate"] = None
+
+
+class ChecklistSectionUpdateData(BaseModel):
+    name: str
+    order_index: int = 0
+    description: Optional[str] = None
+    items: List[ChecklistItemUpdateData] = []
+
+
+class ChecklistUpdateFull(BaseModel):
+    name: Optional[str] = None
+    type_code: Optional[str] = None
+    is_active: Optional[bool] = None
+    enterprise_id: Optional[str] = None
+    sections: Optional[List[ChecklistSectionUpdateData]] = []
+
+
 class ChecklistListResponse(BaseModel):
     total: int
     skip: int

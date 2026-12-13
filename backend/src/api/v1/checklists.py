@@ -18,6 +18,7 @@ from ...schemas.checklist import (
     NormativeRefCreate, ItemFlagsCreate, TimeEstimateCreate,
     GlobalSafetyRuleCreate, GlobalSafetyRuleUpdate, GlobalSafetyRuleOut,
     GlobalSafetyRuleListResponse,
+    ChecklistUpdateFull,
 )
 
 router = APIRouter(prefix="/checklists")
@@ -414,7 +415,7 @@ async def create_checklist(
 @router.put("/{checklist_id}", response_model=dict)
 async def update_checklist(
     checklist_id: str,
-    body: dict,
+    body: ChecklistUpdateFull,
     db: AsyncSession = Depends(get_db),
     user: any = Depends(get_current_user),
 ):
@@ -423,12 +424,14 @@ async def update_checklist(
         raise HTTPException(status_code=404, detail="Шаблон чек-листа не найден")
 
     # Update checklist fields
-    for field in ("name", "type_code", "is_active", "enterprise_id"):
-        if field in body:
-            value = body[field]
-            if field == "enterprise_id" and value:
-                value = UUID(value)
-            setattr(checklist, field, value)
+    if body.name is not None:
+        checklist.name = body.name
+    if body.type_code is not None:
+        checklist.type_code = body.type_code
+    if body.is_active is not None:
+        checklist.is_active = body.is_active
+    if body.enterprise_id is not None:
+        checklist.enterprise_id = UUID(body.enterprise_id)
 
     # Delete old sections and their children
     sections_result = await db.execute(
@@ -463,54 +466,54 @@ async def update_checklist(
     await db.flush()
 
     # Create new sections/items
-    if "sections" in body:
-        for section_data in body["sections"]:
+    if body.sections:
+        for section_data in body.sections:
             section = ChecklistSection(
                 checklist_id=checklist.id,
-                name=section_data["name"],
-                order_index=section_data.get("order_index", 0),
-                description=section_data.get("description"),
+                name=section_data.name,
+                order_index=section_data.order_index,
+                description=section_data.description,
             )
             db.add(section)
             await db.flush()
 
-            for item_data in section_data.get("items", []):
+            for item_data in section_data.items:
                 item = ChecklistItem(
                     section_id=section.id,
-                    question=item_data["question"],
-                    order_index=item_data.get("order_index", 0),
-                    category=item_data.get("category"),
+                    question=item_data.question or "",
+                    order_index=item_data.order_index if item_data.order_index is not None else 0,
+                    category=item_data.category,
                 )
                 db.add(item)
                 await db.flush()
 
-                if item_data.get("normative_refs"):
-                    for ref_data in item_data["normative_refs"]:
+                if item_data.normative_refs:
+                    for ref_data in item_data.normative_refs:
                         ref = ChecklistNormativeRef(
                             item_id=item.id,
-                            normative_doc=ref_data["normative_doc"],
-                            normative_clause=ref_data["normative_clause"],
-                            normative_text=ref_data.get("normative_text"),
+                            normative_doc=ref_data.normative_doc,
+                            normative_clause=ref_data.normative_clause,
+                            normative_text=ref_data.normative_text,
                         )
                         db.add(ref)
 
-                if item_data.get("flags"):
+                if item_data.flags:
                     flags = ChecklistItemFlags(
                         item_id=item.id,
-                        stop_work=item_data["flags"].get("stop_work", False),
-                        gross_violation=item_data["flags"].get("gross_violation", False),
-                        safety_rule_id=item_data["flags"].get("safety_rule_id"),
-                        photo_required_yes=item_data["flags"].get("photo_required_yes", False),
-                        photo_required_no=item_data["flags"].get("photo_required_no", False),
-                        allow_na=item_data["flags"].get("allow_na", False),
+                        stop_work=item_data.flags.stop_work,
+                        gross_violation=item_data.flags.gross_violation,
+                        safety_rule_id=item_data.flags.safety_rule_id,
+                        photo_required_yes=item_data.flags.photo_required_yes,
+                        photo_required_no=item_data.flags.photo_required_no,
+                        allow_na=item_data.flags.allow_na,
                     )
                     db.add(flags)
 
-                if item_data.get("time_estimate"):
+                if item_data.time_estimate:
                     te = ChecklistItemTimeEstimate(
                         item_id=item.id,
-                        estimated_seconds=item_data["time_estimate"].get("estimated_seconds", 15),
-                        weight=item_data["time_estimate"].get("weight", 1.0),
+                        estimated_seconds=item_data.time_estimate.estimated_seconds,
+                        weight=item_data.time_estimate.weight,
                     )
                     db.add(te)
 

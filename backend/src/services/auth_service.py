@@ -2,7 +2,7 @@
 
 from datetime import datetime, timezone, timedelta
 from typing import Optional, Tuple, List, Dict, Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from jose import jwt
 
@@ -83,17 +83,20 @@ class AuthService:
         """Вычислить scope пользователя из его ролей.
 
         Возвращает (scope_level, organization_id, enterprise_id).
+
+        Административный scope выдаётся ТОЛЬКО при наличии роли 'admin'.
+        Роль с неадминистративным именем никогда не получает scope 'admin',
+        даже если в БД у неё случайно проставлен scope_level='admin'.
         """
-        scope_level = "admin"
+        scope_level = "department"
         organization_id: str | None = None
         enterprise_id: str | None = None
 
         for ur in user.user_roles:
             if not hasattr(ur, 'scope_level'):
                 continue
-            if ur.scope_level == "admin":
-                scope_level = "admin"
-                break
+            if ur.role == "admin":
+                return "admin", None, None
             if ur.scope_level == "organization" and not organization_id:
                 scope_level = "organization"
                 organization_id = str(ur.organization_id) if ur.organization_id else None

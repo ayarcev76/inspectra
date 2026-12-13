@@ -70,7 +70,6 @@ async def get_all_settings(
     _admin = Depends(get_admin_user),
 ):
     await _ensure_default_settings(db)
-    await db.commit()
 
     result = await db.execute(
         select(SystemSetting).order_by(SystemSetting.key)
@@ -125,7 +124,8 @@ async def update_setting(
 
     setting.value = _resolve_value(new_value, setting.setting_type)
 
-    await db.commit()
+    # flush сохраняет изменение в БД до refresh, иначе refresh перетрёт его
+    await db.flush()
     await db.refresh(setting)
 
     return _setting_to_dict(setting)
@@ -158,8 +158,7 @@ async def update_settings_bulk(
         setting.value = _resolve_value(v, setting.setting_type)
         updated.append(setting)
 
-    await db.commit()
-
+    await db.flush()
     for s in updated:
         await db.refresh(s)
 

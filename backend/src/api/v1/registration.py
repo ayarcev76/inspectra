@@ -202,10 +202,12 @@ async def approve_registration_request(
     await db.flush()
     await db.refresh(user)
 
-    # Назначаем роль inspector по умолчанию
+    # Назначаем роль inspector по умолчанию с НЕадминистративным scope.
+    # scope 'admin' выдаётся только роли 'admin' — иначе это эскалация привилегий.
     role_entry = UserRoleEntry(
         user_id=user.id,
         role="inspector",
+        scope_level="department",
     )
     db.add(role_entry)
     await db.flush()
@@ -213,15 +215,27 @@ async def approve_registration_request(
     # Обновляем заявку
     req.status = "approved"
     req.approved_by_id = admin_user.id
-    req.approved_at = datetime.utcnow().isoformat()
+    req.approved_at = datetime.utcnow()
 
     await db.commit()
 
     # Автоматически авторизуем нового пользователя
     primary_role = "inspector"
     token_response = {
-        "access_token": create_access_token({"sub": str(user.id), "role": primary_role}),
-        "refresh_token": create_refresh_token({"sub": str(user.id)}),
+        "access_token": create_access_token({
+            "sub": str(user.id),
+            "roles": [primary_role],
+            "scope_level": "department",
+            "organization_id": None,
+            "enterprise_id": None,
+        }),
+        "refresh_token": create_refresh_token({
+            "sub": str(user.id),
+            "roles": [primary_role],
+            "scope_level": "department",
+            "organization_id": None,
+            "enterprise_id": None,
+        }),
         "user": {
             "id": str(user.id),
             "email": user.email,

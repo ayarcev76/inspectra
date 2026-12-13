@@ -1,6 +1,12 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getInspections, getInspectionById, createInspection, updateInspection, deleteInspection } from '@/api/inspections';
 import type { Inspection, InspectionCreate, InspectionStatus } from '@/types/inspection';
+import { authStore } from '@/stores/authStore';
+
+export function useIsAdmin(): boolean {
+  const { user } = authStore();
+  return user?.user_roles?.some(r => r.role === 'admin') ?? false;
+}
 
 // Keys
 const inspectionsKeys = {

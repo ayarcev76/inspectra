@@ -25,6 +25,7 @@ class UserRoleEntry(Base, UUIDMixin, TimestampMixin):
     user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
     enterprise_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     organization_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("organizations.id"), nullable=True)
+    department_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("sub_departments.id"), nullable=True)
     scope_level: Mapped[str] = mapped_column(pg_enum(UserScopeLevel), default=UserScopeLevel.ADMIN, nullable=False)
     role: Mapped[str] = mapped_column(pg_enum(UserRole), nullable=False)
     

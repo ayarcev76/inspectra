@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
+from sqlalchemy.orm import selectinload
 from typing import List, Optional, Any
 from uuid import UUID
 from datetime import datetime, timedelta
@@ -8,8 +9,7 @@ from datetime import datetime, timedelta
 from ...core.dependencies import get_db
 from ...api.deps import get_current_user
 from ...models.inspection import (
-    Inspection, InspectionItemAnswer, InspectionPhoto,
-    InspectionAssignment, MonthlyPlan, MonthlyPlanItem,
+    Inspection, InspectionChecklist, InspectionItemAnswer, InspectionPhoto,
 )
 from ...models.checklist import ChecklistItem, ChecklistNormativeRef
 from ...core.constants import AnswerStatus
@@ -37,6 +37,9 @@ async def get_weekly_report(
         select(Inspection).where(
             Inspection.started_at >= start_date,
             Inspection.started_at <= end_date,
+        ).options(
+            selectinload(Inspection.checklists)
+            .selectinload(InspectionChecklist.answers)
         )
     )
     inspections = result.scalars().all()
@@ -136,6 +139,9 @@ async def get_inspector_monthly_report(
             Inspection.primary_inspector_id == UUID(inspector_id),
             Inspection.started_at >= start_date,
             Inspection.started_at <= end_date,
+        ).options(
+            selectinload(Inspection.checklists)
+            .selectinload(InspectionChecklist.answers)
         )
     )
     inspections = result.scalars().all()
@@ -199,21 +205,15 @@ async def get_dashboard_summary(
     )
     recent_inspections = result.scalars().all()
 
-    # Назначения по статусам
-    result = await db.execute(
-        select(InspectionAssignment.status, func.count(InspectionAssignment.id))
-        .group_by(InspectionAssignment.status)
-    )
-    assignment_stats = dict(result.all())
-
     return {
         "inspections_by_status": status_stats,
-        "assignments_by_status": assignment_stats,
         "recent_inspections": [
             {
                 "id": str(i.id),
                 "status": i.status,
                 "created_at": str(i.created_at),
+                "inspection_no": i.inspection_no,
+                "score": i.score,
                 "enterprise_id": str(i.enterprise_id),
             }
             for i in recent_inspections

@@ -3,68 +3,10 @@ from typing import Optional, List, Any
 from uuid import UUID
 from datetime import datetime
 
-
-# === Inspection ===
-
-class InspectionCreate(BaseModel):
-    enterprise_id: str
-    department_id: Optional[str] = None
-    primary_inspector_id: str
-    secondary_inspector_id: Optional[str] = None
-    work_order_no: Optional[str] = None
-    checklist_types: List[str]
-    source: Optional[str] = "web"
+from .checklist import NormativeRefOut, ItemFlagsOut, TimeEstimateOut
 
 
-class InspectionUpdate(BaseModel):
-    status: Optional[str] = None
-    department_id: Optional[str] = None
-    secondary_inspector_id: Optional[str] = None
-
-
-class InspectionOut(BaseModel):
-    id: UUID
-    enterprise_id: UUID
-    department_id: Optional[UUID] = None
-    primary_inspector_id: UUID
-    secondary_inspector_id: Optional[UUID] = None
-    work_order_no: Optional[str] = None
-    checklist_types: List[str]
-    status: str
-    started_at: Optional[datetime] = None
-    completed_at: Optional[datetime] = None
-    submitted_at: Optional[datetime] = None
-    created_at: datetime
-    score: Optional[int] = Field(default=None)
-    violations_count: Optional[int] = Field(default=None)
-    source: Optional[str] = None
-
-    model_config = {"from_attributes": True}
-
-
-class InspectionListResponse(BaseModel):
-    total: int
-    skip: int
-    limit: int
-    items: List[InspectionOut]
-
-
-# === Inspection Checklist ===
-
-class InspectionChecklistOut(BaseModel):
-    id: UUID
-    inspection_id: UUID
-    checklist_id: UUID
-    checklist_type_code: str
-    status: str
-    started_at: Optional[datetime] = None
-    completed_at: Optional[datetime] = None
-    answers: List[Any] = []
-
-    model_config = {"from_attributes": True}
-
-
-# === Item Answer ===
+# === Item Answer Create (must be before AnswerSaveRequest) ===
 
 class InspectionItemAnswerCreate(BaseModel):
     checklist_item_id: str
@@ -77,6 +19,8 @@ class InspectionItemAnswerBulkCreate(BaseModel):
     inspection_checklist_id: str
     answers: List[InspectionItemAnswerCreate]
 
+
+# === Item Answer Out (must be before InspectionChecklistOut) ===
 
 class InspectionItemAnswerOut(BaseModel):
     id: UUID
@@ -93,6 +37,50 @@ class InspectionItemAnswerOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+# === Checklist Filler Schemas ===
+
+class ChecklistQuestionOut(BaseModel):
+    item_id: UUID
+    section_name: str
+    section_order: int
+    question: str
+    order_index: int
+    item_number: Optional[str] = None
+    category: Optional[str] = None
+    flags: Optional[ItemFlagsOut] = None
+    normative_refs: List[NormativeRefOut] = []
+    time_estimate: Optional[TimeEstimateOut] = None
+    answer: Optional[InspectionItemAnswerOut] = None
+
+
+class SectionGroupOut(BaseModel):
+    section_id: UUID
+    section_name: str
+    order_index: int
+    description: Optional[str] = None
+    questions: List[ChecklistQuestionOut] = []
+
+
+class ChecklistQuestionsOut(BaseModel):
+    checklist_id: UUID
+    checklist_type_code: str
+    checklist_name: str
+    sections: List[SectionGroupOut] = []
+
+
+class AnswerSaveRequest(BaseModel):
+    inspection_checklist_id: UUID
+    answers: List[InspectionItemAnswerCreate]
+
+
+class AnswerSaveResponse(BaseModel):
+    score: int
+    violations_count: int
+    answered_count: int
+    total_count: int
+    warnings: List[str] = []
+
+
 # === Photo ===
 
 class PhotoOut(BaseModel):
@@ -107,81 +95,65 @@ class PhotoOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
-# === Assignment ===
+# === Inspection Checklist (must be before InspectionOut) ===
 
-class InspectionAssignmentCreate(BaseModel):
-    inspector_id: str
-    enterprise_id: str
-    department_id: Optional[str] = None
-    checklist_type: str
-    planned_count: int = Field(gt=0)
-    month: int
-    year: int
-
-    model_config = {"populate_by_name": True}
-
-
-class InspectionAssignmentUpdate(BaseModel):
-    planned_count: Optional[int] = None
-    completed_count: Optional[int] = None
-    status: Optional[str] = None
-
-
-class InspectionAssignmentOut(BaseModel):
+class InspectionChecklistOut(BaseModel):
     id: UUID
-    inspection_id: Optional[UUID] = None
-    inspector_id: UUID
-    enterprise_id: UUID
-    department_id: Optional[UUID] = None
+    inspection_id: UUID
+    checklist_id: Optional[UUID] = None
     checklist_type_code: str
-    planned_count: int
-    completed_count: int
     status: str
-    month: int
-    year: int
-    created_at: datetime
+    started_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
+    answers: List[InspectionItemAnswerOut] = []
+    checklist_name: Optional[str] = None
 
     model_config = {"from_attributes": True}
 
 
-class AssignmentListResponse(BaseModel):
+# === Inspection ===
+
+class InspectionCreate(BaseModel):
+    enterprise_id: str
+    department_id: Optional[str] = None
+    checklist_types: List[str]
+    workplace: Optional[str] = None
+    source: Optional[str] = "web"
+
+
+class InspectionUpdate(BaseModel):
+    status: Optional[str] = None
+    department_id: Optional[str] = None
+    workplace: Optional[str] = None
+    source: Optional[str] = None
+
+
+class InspectionOut(BaseModel):
+    id: UUID
+    inspection_no: Optional[str] = None
+    enterprise_id: UUID
+    department_id: Optional[UUID] = None
+    primary_inspector_id: UUID
+    checklist_types: List[str]
+    status: str
+    started_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
+    submitted_at: Optional[datetime] = None
+    created_at: datetime
+    score: Optional[int] = Field(default=None)
+    violations_count: Optional[int] = Field(default=None)
+    source: Optional[str] = None
+    workplace: Optional[str] = None
+    checklists: List[InspectionChecklistOut] = []
+
+    model_config = {"from_attributes": True}
+
+
+class InspectionListResponse(BaseModel):
     total: int
     skip: int
     limit: int
-    items: List[Any]
-
-
-# === Monthly Plan ===
-
-class MonthlyPlanItemCreate(BaseModel):
-    checklist_type: str
-    planned_count: int = Field(gt=0)
-
-
-class MonthlyPlanCreate(BaseModel):
-    year: int
-    month: int
-    items: List[MonthlyPlanItemCreate]
-
-
-class MonthlyPlanItemOut(BaseModel):
-    id: UUID
-    plan_id: UUID
-    checklist_type_code: str
-    planned_count: int
-
-    model_config = {"from_attributes": True}
-
-
-class MonthlyPlanOut(BaseModel):
-    id: UUID
-    year: int
-    month: int
-    status: str
-    created_at: datetime
-    items: List[Any] = []
-
-    model_config = {"from_attributes": True}
+    items: List[InspectionOut]
 
 
 # === Enterprise ===
@@ -189,24 +161,17 @@ class MonthlyPlanOut(BaseModel):
 class EnterpriseCreate(BaseModel):
     name: str
     address: Optional[str] = None
-    organization_id: Optional[str] = None
 
 
 class EnterpriseUpdate(BaseModel):
     name: Optional[str] = None
     address: Optional[str] = None
-    is_active: Optional[bool] = None
-    coordinator_id: Optional[str] = None
-    organization_id: Optional[str] = None
 
 
 class EnterpriseOut(BaseModel):
     id: UUID
     name: str
     address: Optional[str] = None
-    is_active: bool
-    organization_id: Optional[UUID] = None
-    created_at: datetime
 
     model_config = {"from_attributes": True}
 
@@ -214,24 +179,23 @@ class EnterpriseOut(BaseModel):
 # === SubDepartment ===
 
 class SubDepartmentCreate(BaseModel):
+    name: str
     enterprise_id: str
     parent_id: Optional[str] = None
-    name: str
     order_index: int = 0
 
 
 class SubDepartmentUpdate(BaseModel):
     name: Optional[str] = None
+    parent_id: Optional[str] = None
     order_index: Optional[int] = None
-    is_active: Optional[bool] = None
 
 
 class SubDepartmentOut(BaseModel):
     id: UUID
+    name: str
     enterprise_id: UUID
     parent_id: Optional[UUID] = None
-    name: str
     order_index: int
-    is_active: bool
 
     model_config = {"from_attributes": True}

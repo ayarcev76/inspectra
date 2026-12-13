@@ -1,4 +1,8 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+from sqlalchemy import select
+from ...core.dependencies import get_db
+from ...models.inspection import Enterprise
+from ...api.deps import get_current_user
 from . import auth, users, checklists, inspections, media, reports, registration, settings, organizations, checklist_types
 
 router = APIRouter(prefix="/api/v1")
@@ -13,3 +17,30 @@ router.include_router(reports.router, tags=["reports"])
 router.include_router(registration.router, tags=["registration"])
 router.include_router(settings.router, tags=["settings"])
 router.include_router(organizations.router, tags=["organizations"])
+
+
+# ── Global enterprises alias: GET /enterprises/ ─────────────────────
+
+@router.get("/enterprises/", tags=["enterprises"])
+async def list_all_enterprises_alias(
+    active_only: bool = True,
+    db=Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Список всех предприятий (алиас для /organizations/enterprises)."""
+    stmt = select(Enterprise)
+    if active_only:
+        stmt = stmt.where(Enterprise.is_active == True)
+    stmt = stmt.order_by(Enterprise.name)
+    result = await db.execute(stmt)
+    enterprises = result.scalars().all()
+    return [
+        {
+            "id": str(e.id),
+            "name": e.name,
+            "address": e.address,
+            "is_active": e.is_active,
+            "organization_id": str(e.organization_id) if e.organization_id else None,
+        }
+        for e in enterprises
+    ]

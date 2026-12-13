@@ -1,33 +1,88 @@
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from typing import List, Any
 from uuid import UUID
 from datetime import datetime, timezone
+from sqlalchemy.orm import selectinload
 
 from ...core.dependencies import get_db
 from ...api.deps import get_current_user
 from ...models.inspection import (
     Inspection, InspectionChecklist, InspectionItemAnswer, InspectionPhoto,
-    InspectionAssignment, MonthlyPlan, MonthlyPlanItem, Enterprise, SubDepartment
+    Enterprise, SubDepartment
 )
-from ...models.checklist import Checklist
+from ...models.checklist import Checklist, ChecklistSection, ChecklistItem, ChecklistNormativeRef, ChecklistItemFlags, ChecklistItemTimeEstimate
 from ...core.constants import InspectionStatus, AnswerStatus, NAType, InspectionSource
 from ...schemas.inspection import (
     InspectionCreate, InspectionUpdate, InspectionOut, InspectionListResponse,
     InspectionItemAnswerCreate, InspectionItemAnswerBulkCreate,
     InspectionItemAnswerOut, PhotoOut,
-    InspectionAssignmentCreate, InspectionAssignmentUpdate,
-    InspectionAssignmentOut, AssignmentListResponse,
-    MonthlyPlanCreate, MonthlyPlanOut, MonthlyPlanItemOut,
     EnterpriseCreate, EnterpriseUpdate, EnterpriseOut,
     SubDepartmentCreate, SubDepartmentUpdate, SubDepartmentOut,
+    ChecklistQuestionsOut, SectionGroupOut, ChecklistQuestionOut,
+    AnswerSaveRequest, AnswerSaveResponse,
 )
+from .organizations import router as organizations_router
 
 router = APIRouter(prefix="/inspections")
 
 
-@router.get("/", response_model=InspectionListResponse)
+def _answer_to_dict(a):
+    """Convert InspectionItemAnswer ORM object to dict."""
+    return {
+        "id": str(a.id),
+        "inspection_checklist_id": str(a.inspection_checklist_id),
+        "checklist_item_id": str(a.checklist_item_id),
+        "status": a.status,
+        "na_subtype": a.na_subtype,
+        "comment": a.comment,
+        "answered_at": a.answered_at.isoformat() if a.answered_at else None,
+        "is_offline": a.is_offline,
+        "synced_at": a.synced_at.isoformat() if a.synced_at else None,
+        "photos": [],
+    }
+
+
+def _ic_to_dict(ic):
+    """Convert InspectionChecklist ORM object to dict."""
+    return {
+        "id": str(ic.id),
+        "inspection_id": str(ic.inspection_id),
+        "checklist_id": str(ic.checklist_id) if ic.checklist_id else None,
+        "checklist_type_code": ic.checklist_type_code,
+        "checklist_name": getattr(ic, "checklist_name", None),
+        "status": ic.status,
+        "started_at": ic.started_at.isoformat() if ic.started_at else None,
+        "completed_at": ic.completed_at.isoformat() if ic.completed_at else None,
+        "answers": [_answer_to_dict(a) for a in ic.answers or []],
+    }
+
+
+def _inspection_to_dict(inspection):
+    """Convert Inspection ORM object to dict."""
+    return {
+        "id": str(inspection.id),
+        "enterprise_id": str(inspection.enterprise_id),
+        "department_id": str(inspection.department_id) if inspection.department_id else None,
+        "primary_inspector_id": str(inspection.primary_inspector_id),
+        "inspection_no": inspection.inspection_no,
+        "workplace": inspection.workplace,
+        "checklist_types": list(inspection.checklist_types) if inspection.checklist_types else [],
+        "status": inspection.status,
+        "started_at": inspection.started_at.isoformat() if inspection.started_at else None,
+        "completed_at": inspection.completed_at.isoformat() if inspection.completed_at else None,
+        "submitted_at": inspection.submitted_at.isoformat() if inspection.submitted_at else None,
+        "created_at": inspection.created_at.isoformat() if inspection.created_at else None,
+        "score": inspection.score,
+        "violations_count": inspection.violations_count,
+        "source": inspection.source,
+        "checklists": [_ic_to_dict(c) for c in inspection.checklists],
+    }
+
+
+@router.get("/")
 async def list_inspections(
     skip: int = 0,
     limit: int = 100,
@@ -38,7 +93,14 @@ async def list_inspections(
     user: Any = Depends(get_current_user),
 ):
     """Список инспекций с фильтрацией."""
-    stmt = select(Inspection)
+    stmt = (
+        select(Inspection)
+        .options(
+            selectinload(Inspection.checklists)
+            .selectinload(InspectionChecklist.answers)
+            .selectinload(InspectionItemAnswer.photos),
+        )
+    )
     count_stmt = select(func.count()).select_from(Inspection)
 
     if status:
@@ -58,19 +120,122 @@ async def list_inspections(
     result = await db.execute(stmt)
     inspections = result.scalars().all()
 
-    return {"total": total, "skip": skip, "limit": limit, "items": list(inspections)}
+    return JSONResponse(content={"total": total, "skip": skip, "limit": limit, "items": [_inspection_to_dict(i) for i in inspections]})
 
 
-# === Helper: serialize inspection to dict for manual responses ===
-def _inspection_to_dict(inspection) -> dict:
-    """Serialize Inspection ORM object to dict for JSON response."""
-    return {
+@router.get("/{inspection_id}")
+async def get_inspection(
+    inspection_id: str,
+    db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
+):
+    """Получить инспекцию по ID."""
+    stmt = (
+        select(Inspection)
+        .options(
+            selectinload(Inspection.checklists)
+            .selectinload(InspectionChecklist.answers)
+            .selectinload(InspectionItemAnswer.photos),
+        )
+        .where(Inspection.id == UUID(inspection_id))
+    )
+    result = await db.execute(stmt)
+    inspection = result.scalar_one_or_none()
+    if not inspection:
+        raise HTTPException(status_code=404, detail="Инспекция не найдена")
+
+    # Load template data for each checklist and enrich answers
+    enriched_checklists = []
+    for ic in inspection.checklists:
+        # Find active template for this checklist type
+        template_stmt = (
+            select(Checklist)
+            .where(Checklist.type_code == ic.checklist_type_code)
+            .order_by(Checklist.version.desc())
+            .limit(1)
+        )
+        template = (await db.execute(template_stmt)).scalar_one_or_none()
+        ic.checklist_name = template.name if template else None
+
+        # Enrich answers with question text and normative_refs from template
+        if template:
+            # Load template sections with items
+            sections_stmt = (
+                select(ChecklistSection)
+                .where(ChecklistSection.checklist_id == template.id)
+                .options(selectinload(ChecklistSection.items))
+                .order_by(ChecklistSection.order_index)
+            )
+            sections = (await db.execute(sections_stmt)).scalars().all()
+
+            # Load normative_refs for all items
+            item_ids = [item.id for section in sections for item in section.items]
+            nr_by_item: dict = {}
+            if item_ids:
+                nr_result = await db.execute(
+                    select(ChecklistNormativeRef).where(ChecklistNormativeRef.item_id.in_(item_ids))
+                )
+                for nr in nr_result.scalars().all():
+                    nr_by_item.setdefault(nr.item_id, []).append({
+                        "normative_doc": nr.normative_doc,
+                        "normative_clause": nr.normative_clause,
+                        "normative_text": nr.normative_text,
+                    })
+
+            # Load flags for all items
+            fl_by_item: dict = {}
+            if item_ids:
+                fl_result = await db.execute(
+                    select(ChecklistItemFlags).where(ChecklistItemFlags.item_id.in_(item_ids))
+                )
+                for r in fl_result.scalars().all():
+                    fl_by_item[r.item_id] = {
+                        "stop_work": r.stop_work,
+                        "gross_violation": r.gross_violation,
+                        "safety_rule_id": str(r.safety_rule_id) if r.safety_rule_id else None,
+                        "photo_required_yes": r.photo_required_yes,
+                        "photo_required_no": r.photo_required_no,
+                        "allow_na": r.allow_na,
+                    }
+
+            # Build item lookup + нумерация пунктов вида "<раздел>.<пункт>" (1.1)
+            item_by_id: dict = {}
+            number_by_item: dict = {}
+            for sec_idx, section in enumerate(sections, start=1):
+                for item_idx, item in enumerate(
+                    sorted(section.items, key=lambda x: x.order_index), start=1
+                ):
+                    item_by_id[item.id] = item
+                    number_by_item[item.id] = f"{sec_idx}.{item_idx}"
+
+            # Enrich answers
+            enriched_answers = []
+            for answer in (ic.answers or []):
+                enriched = _answer_to_dict(answer)
+                item = item_by_id.get(answer.checklist_item_id)
+                if item:
+                    enriched["question"] = item.question
+                    enriched["item_number"] = number_by_item.get(answer.checklist_item_id)
+                    enriched["normative_refs"] = nr_by_item.get(answer.checklist_item_id, [])
+                    enriched["flags"] = fl_by_item.get(answer.checklist_item_id)
+                enriched_answers.append(enriched)
+        else:
+            # Нет шаблона — отдаём ответы без обогащения
+            enriched_answers = [_answer_to_dict(a) for a in (ic.answers or [])]
+
+        # Не присваиваем список словарей в ORM-связь ic.answers —
+        # это ломает SQLAlchemy ('dict' object has no attribute '_sa_instance_state').
+        checklist_dict = _ic_to_dict(ic)
+        checklist_dict["answers"] = enriched_answers
+        enriched_checklists.append(checklist_dict)
+
+    return JSONResponse(content={
         "id": str(inspection.id),
         "enterprise_id": str(inspection.enterprise_id),
         "department_id": str(inspection.department_id) if inspection.department_id else None,
         "primary_inspector_id": str(inspection.primary_inspector_id),
-        "secondary_inspector_id": str(inspection.secondary_inspector_id) if inspection.secondary_inspector_id else None,
-        "work_order_no": inspection.work_order_no,
+        "inspection_no": inspection.inspection_no,
+        "workplace": inspection.workplace,
         "checklist_types": list(inspection.checklist_types) if inspection.checklist_types else [],
         "status": inspection.status,
         "started_at": inspection.started_at.isoformat() if inspection.started_at else None,
@@ -80,20 +245,8 @@ def _inspection_to_dict(inspection) -> dict:
         "score": inspection.score,
         "violations_count": inspection.violations_count,
         "source": inspection.source,
-    }
-
-
-@router.get("/{inspection_id}", response_model=InspectionOut)
-async def get_inspection(
-    inspection_id: str,
-    db: AsyncSession = Depends(get_db),
-    user: Any = Depends(get_current_user),
-):
-    """Получить инспекцию по ID."""
-    inspection = await db.get(Inspection, UUID(inspection_id))
-    if not inspection:
-        raise HTTPException(status_code=404, detail="Инспекция не найдена")
-    return inspection
+        "checklists": enriched_checklists,
+    })
 
 
 def _inspection_checklist_to_dict(ic) -> dict:
@@ -108,30 +261,70 @@ def _inspection_checklist_to_dict(ic) -> dict:
     }
 
 
-@router.post("/", response_model=InspectionOut, status_code=201)
+@router.post("/", status_code=201)
 async def create_inspection(
     body: InspectionCreate,
     db: AsyncSession = Depends(get_db),
     user: Any = Depends(get_current_user),
 ):
     """Создать инспекцию."""
+    # Генерируем номер ДО добавления в сессию (autoflush бросает IntegrityError)
+    # Ищем максимальный номер в текущем году, а не последнюю запись
+    year = datetime.now(timezone.utc).year
+    prefix = f"INS-{year}-"
+    
+    last = await db.execute(
+        select(Inspection.inspection_no)
+        .where(Inspection.inspection_no.like(f"{prefix}%"))
+        .order_by(Inspection.inspection_no.desc())
+        .limit(1)
+    )
+    last_no = last.scalar_one_or_none()
+    
+    if last_no:
+        num = int(last_no.split('-')[2]) + 1
+    else:
+        num = 1
+    
+    next_inspection_no = f"INS-{year}-{num:04d}"
+
+    # Автодобавление чек-листа "Рабочее место"
+    checklist_types = list(body.checklist_types)
+    if "workspace" not in checklist_types:
+        checklist_types.append("workspace")
+
     inspection = Inspection(
         enterprise_id=UUID(body.enterprise_id),
         department_id=UUID(body.department_id) if body.department_id else None,
-        primary_inspector_id=UUID(body.primary_inspector_id),
-        secondary_inspector_id=UUID(body.secondary_inspector_id) if body.secondary_inspector_id else None,
-        work_order_no=body.work_order_no,
-        checklist_types=body.checklist_types,
+        primary_inspector_id=UUID(user["sub"]),
+        inspection_no=next_inspection_no,
+        checklist_types=checklist_types,
+        workplace=body.workplace,
         status=InspectionStatus.DRAFT,
         source=body.source or InspectionSource.WEB,
     )
     db.add(inspection)
+
     await db.flush()
 
     # Создаём InspectionChecklist для каждого типа
-    for ct in body.checklist_types:
+    # Сначала найдём активные шаблоны по type_code
+    template_map: dict[str, UUID] = {}
+    for ct in checklist_types:
+        if ct in template_map:
+            continue
+        template_stmt = select(Checklist).where(
+            Checklist.type_code == ct,
+            Checklist.is_active == True,
+        ).order_by(Checklist.version.desc()).limit(1)
+        latest = (await db.execute(template_stmt)).scalar_one_or_none()
+        if latest:
+            template_map[ct] = latest.id
+
+    for ct in checklist_types:
         ic = InspectionChecklist(
             inspection_id=inspection.id,
+            checklist_id=template_map.get(ct),
             checklist_type_code=ct,
             status=InspectionStatus.DRAFT,
         )
@@ -139,10 +332,19 @@ async def create_inspection(
 
     await db.flush()
     await db.refresh(inspection)
-    return inspection
+
+    # Reload inspection with checklists eagerly loaded to avoid MissingGreenlet on serialization
+    reload_stmt = select(Inspection).options(
+        selectinload(Inspection.checklists)
+        .selectinload(InspectionChecklist.answers),
+    ).where(Inspection.id == inspection.id)
+    reload_result = await db.execute(reload_stmt)
+    inspection = reload_result.unique().scalar_one()
+
+    return JSONResponse(content=_inspection_to_dict(inspection), status_code=201)
 
 
-@router.patch("/{inspection_id}", response_model=InspectionOut)
+@router.patch("/{inspection_id}")
 async def update_inspection(
     inspection_id: str,
     body: InspectionUpdate,
@@ -156,241 +358,413 @@ async def update_inspection(
 
     for field, value in body.model_dump(exclude_none=True).items():
         if field == "status" and value == InspectionStatus.IN_PROGRESS.value:
-            inspection.started_at = inspection.started_at or datetime.now(timezone.utc)
+            inspection.started_at = inspection.started_at or datetime.now(timezone.utc).replace(tzinfo=None)
         setattr(inspection, field, value)
 
     await db.flush()
-    await db.refresh(inspection)
-    return inspection
+
+    # Перезагружаем с eager-load, чтобы _inspection_to_dict не вызвал lazy-load (MissingGreenlet)
+    reload_stmt = select(Inspection).options(
+        selectinload(Inspection.checklists)
+        .selectinload(InspectionChecklist.answers),
+    ).where(Inspection.id == inspection.id)
+    reload_result = await db.execute(reload_stmt)
+    inspection = reload_result.unique().scalar_one()
+    return JSONResponse(content=_inspection_to_dict(inspection))
 
 
-@router.post("/{inspection_id}/start", response_model=InspectionOut)
+@router.post("/{inspection_id}/start")
 async def start_inspection(
     inspection_id: str,
     db: AsyncSession = Depends(get_db),
     user: Any = Depends(get_current_user),
 ):
-    """Начать инспекцию (статус: in_progress)."""
+    """Начать инспекцию (DRAFT → IN_PROGRESS)."""
     inspection = await db.get(Inspection, UUID(inspection_id))
     if not inspection:
         raise HTTPException(status_code=404, detail="Инспекция не найдена")
-
-    inspection.status = InspectionStatus.IN_PROGRESS
-    inspection.started_at = inspection.started_at or datetime.now(timezone.utc)
-
-    for ic in inspection.checklists:
-        ic.status = InspectionStatus.IN_PROGRESS
-
+    if inspection.status != InspectionStatus.DRAFT.value:
+        raise HTTPException(status_code=400, detail="Можно начать только из черновика")
+    inspection.status = InspectionStatus.IN_PROGRESS.value
+    inspection.started_at = inspection.started_at or datetime.now(timezone.utc).replace(tzinfo=None)
     await db.flush()
     await db.refresh(inspection)
-    return inspection
+
+    # Reload with eager loading
+    reload_stmt = select(Inspection).options(
+        selectinload(Inspection.checklists)
+        .selectinload(InspectionChecklist.answers),
+    ).where(Inspection.id == inspection.id)
+    reload_result = await db.execute(reload_stmt)
+    inspection = reload_result.unique().scalar_one()
+
+    # Add checklist_name to each checklist
+    for ic in inspection.checklists:
+        template_stmt = (
+            select(Checklist)
+            .where(Checklist.type_code == ic.checklist_type_code)
+            .order_by(Checklist.version.desc())
+            .limit(1)
+        )
+        template = (await db.execute(template_stmt)).scalar_one_or_none()
+        if template:
+            ic.checklist_name = template.name
+
+    return JSONResponse(content=_inspection_to_dict(inspection))
 
 
-@router.post("/{inspection_id}/complete", response_model=InspectionOut)
+@router.post("/{inspection_id}/complete")
 async def complete_inspection(
     inspection_id: str,
     db: AsyncSession = Depends(get_db),
     user: Any = Depends(get_current_user),
 ):
-    """Завершить инспекцию (статус: completed)."""
+    """Завершить инспекцию (IN_PROGRESS → COMPLETED)."""
     inspection = await db.get(Inspection, UUID(inspection_id))
     if not inspection:
         raise HTTPException(status_code=404, detail="Инспекция не найдена")
+    if inspection.status != InspectionStatus.IN_PROGRESS.value:
+        raise HTTPException(status_code=400, detail="Можно завершить только активную инспекцию")
+    inspection.status = InspectionStatus.COMPLETED.value
+    inspection.completed_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    await db.flush()
+    await db.refresh(inspection)
 
-    inspection.status = InspectionStatus.COMPLETED
-    inspection.completed_at = datetime.now(timezone.utc)
+    # Reload with eager loading to avoid MissingGreenlet on serialization
+    reload_stmt = select(Inspection).options(
+        selectinload(Inspection.checklists)
+        .selectinload(InspectionChecklist.answers),
+    ).where(Inspection.id == inspection.id)
+    reload_result = await db.execute(reload_stmt)
+    inspection = reload_result.unique().scalar_one()
 
+    # Add checklist_name to each checklist
     for ic in inspection.checklists:
-        ic.status = InspectionStatus.COMPLETED
-        ic.completed_at = datetime.now(timezone.utc)
+        template_stmt = (
+            select(Checklist)
+            .where(Checklist.type_code == ic.checklist_type_code)
+            .order_by(Checklist.version.desc())
+            .limit(1)
+        )
+        template = (await db.execute(template_stmt)).scalar_one_or_none()
+        if template:
+            ic.checklist_name = template.name
 
-    await db.flush()
-    await db.refresh(inspection)
-    return inspection
+    return JSONResponse(content=_inspection_to_dict(inspection))
 
 
-@router.post("/{inspection_id}/sync", response_model=InspectionOut)
-async def sync_answers(
+@router.delete("/{inspection_id}", status_code=204)
+async def delete_inspection(
     inspection_id: str,
-    body: InspectionItemAnswerBulkCreate,
     db: AsyncSession = Depends(get_db),
     user: Any = Depends(get_current_user),
 ):
-    """Пакетная отправка ответов с мобильного (batch sync)."""
+    """Удалить инспекцию."""
     inspection = await db.get(Inspection, UUID(inspection_id))
     if not inspection:
         raise HTTPException(status_code=404, detail="Инспекция не найдена")
+    await db.delete(inspection)
+    await db.flush()
 
-    # Находим InspectionChecklist
-    ic = await db.execute(
-        select(InspectionChecklist).where(
-            InspectionChecklist.id == UUID(body.inspection_checklist_id)
-        )
+
+# === Checklist Filler Endpoints ===
+
+@router.get(
+    "/{inspection_id}/checklists/{checklist_id}/questions",
+    response_model=ChecklistQuestionsOut,
+)
+async def get_checklist_questions(
+    inspection_id: str,
+    checklist_id: str,
+    db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
+):
+    """Получить вопросы чек-листа для инспекции с существующими ответами."""
+    # 1. Найти InspectionChecklist по inspection_id + checklist_id
+    ic_stmt = select(InspectionChecklist).where(
+        InspectionChecklist.inspection_id == UUID(inspection_id),
+        InspectionChecklist.id == UUID(checklist_id),
     )
-    ic = ic.scalar_one_or_none()
+    ic_result = await db.execute(ic_stmt)
+    ic = ic_result.scalar_one_or_none()
     if not ic:
-        raise HTTPException(status_code=404, detail="Инспекция-чек-лист не найден")
+        raise HTTPException(
+            status_code=404, detail="Инспекция-чек-лист не найден"
+        )
 
-    # Сохраняем ответы
+    # 2. Найти Checklist шаблон по checklist_id (это ID из inspection_checklists.checklist_id)
+    # Но здесь checklist_id — это ID InspectionChecklist, нужно найти шаблон по type_code
+    # Ищем активный шаблон по type_code
+    template_stmt = (
+        select(Checklist)
+        .where(
+            Checklist.type_code == ic.checklist_type_code,
+            Checklist.is_active == True,
+        )
+        .order_by(Checklist.version.desc())
+        .limit(1)
+    )
+    template_result = await db.execute(template_stmt)
+    template = template_result.scalar_one_or_none()
+    if not template:
+        raise HTTPException(
+            status_code=404, detail="Шаблон чек-листа не найден"
+        )
+
+    # 3. Загрузить все секции и вопросы шаблона
+    sections_stmt = (
+        select(ChecklistSection)
+        .where(ChecklistSection.checklist_id == template.id)
+        .options(
+            selectinload(ChecklistSection.items),
+        )
+        .order_by(ChecklistSection.order_index)
+    )
+    sections_result = await db.execute(sections_stmt)
+    sections = sections_result.scalars().all()
+
+    # Build lookup dicts for item children via separate IN queries
+    # (Never assign to ORM relationship attributes — triggers lazy-load MissingGreenlet)
+    item_ids = [item.id for section in sections for item in section.items] if sections else []
+
+    nr_by_item: dict = {}
+    fl_by_item: dict = {}
+    te_by_item: dict = {}
+
+    if item_ids:
+        # Load normative_refs (list)
+        nr_result = await db.execute(select(ChecklistNormativeRef).where(ChecklistNormativeRef.item_id.in_(item_ids)))
+        for nr in nr_result.scalars().all():
+            nr_by_item.setdefault(nr.item_id, []).append({
+                "id": str(nr.id),
+                "item_id": str(nr.item_id),
+                "normative_doc": nr.normative_doc,
+                "normative_clause": nr.normative_clause,
+                "normative_text": nr.normative_text,
+            })
+        import logging
+        logging.warning(f"DEBUG: {len(item_ids)} items, {len(nr_by_item)} items with refs, sample keys={list(nr_by_item.keys())[:2]}")
+
+        # Load flags (scalar)
+        fl_result = await db.execute(select(ChecklistItemFlags).where(ChecklistItemFlags.item_id.in_(item_ids)))
+        for r in fl_result.scalars().all():
+            fl_by_item[r.item_id] = {
+                "id": str(r.id),
+                "item_id": str(r.item_id),
+                "stop_work": r.stop_work,
+                "gross_violation": r.gross_violation,
+                "safety_rule_id": str(r.safety_rule_id) if r.safety_rule_id else None,
+                "photo_required_yes": r.photo_required_yes,
+                "photo_required_no": r.photo_required_no,
+                "allow_na": r.allow_na,
+            }
+
+        # Load time_estimate (scalar)
+        te_result = await db.execute(select(ChecklistItemTimeEstimate).where(ChecklistItemTimeEstimate.item_id.in_(item_ids)))
+        for r in te_result.scalars().all():
+            te_by_item[r.item_id] = {
+                "id": str(r.id),
+                "item_id": str(r.item_id),
+                "estimated_seconds": r.estimated_seconds,
+                "weight": r.weight,
+            }
+
+    # 4. Загрузить существующие ответы для этого InspectionChecklist
+    answers_stmt = (
+        select(InspectionItemAnswer)
+        .where(InspectionItemAnswer.inspection_checklist_id == ic.id)
+    )
+    answers_result = await db.execute(answers_stmt)
+    answers = answers_result.scalars().all()
+
+    answers_by_item = {a.checklist_item_id: _answer_to_dict(a) for a in answers}
+
+    # 5. Сгруппировать по секциям — build dicts from pre-loaded data
+    group_sections: dict[str, SectionGroupOut] = {}
+    all_questions: List[ChecklistQuestionOut] = []
+
+    for sec_idx, section in enumerate(sections, start=1):
+        section_qs = []
+        for item_idx, item in enumerate(
+            sorted(section.items, key=lambda x: x.order_index), start=1
+        ):
+            existing_answer = answers_by_item.get(item.id)
+            refs = nr_by_item.get(item.id, [])
+            question_out = ChecklistQuestionOut(
+                item_id=item.id,
+                section_name=section.name,
+                section_order=section.order_index,
+                question=item.question,
+                order_index=item.order_index,
+                item_number=f"{sec_idx}.{item_idx}",
+                category=item.category,
+                flags=fl_by_item.get(item.id),
+                normative_refs=refs,
+                time_estimate=te_by_item.get(item.id),
+                answer=existing_answer,
+            )
+            section_qs.append(question_out)
+
+        section_group = SectionGroupOut(
+            section_id=section.id,
+            section_name=section.name,
+            order_index=section.order_index,
+            description=section.description,
+            questions=section_qs,
+        )
+        group_sections[str(section.id)] = section_group
+        all_questions.extend(section_qs)
+
+    # Сортируем вопросы по order_index внутри секций, затем секции по order_index
+    for sg in group_sections.values():
+        sg.questions.sort(key=lambda q: q.order_index)
+    sorted_sections = sorted(
+        group_sections.values(), key=lambda sg: sg.order_index
+    )
+
+    return ChecklistQuestionsOut(
+        checklist_id=ic.id,
+        checklist_type_code=ic.checklist_type_code,
+        checklist_name=template.name,
+        sections=sorted_sections,
+    )
+
+
+@router.post(
+    "/checklists/{checklist_id}/answers",
+    response_model=AnswerSaveResponse,
+)
+async def save_checklist_answers(
+    checklist_id: str,  # это InspectionChecklist.id
+    body: AnswerSaveRequest,
+    db: AsyncSession = Depends(get_db),
+    user: Any = Depends(get_current_user),
+):
+    """Сохранить один или несколько ответов для чек-листа инспекции."""
+    # 1. Найти InspectionChecklist
+    ic_stmt = select(InspectionChecklist).where(
+        InspectionChecklist.id == UUID(checklist_id)
+    )
+    ic_result = await db.execute(ic_stmt)
+    ic = ic_result.scalar_one_or_none()
+    if not ic:
+        raise HTTPException(
+            status_code=404, detail="Инспекция-чек-лист не найден"
+        )
+
+    # 2. Для каждого ответа: найти существующий или создать новый
     for ans_data in body.answers:
-        answer = InspectionItemAnswer(
-            inspection_checklist_id=UUID(body.inspection_checklist_id),
-            checklist_item_id=UUID(ans_data.checklist_item_id),
-            status=ans_data.status,
-            na_subtype=ans_data.na_subtype,
-            comment=ans_data.comment,
-            is_offline=True,
+        # Ищем существующий ответ по checklist_item_id + inspection_checklist_id
+        existing_stmt = select(InspectionItemAnswer).where(
+            InspectionItemAnswer.inspection_checklist_id == ic.id,
+            InspectionItemAnswer.checklist_item_id == UUID(ans_data.checklist_item_id),
         )
-        db.add(answer)
+        existing_result = await db.execute(existing_stmt)
+        existing = existing_result.scalar_one_or_none()
 
-    # Обновляем статус инспекции
-    if inspection.status == InspectionStatus.DRAFT:
-        inspection.status = InspectionStatus.IN_PROGRESS
-        inspection.started_at = datetime.now(timezone.utc)
+        if existing:
+            existing.status = ans_data.status
+            existing.na_subtype = ans_data.na_subtype
+            existing.comment = ans_data.comment
+            existing.answered_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        else:
+            new_answer = InspectionItemAnswer(
+                inspection_checklist_id=ic.id,
+                checklist_item_id=UUID(ans_data.checklist_item_id),
+                status=ans_data.status,
+                na_subtype=ans_data.na_subtype,
+                comment=ans_data.comment,
+                answered_at=datetime.now(timezone.utc).replace(tzinfo=None),
+            )
+            db.add(new_answer)
 
     await db.flush()
-    await db.refresh(inspection)
-    return inspection
 
-
-# === Назначения (Assignments) ===
-
-@router.get("/assignments/", response_model=AssignmentListResponse)
-async def list_assignments(
-    month: int = None,
-    year: int = None,
-    inspector_id: str = None,
-    skip: int = 0,
-    limit: int = 100,
-    db: AsyncSession = Depends(get_db),
-    user: Any = Depends(get_current_user),
-):
-    """Список назначений инспекций."""
-    stmt = select(InspectionAssignment)
-    count_stmt = select(func.count()).select_from(InspectionAssignment)
-
-    if month:
-        stmt = stmt.where(InspectionAssignment.month == month)
-        count_stmt = count_stmt.where(InspectionAssignment.month == month)
-    if year:
-        stmt = stmt.where(InspectionAssignment.year == year)
-        count_stmt = count_stmt.where(InspectionAssignment.year == year)
-    if inspector_id:
-        stmt = stmt.where(InspectionAssignment.inspector_id == UUID(inspector_id))
-        count_stmt = count_stmt.where(InspectionAssignment.inspector_id == UUID(inspector_id))
-
-    count_result = await db.execute(count_stmt)
-    total = count_result.scalar_one()
-
-    stmt = stmt.offset(skip).limit(limit).order_by(InspectionAssignment.created_at.desc())
-    result = await db.execute(stmt)
-    assignments = result.scalars().all()
-
-    return {"total": total, "skip": skip, "limit": limit, "items": list(assignments)}
-
-
-@router.post("/assignments/", response_model=InspectionAssignmentOut, status_code=201)
-async def create_assignment(
-    body: InspectionAssignmentCreate,
-    db: AsyncSession = Depends(get_db),
-    user: Any = Depends(get_current_user),
-):
-    """Создать назначение инспекции."""
-    assignment = InspectionAssignment(
-        inspector_id=UUID(body.inspector_id),
-        enterprise_id=UUID(body.enterprise_id),
-        department_id=UUID(body.department_id) if body.department_id else None,
-        checklist_type_code=body.checklist_type,
-        planned_count=body.planned_count,
-        month=body.month,
-        year=body.year,
+    # 3. Пересчитать score и violations
+    all_answers_stmt = select(InspectionItemAnswer).where(
+        InspectionItemAnswer.inspection_checklist_id == ic.id
     )
-    db.add(assignment)
-    await db.flush()
-    await db.refresh(assignment)
-    return assignment
+    all_answers_result = await db.execute(all_answers_stmt)
+    all_answers = all_answers_result.scalars().all()
 
-
-@router.patch("/assignments/{assignment_id}", response_model=InspectionAssignmentOut)
-async def update_assignment(
-    assignment_id: str,
-    body: InspectionAssignmentUpdate,
-    db: AsyncSession = Depends(get_db),
-    user: Any = Depends(get_current_user),
-):
-    """Обновить назначение."""
-    assignment = await db.get(InspectionAssignment, UUID(assignment_id))
-    if not assignment:
-        raise HTTPException(status_code=404, detail="Назначение не найдено")
-
-    for field, value in body.model_dump(exclude_none=True).items():
-        setattr(assignment, field, value)
-
-    await db.flush()
-    await db.refresh(assignment)
-    return assignment
-
-
-@router.delete("/assignments/{assignment_id}", status_code=204)
-async def delete_assignment(
-    assignment_id: str,
-    db: AsyncSession = Depends(get_db),
-    user: Any = Depends(get_current_user),
-):
-    """Удалить назначение."""
-    assignment = await db.get(InspectionAssignment, UUID(assignment_id))
-    if not assignment:
-        raise HTTPException(status_code=404, detail="Назначение не найдено")
-    await db.delete(assignment)
-
-
-# === Monthly Plans ===
-
-@router.get("/plans/", response_model=List[MonthlyPlanOut])
-async def list_plans(
-    year: int = None,
-    month: int = None,
-    db: AsyncSession = Depends(get_db),
-    user: Any = Depends(get_current_user),
-):
-    """Список месячных планов."""
-    stmt = select(MonthlyPlan).order_by(MonthlyPlan.year.desc(), MonthlyPlan.month.desc())
-    if year:
-        stmt = stmt.where(MonthlyPlan.year == year)
-    if month:
-        stmt = stmt.where(MonthlyPlan.month == month)
-
-    result = await db.execute(stmt)
-    plans = result.scalars().all()
-    return list(plans)
-
-
-@router.post("/plans/", response_model=MonthlyPlanOut, status_code=201)
-async def create_plan(
-    body: MonthlyPlanCreate,
-    db: AsyncSession = Depends(get_db),
-    user: Any = Depends(get_current_user),
-):
-    """Создать месячный план."""
-    plan = MonthlyPlan(
-        year=body.year,
-        month=body.month,
-        status=InspectionStatus.DRAFT,
+    total_answered = len(all_answers)
+    passed_count = sum(
+        1 for a in all_answers if a.status == AnswerStatus.PASS.value
     )
-    db.add(plan)
-    await db.flush()
+    violations_count = sum(
+        1 for a in all_answers if a.status == AnswerStatus.FAIL.value
+    )
 
-    for item_data in body.items:
-        item = MonthlyPlanItem(
-            plan_id=plan.id,
-            checklist_type_code=item_data.checklist_type,
-            planned_count=item_data.planned_count,
+    score = int((passed_count / total_answered) * 100) if total_answered > 0 else 0
+
+    # 4. Проверить warnings — batch-load all items with flags
+    warnings: List[str] = []
+    item_ids = [a.checklist_item_id for a in all_answers if a.status == AnswerStatus.FAIL.value]
+    if item_ids:
+        items_result = await db.execute(
+            select(ChecklistItem).options(selectinload(ChecklistItem.flags)).where(
+                ChecklistItem.id.in_(item_ids)
+            )
         )
-        db.add(item)
+        items = items_result.scalars().all()
+        for item in items:
+            if item.flags:
+                if item.flags.stop_work and "Остановка работ!" not in warnings:
+                    warnings.append("Остановка работ!")
+                if item.flags.gross_violation and "Грубое нарушение!" not in warnings:
+                    warnings.append("Грубое нарушение!")
+
+    if total_answered > 0:
+        # Нужно узнать общее количество вопросов
+        # Загружаем шаблон по type_code
+        template_stmt = (
+            select(Checklist)
+            .where(
+                Checklist.type_code == ic.checklist_type_code,
+                Checklist.is_active == True,
+            )
+            .order_by(Checklist.version.desc())
+            .limit(1)
+        )
+        template_result = await db.execute(template_stmt)
+        template = template_result.scalar_one_or_none()
+        if template:
+            total_items_stmt = select(func.count()).select_from(ChecklistItem).where(
+                ChecklistItem.section_id.in_(
+                    select(ChecklistSection.id).where(
+                        ChecklistSection.checklist_id == template.id
+                    )
+                )
+            )
+            total_items_result = await db.execute(total_items_stmt)
+            total_count = total_items_result.scalar_one()
+            if total_answered < total_count:
+                if "Не все вопросы отвечены" not in warnings:
+                    warnings.append("Не все вопросы отвечены")
+        else:
+            total_count = total_answered
+    else:
+        total_count = total_answered
 
     await db.flush()
-    await db.refresh(plan)
-    return plan
+
+    # 5. Сохранить score и violations в Inspection
+    insp_stmt = select(Inspection).where(Inspection.id == ic.inspection_id)
+    insp_result = await db.execute(insp_stmt)
+    inspection = insp_result.scalar_one_or_none()
+    if inspection:
+        inspection.score = score
+        inspection.violations_count = violations_count
+
+    await db.flush()
+
+    return AnswerSaveResponse(
+        score=score,
+        violations_count=violations_count,
+        answered_count=total_answered,
+        total_count=total_count,
+        warnings=warnings,
+    )
 
 
 # === Enterprises ===

@@ -32,12 +32,6 @@ class NAType(str, Enum):
     NOT_REQUIRED = "not_required"
     NO_DATA = "no_data"
 
-class AssignmentStatus(str, Enum):
-    PLANNED = "planned"
-    IN_PROGRESS = "in_progress"
-    COMPLETED = "completed"
-    CANCELLED = "cancelled"
-
 class InspectionSource(str, Enum):
     WEB = "web"
     MOBILE = "mobile"

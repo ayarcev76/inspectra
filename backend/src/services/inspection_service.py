@@ -11,8 +11,6 @@ from ..repositories.inspection_repo import (
     InspectionRepository,
     InspectionAnswerRepository,
     PhotoRepository,
-    AssignmentRepository,
-    MonthlyPlanRepository,
     EnterpriseRepository,
     DepartmentRepository,
 )
@@ -202,73 +200,6 @@ class InspectionService:
             "file_url": photo.file_url,
             "file_size": photo.file_size,
             "mime_type": photo.mime_type,
-        }
-
-
-class AssignmentService:
-    """Сервис для назначений инспекций."""
-
-    def __init__(self, assignment_repo: AssignmentRepository):
-        self.assignment_repo = assignment_repo
-
-    async def list(
-        self,
-        inspector_id: Optional[UUID] = None,
-        month: Optional[int] = None,
-        year: Optional[int] = None,
-        skip: int = 0,
-        limit: int = 100,
-    ) -> Tuple[List[Dict[str, Any]], int]:
-        """Список назначений."""
-        filters = {}
-        if inspector_id:
-            filters["inspector_id"] = inspector_id
-        if month:
-            filters["month"] = month
-        if year:
-            filters["year"] = year
-
-        return await self.assignment_repo.list(
-            skip=skip,
-            limit=limit,
-            filters=filters,
-            order_by=AssignmentRepository.__bases__[0].__class__.__dict__.get('model', None),
-        )
-
-    async def create(
-        self,
-        inspector_id: UUID,
-        enterprise_id: UUID,
-        checklist_type: str,
-        month: int,
-        year: int,
-        planned_count: int = 1,
-        department_id: Optional[UUID] = None,
-    ) -> Dict[str, Any]:
-        """Создать назначение."""
-        assignment = await self.assignment_repo.create(
-            inspector_id=inspector_id,
-            enterprise_id=enterprise_id,
-            department_id=department_id,
-            checklist_type=checklist_type,
-            planned_count=planned_count,
-            month=month,
-            year=year,
-        )
-        return self._to_dict(assignment)
-
-    def _to_dict(self, assignment):
-        return {
-            "id": str(assignment.id),
-            "inspector_id": str(assignment.inspector_id),
-            "enterprise_id": str(assignment.enterprise_id),
-            "department_id": str(assignment.department_id) if assignment.department_id else None,
-            "checklist_type": assignment.checklist_type,
-            "planned_count": assignment.planned_count,
-            "completed_count": assignment.completed_count,
-            "status": assignment.status,
-            "month": assignment.month,
-            "year": assignment.year,
         }
 
 

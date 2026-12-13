@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -11,18 +12,10 @@ from .services.auth_service import get_biometric_store
 from .config import settings
 
 
-app = FastAPI(
-    title="Inspectra API",
-    description="Система инспекций производственной безопасности",
-    version="1.0.0",
-    docs_url="/docs",
-    redoc_url="/redoc",
-)
-
-
-@app.on_event("startup")
-async def startup_cleanup_task():
-    """Запускает периодическую очистку blacklist и biometric store."""
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Startup and shutdown lifecycle for FastAPI."""
+    # Startup
     asyncio.create_task(periodic_cleanup(interval_seconds=300))
 
     async def biometric_cleanup():
@@ -32,12 +25,20 @@ async def startup_cleanup_task():
             store.cleanup_expired()
 
     asyncio.create_task(biometric_cleanup())
-
-
-@app.on_event("shutdown")
-async def shutdown_event():
+    yield
+    # Shutdown
     from .core.dependencies import engine
     await engine.dispose()
+
+
+app = FastAPI(
+    title="Inspectra API",
+    description="Система инспекций производственной безопасности",
+    version="1.0.0",
+    docs_url="/docs",
+    redoc_url="/redoc",
+    lifespan=lifespan,
+)
 
 
 # Глобальная обработка ошибок
@@ -62,6 +63,7 @@ async def global_error_handler(request: Request, exc: Exception):
             }
         },
     )
+
 
 origins = settings.CORS_ORIGINS if isinstance(settings.CORS_ORIGINS, list) else [origin.strip() for origin in settings.CORS_ORIGINS.split(",") if origin.strip()]
 

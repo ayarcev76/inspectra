@@ -40,6 +40,7 @@ def _user_dict(user: User) -> dict:
                 "user_id": str(r.user_id),
                 "enterprise_id": str(r.enterprise_id) if r.enterprise_id else None,
                 "organization_id": str(r.organization_id) if r.organization_id else None,
+                "department_id": str(r.department_id) if r.department_id else None,
                 "scope_level": r.scope_level,
                 "role": r.role,
                 "created_at": r.created_at.isoformat() if r.created_at else None,
@@ -54,7 +55,7 @@ async def list_users(
     skip: int = 0,
     limit: int = 100,
     db: AsyncSession = Depends(get_db),
-    _auth=Depends(get_current_user),
+    _admin=Depends(get_admin_user),
 ):
     """Получить список всех пользователей."""
     count_stmt = select(func.count()).select_from(User)
@@ -83,7 +84,7 @@ async def list_users(
 async def get_user(
     user_id: str,
     db: AsyncSession = Depends(get_db),
-    _auth=Depends(get_current_user),
+    _admin=Depends(get_admin_user),
 ):
     """Получить пользователя по ID."""
     user = await _get_user_with_roles(db, UUID(user_id))
@@ -116,17 +117,23 @@ async def create_user(
     # Создаём роли если указаны
     if body.roles:
         for role_data in body.roles:
+            role_name = role_data.get("role", "inspector")
+            default_scope = "admin" if role_name == "admin" else "department"
             role_entry = UserRoleEntry(
                 user_id=user.id,
-                role=role_data.get("role", "inspector"),
+                role=role_name,
                 enterprise_id=UUID(role_data["enterprise_id"]) if role_data.get("enterprise_id") else None,
                 organization_id=UUID(role_data["organization_id"]) if role_data.get("organization_id") else None,
-                scope_level=role_data.get("scope_level", "admin"),
+                department_id=UUID(role_data["department_id"]) if role_data.get("department_id") else None,
+                scope_level=role_data.get("scope_level", default_scope),
             )
             db.add(role_entry)
-        await db.flush()
 
-    return _user_dict(user)
+    await db.flush()
+
+    # Перезагружаем с ролями (иначе ленивая загрузка user_roles падает в async)
+    created_user = await _get_user_with_roles(db, user.id)
+    return _user_dict(created_user)
 
 
 @router.put("/{user_id}", response_model=dict)
@@ -156,16 +163,22 @@ async def update_user(
 
         # Создаём новые роли
         for role_data in new_roles:
+            role_name = role_data.get("role", "inspector")
+            default_scope = "admin" if role_name == "admin" else "department"
             role_entry = UserRoleEntry(
                 user_id=user.id,
-                role=role_data.get("role", "inspector"),
+                role=role_name,
                 enterprise_id=UUID(role_data["enterprise_id"]) if role_data.get("enterprise_id") else None,
                 organization_id=UUID(role_data["organization_id"]) if role_data.get("organization_id") else None,
-                scope_level=role_data.get("scope_level", "admin"),
+                department_id=UUID(role_data["department_id"]) if role_data.get("department_id") else None,
+                scope_level=role_data.get("scope_level", default_scope),
             )
             db.add(role_entry)
 
     await db.flush()
+
+    # Сбрасываем кэш сессии, чтобы вернуть актуальный список ролей
+    db.expire_all()
 
     # Перегрузим пользователя с ролями
     updated_user = await _get_user_with_roles(db, UUID(user_id))
@@ -187,7 +200,6 @@ async def delete_user(
         raise HTTPException(status_code=404, detail="Пользователь не найден")
 
     await db.delete(user)
-    await db.commit()
 
 
 # ── Self-service endpoints ──────────────────────────────────────────
@@ -217,7 +229,7 @@ async def update_my_profile(
             raise HTTPException(status_code=400, detail="Email уже занят")
 
     for field, value in body.model_dump(exclude_none=True).items():
-        if field not in ("full_name", "email", "phone", "manager_email"):
+        if field not in ("full_name", "email", "manager_email"):
             continue
         setattr(user, field, value)
 

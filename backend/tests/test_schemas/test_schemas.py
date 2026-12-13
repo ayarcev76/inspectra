@@ -10,7 +10,6 @@ from src.schemas.checklist import ChecklistCreate, ChecklistUpdate
 from src.schemas.inspection import (
     InspectionCreate, InspectionUpdate,
     InspectionItemAnswerCreate, InspectionItemAnswerBulkCreate,
-    InspectionAssignmentCreate, MonthlyPlanCreate, MonthlyPlanItemCreate,
     EnterpriseCreate, SubDepartmentCreate,
 )
 
@@ -102,30 +101,6 @@ class TestInspectionSchemas:
             ],
         )
         assert len(data.answers) == 2
-
-    def test_assignment_create_valid(self):
-        data = InspectionAssignmentCreate(
-            inspector_id="inspector-uuid",
-            enterprise_id="enterprise-uuid",
-            checklist_type="hot_work",
-            planned_count=5,
-            month=11,
-            year=2026,
-        )
-        assert data.planned_count == 5
-        assert data.month == 11
-
-    def test_monthly_plan_create_valid(self):
-        data = MonthlyPlanCreate(
-            year=2026,
-            month=11,
-            items=[
-                MonthlyPlanItemCreate(checklist_type="hot_work", planned_count=10),
-                MonthlyPlanItemCreate(checklist_type="work_at_height", planned_count=8),
-            ],
-        )
-        assert data.year == 2026
-        assert len(data.items) == 2
 
     def test_enterprise_create_valid(self):
         data = EnterpriseCreate(name="Завод №1", address="г. Москва")

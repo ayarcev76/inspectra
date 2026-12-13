@@ -1,8 +1,24 @@
 import { create } from 'zustand';
 import { User, AuthTokens, LoginCredentials, LoginResponse } from '@/types/user';
 import { login as loginApi, logout as logoutApi } from '@/api/auth';
+import { queryClient } from '@/lib/queryClient';
 
 const STORAGE_KEY = 'inspectra-auth';
+
+/** Decode JWT payload without verification (best-effort, no crypto). */
+function decodeJwtPayload(token: string): { exp?: number } | null {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+    // Base64url decode the middle part
+    let b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4) b64 += '=';
+    const payload = JSON.parse(atob(b64));
+    return { exp: payload.exp };
+  } catch {
+    return null;
+  }
+}
 
 interface AuthState {
   user: User | null;
@@ -34,6 +50,13 @@ function loadFromStorage() {
     if (!raw) return INITIAL_STATE;
     const parsed = JSON.parse(raw);
     if (parsed.isAuthenticated && parsed.accessToken && parsed.user) {
+      // Check access token TTL — JWT has "exp" claim (seconds since epoch)
+      const payload = decodeJwtPayload(parsed.accessToken);
+      if (payload?.exp && payload.exp < Date.now() / 1000) {
+        // Token expired — clear session
+        localStorage.removeItem(STORAGE_KEY);
+        return INITIAL_STATE;
+      }
       return {
         user: parsed.user,
         accessToken: parsed.accessToken,
@@ -89,6 +112,9 @@ export const authStore = create<AuthState>()((set, get) => {
       set({ isLoading: true, error: null });
       try {
         const response = await loginApi(credentials);
+        // Сбрасываем кэш данных предыдущего пользователя, чтобы не показывать
+        // чужие/устаревшие данные (ключи запросов не привязаны к пользователю).
+        queryClient.clear();
         const nextState = {
           user: { ...response.user, user_roles: response.user.user_roles ?? [] },
           accessToken: response.access_token,
@@ -116,6 +142,7 @@ export const authStore = create<AuthState>()((set, get) => {
         }
       }
       localStorage.removeItem(STORAGE_KEY);
+      queryClient.clear();
       set(INITIAL_STATE);
     },
 

@@ -4,13 +4,21 @@
 B2B SaaS для инспекций промышленной безопасности. 4 роли: Admin, Scheduler, Coordinator, Inspector.
 3 кода: FastAPI бэкенд, React фронтенд, Flutter мобильное приложение.
 
-> ⚠️ **ВАЖНО: После каждого изменения кода — пересобирай контейнеры!**
+> ⚠️ **ОБЯЗАТЕЛЬНО: После каждого изменения кода — пересобирай контейнеры, запускай их и проверяй, что изменения применились в контейнере!**
+> Это неотъемлемая часть завершения любой задачи — проект запускается в Docker.
 > ```bash
 > docker compose up -d --build backend    # после изменений в backend/
 > docker compose up -d --build frontend   # после изменений в frontend-web/
 > docker compose up -d --build            # после изменений в обоих
 > ```
 > Без пересборки контейнеры не увидят изменения.
+> **После пересборки и запуска обязательно убедись, что изменения реально применились в контейнере:**
+> ```bash
+> docker compose ps                                             # контейнеры запущены и healthy
+> docker compose exec backend grep -n "<маркер изменения>" /app/<путь_к_файлу>   # изменения внутри образа
+> docker compose logs --tail=50 backend                         # старт без ошибок
+> docker compose logs --tail=50 frontend
+> ```
 
 ## Docker (docker-compose.yml) — 7 сервисов
 ```

@@ -38,6 +38,7 @@ export interface UserRoleScope {
   scope_level: string;
   enterprise_id: string | null;
   organization_id: string | null;
+  department_id: string | null;
 }
 
 export async function createUser(data: { full_name: string; email: string; password: string; roles?: UserRoleScope[] }) {

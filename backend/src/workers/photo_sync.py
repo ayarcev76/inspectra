@@ -8,7 +8,7 @@ def sync_photos(self, inspection_id: str, answer_ids: list):
     Загружает локальные фото в MinIO при появлении сети.
     """
     try:
-        from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
+        from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
         from sqlalchemy import select
         import asyncio
 
@@ -17,36 +17,40 @@ def sync_photos(self, inspection_id: str, answer_ids: list):
 
         async def _sync():
             engine = create_async_engine(settings.DATABASE_URL)
-            async with engine.begin() as session:
-                # Получаем несохранённые фото
-                result = await session.execute(
-                    select(InspectionPhoto)
-                    .where(
-                        InspectionPhoto.answer_id.in_(answer_ids),
-                        InspectionPhoto.file_url.like("/tmp/%"),  # Локальные файлы
+            session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+            try:
+                async with session_factory() as session:
+                    # Получаем несохранённые фото
+                    result = await session.execute(
+                        select(InspectionPhoto)
+                        .where(
+                            InspectionPhoto.answer_id.in_(answer_ids),
+                            InspectionPhoto.file_url.like("/tmp/%"),  # Локальные файлы
+                        )
                     )
-                )
-                local_photos = result.scalars().all()
+                    local_photos = result.scalars().all()
 
-                from ..services.media_service import MediaService
-                media_service = MediaService()
+                    from ..services.media_service import MediaService
+                    media_service = MediaService()
 
-                for photo in local_photos:
-                    try:
-                        # В реальной реализации: читаем файл с диска и загружаем в MinIO
-                        # uploaded = await media_service.upload_photo(
-                        #     str(photo.answer_id),
-                        #     file_data,
-                        #     photo.file_url.split("/")[-1],
-                        #     photo.mime_type or "image/jpeg",
-                        # )
-                        # photo.file_url = uploaded.file_url
-                        pass
-                    except Exception as e:
-                        print(f"Error syncing photo {photo.id}: {e}")
+                    for photo in local_photos:
+                        try:
+                            # В реальной реализации: читаем файл с диска и загружаем в MinIO
+                            # uploaded = await media_service.upload_photo(
+                            #     str(photo.answer_id),
+                            #     file_data,
+                            #     photo.file_url.split("/")[-1],
+                            #     photo.mime_type or "image/jpeg",
+                            # )
+                            # photo.file_url = uploaded.file_url
+                            pass
+                        except Exception as e:
+                            print(f"Error syncing photo {photo.id}: {e}")
 
-                await session.commit()
-                return len(local_photos)
+                    await session.commit()
+                    return len(local_photos)
+            finally:
+                await engine.dispose()
 
         return asyncio.run(_sync())
 

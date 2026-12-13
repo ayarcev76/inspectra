@@ -47,7 +47,7 @@ import {
   Pending as PendingIcon,
 } from '@mui/icons-material';
 import { toastStore } from '@/stores/toastStore';
-import { UserRole } from '@/types/common';
+import { UserRole, UserRoleEntry } from '@/types/common';
 import type { User } from '@/types/user';
 import {
   getRegistrationRequests,
@@ -57,6 +57,8 @@ import {
   type RegistrationRequest,
 } from '@/api/registration';
 import { getUsers, createUser, updateUser, deleteUser } from '@/api/users';
+import { getOrganizationsTree } from '@/api/organizations';
+import type { OrganizationTreeItem, DepartmentTreeItem } from '@/types/organization';
 
 const ALL_ROLES: UserRole[] = ['admin', 'inspector', 'coordinator', 'scheduler'];
 
@@ -79,6 +81,22 @@ const requestStatusColors: Record<string, 'warning' | 'success' | 'error' | 'def
   rejected: 'error',
 };
 
+
+interface RoleScopeForm {
+  scope_level: string;
+  organization_id: string | null;
+  enterprise_id: string | null;
+  department_id: string | null;
+}
+
+function flattenDepartments(depts: DepartmentTreeItem[]): DepartmentTreeItem[] {
+  const out: DepartmentTreeItem[] = [];
+  for (const d of depts) {
+    out.push(d);
+    if (d.children?.length) out.push(...flattenDepartments(d.children));
+  }
+  return out;
+}
 
 interface TabPanelProps {
   children?: React.ReactNode;
@@ -121,7 +139,8 @@ export default function UsersPage() {
   const [formEmail, setFormEmail] = useState('');
   const [formPassword, setFormPassword] = useState('');
   const [formRoles, setFormRoles] = useState<string[]>([]);
-  const [formRoleScopes, setFormRoleScopes] = useState<Record<string, { scope_level: string; enterprise_id: string | null; organization_id: string | null }>>({});
+  const [formRoleScopes, setFormRoleScopes] = useState<Record<string, RoleScopeForm>>({});
+  const [orgTree, setOrgTree] = useState<OrganizationTreeItem[]>([]);
 
   const editingUserIdRef = useRef<string | null>(null);
 
@@ -142,6 +161,13 @@ export default function UsersPage() {
   useEffect(() => {
     fetchUsers();
   }, [fetchUsers]);
+
+  // Загрузка дерева организаций для выбора областей видимости
+  useEffect(() => {
+    getOrganizationsTree()
+      .then((data) => setOrgTree(data || []))
+      .catch(() => setOrgTree([]));
+  }, []);
 
   // Загрузка заявок
   const fetchRequests = useCallback(async () => {
@@ -168,16 +194,44 @@ export default function UsersPage() {
 
   const getUserRoles = (user: User): UserRole[] => user.user_roles.map((ur) => ur.role);
 
-  const getUserRoleScopes = (user: User): Record<string, { scope_level: string; enterprise_id: string | null; organization_id: string | null }> => {
-    const scopes: Record<string, { scope_level: string; enterprise_id: string | null; organization_id: string | null }> = {};
+  const getUserRoleScopes = (user: User): Record<string, RoleScopeForm> => {
+    const scopes: Record<string, RoleScopeForm> = {};
     for (const ur of user.user_roles) {
       scopes[ur.role] = {
         scope_level: ur.scope_level,
         enterprise_id: ur.enterprise_id,
         organization_id: ur.organization_id,
+        department_id: ur.department_id ?? null,
       };
     }
     return scopes;
+  };
+
+  const findOrgName = (id: string | null) => orgTree.find((o) => o.id === id)?.name ?? '—';
+  const findEntName = (id: string | null) => {
+    for (const o of orgTree) {
+      const e = o.enterprises.find((x) => x.id === id);
+      if (e) return e.name;
+    }
+    return '—';
+  };
+  const findDeptName = (id: string | null) => {
+    for (const o of orgTree) {
+      for (const e of o.enterprises) {
+        const d = flattenDepartments(e.departments).find((x) => x.id === id);
+        if (d) return d.name;
+      }
+    }
+    return '—';
+  };
+  const describeScope = (ur: UserRoleEntry): string => {
+    switch (ur.scope_level) {
+      case 'admin': return 'Всё';
+      case 'organization': return `Орг.: ${findOrgName(ur.organization_id)}`;
+      case 'enterprise': return `Предпр.: ${findEntName(ur.enterprise_id)}`;
+      case 'department': return `Подразд.: ${findDeptName(ur.department_id)}`;
+      default: return ur.scope_level;
+    }
   };
 
   const filtered = users.filter((user) => {
@@ -213,7 +267,7 @@ export default function UsersPage() {
     setFormEmail('');
     setFormPassword('');
     setFormRoles(['inspector']);
-    setFormRoleScopes({ inspector: { scope_level: 'admin', enterprise_id: null, organization_id: null } });
+    setFormRoleScopes({ inspector: { scope_level: 'admin', organization_id: null, enterprise_id: null, department_id: null } });
     setOpenDialog(true);
   };
 
@@ -239,7 +293,7 @@ export default function UsersPage() {
     try {
       // Формируем роли в новом формате
       const rolesPayload = formRoles.map((role) => {
-        const scope = formRoleScopes[role] || { scope_level: 'admin', enterprise_id: null, organization_id: null };
+        const scope = formRoleScopes[role] || { scope_level: 'admin', organization_id: null, enterprise_id: null, department_id: null };
         return { role, ...scope };
       });
 
@@ -466,6 +520,7 @@ export default function UsersPage() {
                       <TableCell>Пользователь</TableCell>
                       <TableCell>Email</TableCell>
                       <TableCell>Роли</TableCell>
+                      <TableCell>Область видимости</TableCell>
                       <TableCell>Статус</TableCell>
                       <TableCell>Дата создания</TableCell>
                       <TableCell align="right">Действия</TableCell>
@@ -474,13 +529,13 @@ export default function UsersPage() {
                   <TableBody>
                     {isLoading ? (
                       <TableRow>
-                        <TableCell colSpan={6} sx={{ textAlign: 'center', py: 4 }}>
+                        <TableCell colSpan={7} sx={{ textAlign: 'center', py: 4 }}>
                           <CircularProgress />
                         </TableCell>
                       </TableRow>
                     ) : filtered.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={6} sx={{ textAlign: 'center', py: 4 }}>
+                        <TableCell colSpan={7} sx={{ textAlign: 'center', py: 4 }}>
                           <Typography variant="body1" color="text.secondary">Пользователи не найдены</Typography>
                         </TableCell>
                       </TableRow>
@@ -526,6 +581,15 @@ export default function UsersPage() {
                                     variant="outlined"
                                     color={role === 'admin' ? 'secondary' : role === 'coordinator' ? 'primary' : role === 'scheduler' ? 'warning' : 'default'}
                                   />
+                                ))}
+                              </Box>
+                            </TableCell>
+                            <TableCell>
+                              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.25 }}>
+                                {user.user_roles.map((ur) => (
+                                  <Typography key={ur.id} variant="caption" color="text.secondary">
+                                    {describeScope(ur)}
+                                  </Typography>
                                 ))}
                               </Box>
                             </TableCell>
@@ -577,7 +641,7 @@ export default function UsersPage() {
                     const newScopes = { ...formRoleScopes };
                     for (const role of roles) {
                       if (!newScopes[role]) {
-                        newScopes[role] = { scope_level: 'admin', enterprise_id: null, organization_id: null };
+                        newScopes[role] = { scope_level: 'admin', organization_id: null, enterprise_id: null, department_id: null };
                       }
                     }
                     setFormRoleScopes(newScopes);
@@ -600,37 +664,100 @@ export default function UsersPage() {
                 </Select>
               </FormControl>
 
-              {/* Scope level для каждой выбранной роли */}
+              {/* Область видимости (scope) для каждой выбранной роли */}
               {formRoles.map((role) => {
-                const scope = formRoleScopes[role] || { scope_level: 'admin', enterprise_id: null, organization_id: null };
+                const scope = formRoleScopes[role] || { scope_level: 'admin', organization_id: null, enterprise_id: null, department_id: null };
+                const selectedOrg = orgTree.find((o) => o.id === scope.organization_id);
+                const enterpriseOptions = selectedOrg?.enterprises ?? [];
+                const selectedEnt = enterpriseOptions.find((e) => e.id === scope.enterprise_id);
+                const departmentOptions = selectedEnt ? flattenDepartments(selectedEnt.departments) : [];
+
+                const needsOrg = scope.scope_level === 'organization' || scope.scope_level === 'enterprise' || scope.scope_level === 'department';
+                const needsEnt = scope.scope_level === 'enterprise' || scope.scope_level === 'department';
+                const needsDept = scope.scope_level === 'department';
+
+                const updateScope = (patch: Partial<RoleScopeForm>) => {
+                  setFormRoleScopes((prev) => ({ ...prev, [role]: { ...scope, ...patch } }));
+                };
+
                 return (
-                  <Grid container spacing={2} key={`scope-${role}`} sx={{ mt: 1 }}>
-                    <Grid item xs={12} sm={4}>
-                      <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                        Уровень доступа: {roleLabels[role as UserRole]}
-                      </Typography>
+                  <Box
+                    key={`scope-${role}`}
+                    sx={{ mt: 1, p: 1.5, border: `1px solid ${theme.palette.divider}`, borderRadius: 1.5 }}
+                  >
+                    <Typography variant="body2" sx={{ fontWeight: 600, mb: 1 }}>
+                      Область видимости: {roleLabels[role as UserRole]}
+                    </Typography>
+                    <Grid container spacing={2}>
+                      <Grid item xs={12} sm={needsDept ? 3 : needsEnt ? 4 : 6}>
+                        <FormControl fullWidth size="small">
+                          <InputLabel>Уровень</InputLabel>
+                          <Select
+                            value={scope.scope_level}
+                            label="Уровень"
+                            onChange={(e) =>
+                              updateScope({ scope_level: e.target.value, organization_id: null, enterprise_id: null, department_id: null })
+                            }
+                          >
+                            <MenuItem value="admin">Администратор (всё)</MenuItem>
+                            <MenuItem value="organization">Организация</MenuItem>
+                            <MenuItem value="enterprise">Предприятие</MenuItem>
+                            <MenuItem value="department">Подразделение</MenuItem>
+                          </Select>
+                        </FormControl>
+                      </Grid>
+                      {needsOrg && (
+                        <Grid item xs={12} sm={needsDept ? 3 : needsEnt ? 4 : 6}>
+                          <FormControl fullWidth size="small">
+                            <InputLabel>Организация</InputLabel>
+                            <Select
+                              value={scope.organization_id || ''}
+                              label="Организация"
+                              onChange={(e) =>
+                                updateScope({ organization_id: e.target.value || null, enterprise_id: null, department_id: null })
+                              }
+                            >
+                              {orgTree.map((o) => (
+                                <MenuItem key={o.id} value={o.id}>{o.name}</MenuItem>
+                              ))}
+                            </Select>
+                          </FormControl>
+                        </Grid>
+                      )}
+                      {needsEnt && (
+                        <Grid item xs={12} sm={needsDept ? 3 : 4}>
+                          <FormControl fullWidth size="small" disabled={!scope.organization_id}>
+                            <InputLabel>Предприятие</InputLabel>
+                            <Select
+                              value={scope.enterprise_id || ''}
+                              label="Предприятие"
+                              onChange={(e) => updateScope({ enterprise_id: e.target.value || null, department_id: null })}
+                            >
+                              {enterpriseOptions.map((e) => (
+                                <MenuItem key={e.id} value={e.id}>{e.name}</MenuItem>
+                              ))}
+                            </Select>
+                          </FormControl>
+                        </Grid>
+                      )}
+                      {needsDept && (
+                        <Grid item xs={12} sm={3}>
+                          <FormControl fullWidth size="small" disabled={!scope.enterprise_id}>
+                            <InputLabel>Подразделение</InputLabel>
+                            <Select
+                              value={scope.department_id || ''}
+                              label="Подразделение"
+                              onChange={(e) => updateScope({ department_id: e.target.value || null })}
+                            >
+                              {departmentOptions.map((d) => (
+                                <MenuItem key={d.id} value={d.id}>{d.name}</MenuItem>
+                              ))}
+                            </Select>
+                          </FormControl>
+                        </Grid>
+                      )}
                     </Grid>
-                    <Grid item xs={12} sm={4}>
-                      <FormControl fullWidth size="small">
-                        <InputLabel>Уровень</InputLabel>
-                        <Select
-                          value={scope.scope_level}
-                          label="Уровень"
-                          onChange={(e) => {
-                            setFormRoleScopes({
-                              ...formRoleScopes,
-                              [role]: { ...scope, scope_level: e.target.value, organization_id: null, enterprise_id: null },
-                            });
-                          }}
-                        >
-                          <MenuItem value="admin">Администратор (все)</MenuItem>
-                          <MenuItem value="organization">Организация</MenuItem>
-                          <MenuItem value="enterprise">Предприятие</MenuItem>
-                          <MenuItem value="department">Подразделение</MenuItem>
-                        </Select>
-                      </FormControl>
-                    </Grid>
-                  </Grid>
+                  </Box>
                 );
               })}
             </DialogContent>

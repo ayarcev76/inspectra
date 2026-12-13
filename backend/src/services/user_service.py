@@ -96,10 +96,8 @@ class UserService:
             "id": str(user.id),
             "email": user.email,
             "full_name": user.full_name,
-            "phone": user.phone,
             "manager_email": user.manager_email,
             "is_active": user.is_active,
-            "last_login": user.last_login.isoformat() if user.last_login else None,
             "created_at": user.created_at.isoformat() if user.created_at else None,
             "user_roles": [
                 {

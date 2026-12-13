@@ -34,12 +34,10 @@ import {
   ExitToApp as LogoutIcon,
   ChevronLeft as ChevronLeftIcon,
   ChevronRight as ChevronRightIcon,
-  Assignment as AssignmentIcon,
   Notifications as NotificationsIcon,
   Person as PersonIcon,
   Schedule as ScheduleIcon,
   Settings as SettingsIcon,
-  EventNote as PlanIcon,
   PhoneAndroid as PhoneAndroidIcon,
 } from '@mui/icons-material';
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -86,7 +84,6 @@ interface NavItem {
 const navItems: NavItem[] = [
   { label: 'Дашборд', icon: <DashboardIcon />, path: '/' },
   { label: 'Инспекции', icon: <AssessmentIcon />, path: '/inspections' },
-  { label: 'Планирование', icon: <PlanIcon />, path: '/plans' },
   { label: 'Организация', icon: <BusinessIcon />, path: '/organizations' },
   { label: 'Чек-листы', icon: <ChecklistIcon />, path: '/checklists' },
   { label: 'Мобильное приложение', icon: <PhoneAndroidIcon />, path: '/mobile-app' },
@@ -115,8 +112,6 @@ const pageTitleMap: Record<string, string> = {
   '/': 'Дашборд',
   '/inspections': 'Инспекции',
   '/checklists': 'Шаблоны чек-листов',
-  '/plans': 'Планы',
-  '/assignments': 'Назначения',
   '/organizations': 'Организация',
   '/mobile-app': 'Мобильное приложение',
   '/users': 'Пользователи',

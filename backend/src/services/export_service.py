@@ -1,10 +1,11 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 from datetime import datetime, timedelta
 from uuid import UUID
 
 from ..models.inspection import (
-    Inspection, InspectionItemAnswer, InspectionPhoto,
+    Inspection, InspectionChecklist, InspectionItemAnswer, InspectionPhoto,
     ChecklistItem, ChecklistNormativeRef,
 )
 from ..core.constants import AnswerStatus
@@ -21,7 +22,16 @@ class ExportService:
         Сгенерировать данные для акта проверки.
         Акт содержит все нарушения с комментариями и нормативными ссылками.
         """
-        inspection = await self.db.get(Inspection, UUID(inspection_id))
+        # Eager-load связей, чтобы избежать lazy-load (MissingGreenlet) в async
+        stmt = (
+            select(Inspection)
+            .where(Inspection.id == UUID(inspection_id))
+            .options(
+                selectinload(Inspection.checklists)
+                .selectinload(InspectionChecklist.answers)
+            )
+        )
+        inspection = (await self.db.execute(stmt)).scalar_one_or_none()
         if not inspection:
             raise ValueError("Инспекция не найдена")
 
@@ -66,7 +76,7 @@ class ExportService:
                             for ref in refs
                         ],
                         "photos": [p.file_url for p in photo_list],
-                        "safety_rule": item.flags.safety_rule if item.flags else None,
+                        "safety_rule_id": str(item.flags.safety_rule_id) if item.flags and item.flags.safety_rule_id else None,
                     }
                     violations.append(violation)
 
@@ -102,6 +112,10 @@ class ExportService:
         result = await self.db.execute(
             select(Inspection)
             .where(Inspection.started_at >= start_date)
+            .options(
+                selectinload(Inspection.checklists)
+                .selectinload(InspectionChecklist.answers)
+            )
         )
         inspections = result.scalars().all()
 

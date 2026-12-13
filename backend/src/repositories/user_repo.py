@@ -1,11 +1,21 @@
 from typing import Optional, List, Tuple
-from sqlalchemy import select
+from sqlalchemy import select, func
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 from uuid import UUID
 
 from .base import BaseRepository
 from ..models.user import User, UserRoleEntry
+
+
+def _default_scope(role_name: str) -> str:
+    """Безопасный scope по умолчанию.
+
+    Административный scope присваивается ТОЛЬКО роли 'admin'.
+    Для остальных ролей по умолчанию используется наименьший
+    привилегированный уровень, чтобы не выдавать лишние права.
+    """
+    return "admin" if role_name == "admin" else "department"
 
 
 class UserRepository(BaseRepository[User]):
@@ -51,7 +61,11 @@ class UserRepository(BaseRepository[User]):
 
         # Создаём новые
         for role_name in roles:
-            role_entry = UserRoleEntry(user_id=user_id, role=role_name)
+            role_entry = UserRoleEntry(
+                user_id=user_id,
+                role=role_name,
+                scope_level=_default_scope(role_name),
+            )
             user.user_roles.append(role_entry)
 
         await self.session.flush()
@@ -78,7 +92,11 @@ class UserRepository(BaseRepository[User]):
 
         if roles:
             for role_name in roles:
-                role_entry = UserRoleEntry(user_id=user.id, role=role_name)
+                role_entry = UserRoleEntry(
+                    user_id=user.id,
+                    role=role_name,
+                    scope_level=_default_scope(role_name),
+                )
                 self.session.add(role_entry)
 
         await self.session.flush()

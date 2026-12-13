@@ -1,4 +1,5 @@
 import { BaseEntity } from './common';
+import { ItemFlags, NormativeRef, TimeEstimate } from './checklist';
 
 // Inspection types match backend Inspection model
 export type InspectionStatus = 'draft' | 'in_progress' | 'completed' | 'submitted' | 'archived';
@@ -27,6 +28,11 @@ export interface InspectionItemAnswer extends BaseEntity {
   is_offline: boolean;
   synced_at: string | null;
   photos?: InspectionPhoto[];
+  // Обогащённые поля из API (getInspectionById)
+  question?: string;
+  item_number?: string | null;
+  normative_refs?: NormativeRef[];
+  flags?: ItemFlags | null;
 }
 
 export interface InspectionPhoto extends BaseEntity {
@@ -42,26 +48,72 @@ export interface Inspection extends BaseEntity {
   enterprise_id: string;
   department_id: string | null;
   primary_inspector_id: string;
-  secondary_inspector_id: string | null;
-  work_order_no: string | null;
+  inspection_no: string;
   checklist_types: string[];
   status: InspectionStatus;
   started_at: string | null;
   completed_at: string | null;
   submitted_at: string | null;
-  // Derived fields from API response
-  title?: string;
-  description?: string;
+  created_at: string;
   score?: number;
   violations_count?: number;
+  source?: string;
+  workplace?: string | null;
   checklists?: InspectionChecklist[];
 }
 
 export interface InspectionCreate {
   enterprise_id: string;
   department_id?: string;
-  primary_inspector_id: string;
-  secondary_inspector_id?: string;
-  work_order_no?: string;
   checklist_types: string[];
+  workplace?: string | null;
+}
+
+// === Checklist Filler Types ===
+
+export interface ChecklistQuestion {
+  item_id: string;
+  section_name: string;
+  section_order: number;
+  question: string;
+  order_index: number;
+  item_number?: string | null;
+  category: string | null;
+  flags: ItemFlags | null;
+  normative_refs?: NormativeRef[] | null;
+  time_estimate: TimeEstimate | null;
+  answer: InspectionItemAnswer | null;
+}
+
+export interface SectionGroup {
+  section_id: string;
+  section_name: string;
+  order_index: number;
+  description: string | null;
+  questions: ChecklistQuestion[];
+}
+
+export interface ChecklistQuestions {
+  checklist_id: string;
+  checklist_type_code: string;
+  checklist_name: string;
+  sections: SectionGroup[];
+}
+
+export interface AnswerSaveResponse {
+  score: number;
+  violations_count: number;
+  answered_count: number;
+  total_count: number;
+  warnings: string[];
+}
+
+export interface AnswerSaveRequest {
+  inspection_checklist_id: string;
+  answers: Array<{
+    checklist_item_id: string;
+    status: AnswerStatus;
+    na_subtype?: string | null;
+    comment?: string | null;
+  }>;
 }
