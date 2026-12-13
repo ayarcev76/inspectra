@@ -26,6 +26,7 @@ interface ChecklistFillerProps {
   onSaveComplete?: (response: AnswerSaveResponse) => void;
   onAllComplete?: () => void;
   inspectionStatus?: string;
+  readOnly?: boolean;
 }
 
 // Debounce helper
@@ -44,6 +45,7 @@ export default function ChecklistFiller({
   onSaveComplete,
   onAllComplete,
   inspectionStatus,
+  readOnly = false,
 }: ChecklistFillerProps) {
   const [data, setData] = useState<ChecklistQuestions | null>(null);
   const [loading, setLoading] = useState(true);
@@ -108,10 +110,11 @@ export default function ChecklistFiller({
 
   // Auto-save on debounced change
   useEffect(() => {
+    if (readOnly) return;
     if (debouncedAnswers !== lastSavedRef.current && Object.keys(answers).length > 0) {
       handleAutoSave();
     }
-  }, [debouncedAnswers]);
+  }, [debouncedAnswers, readOnly]);
 
   const handleAutoSave = useCallback(async () => {
     if (!data || savingRef.current) return;
@@ -251,8 +254,9 @@ export default function ChecklistFiller({
                   question={q}
                   answerValue={answerValue}
                   onChange={(field, value) => handleAnswerChange(q.item_id, field, value)}
-                  isDirty={JSON.stringify(answers) !== lastSavedRef.current}
+                  isDirty={!readOnly && JSON.stringify(answers) !== lastSavedRef.current}
                   inspectionStatus={inspectionStatus}
+                  readOnly={readOnly}
                 />
               );
             })}
@@ -272,6 +276,7 @@ export default function ChecklistFiller({
         onSave={handleManualSave}
         onComplete={onAllComplete}
         saving={saving}
+        readOnly={readOnly}
       />
     </Box>
   );

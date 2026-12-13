@@ -27,6 +27,7 @@ interface AnswerRowProps {
   onChange: (field: string, value: unknown) => void;
   isDirty: boolean;
   inspectionStatus?: string;
+  readOnly?: boolean;
 }
 
 interface AnswerButtonProps {
@@ -77,6 +78,7 @@ export default function AnswerRow({
   onChange,
   isDirty,
   inspectionStatus,
+  readOnly = false,
 }: AnswerRowProps) {
   const hasStopWork = question.flags?.stop_work ?? false;
   const hasGrossViolation = question.flags?.gross_violation ?? false;
@@ -87,6 +89,7 @@ export default function AnswerRow({
   // Track if user is actively editing to prevent auto-save on undo
   const [isEditing, setIsEditing] = useState(false);
   const isCompleted = inspectionStatus === 'completed' || inspectionStatus === 'archived';
+  const isLocked = readOnly || isCompleted;
 
   const handleSelect = useCallback((status: 'pass' | 'fail' | 'na') => {
     onChange('status', status);
@@ -177,12 +180,14 @@ export default function AnswerRow({
             label="Да"
             color="#2e7d32"
             selected={false}
+            disabled={isLocked}
             onClick={() => handleSelect('pass')}
           />
           <AnswerButton
             label="Нет"
             color="#c62828"
             selected={false}
+            disabled={isLocked}
             onClick={() => handleSelect('fail')}
           />
           {allowNa && (
@@ -190,7 +195,7 @@ export default function AnswerRow({
               label="Не применимо"
               color="#757575"
               selected={false}
-              disabled={isCompleted}
+              disabled={isLocked}
               onClick={() => handleSelect('na')}
             />
           )}
@@ -218,7 +223,7 @@ export default function AnswerRow({
               onClick={() => {}}
             />
           )}
-          {!isCompleted && (
+          {!isLocked && (
             <Box
               onClick={handleUndo}
               sx={{
@@ -252,57 +257,103 @@ export default function AnswerRow({
 
       {/* FAIL comment (required) */}
       {answerValue.status === 'fail' && (
-        <TextField
-          fullWidth
-          multiline
-          rows={2}
-          placeholder="Комментарий к нарушению (обязательно)"
-          value={answerValue.comment || ''}
-          onChange={(e) => onChange('comment', e.target.value)}
-          error={!answerValue.comment || !answerValue.comment.trim()}
-          helperText={!answerValue.comment || !answerValue.comment.trim() ? 'Комментарий обязателен при ответе «Нет»' : ''}
-          sx={{
-            mt: 1,
-            mb: 1,
-            '& .MuiOutlinedInput-root': {
-              color: 'text.primary',
+        isLocked ? (
+          <Box
+            sx={{
+              mt: 1,
+              mb: 1,
+              p: 1.5,
+              borderRadius: 1,
               bgcolor: 'background.paper',
-              '& fieldset': { borderColor: 'error.main' },
-              '&:hover fieldset': { borderColor: 'error.dark' },
-              '&.Mui-focused fieldset': { borderColor: 'error.dark' },
-            },
-            '& .MuiInputBase-input': {
-              color: 'text.primary',
-              fontSize: 14,
-            },
-            '& .MuiFormHelperText-root': {
-              color: 'error.main',
-              fontSize: 12,
-            },
-          }}
-        />
+              border: '1px solid',
+              borderColor: 'error.main',
+            }}
+          >
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
+              Комментарий к нарушению
+            </Typography>
+            <Typography variant="body2" sx={{ color: 'text.primary', whiteSpace: 'pre-wrap' }}>
+              {answerValue.comment?.trim() ? answerValue.comment : '—'}
+            </Typography>
+          </Box>
+        ) : (
+          <TextField
+            fullWidth
+            multiline
+            rows={2}
+            placeholder="Комментарий к нарушению (обязательно)"
+            value={answerValue.comment || ''}
+            onChange={(e) => onChange('comment', e.target.value)}
+            error={!answerValue.comment || !answerValue.comment.trim()}
+            helperText={!answerValue.comment || !answerValue.comment.trim() ? 'Комментарий обязателен при ответе «Нет»' : ''}
+            sx={{
+              mt: 1,
+              mb: 1,
+              '& .MuiOutlinedInput-root': {
+                color: 'text.primary',
+                bgcolor: 'background.paper',
+                '& fieldset': { borderColor: 'error.main' },
+                '&:hover fieldset': { borderColor: 'error.dark' },
+                '&.Mui-focused fieldset': { borderColor: 'error.dark' },
+              },
+              '& .MuiInputBase-input': {
+                color: 'text.primary',
+                fontSize: 14,
+              },
+              '& .MuiFormHelperText-root': {
+                color: 'error.main',
+                fontSize: 12,
+              },
+            }}
+          />
+        )
       )}
 
       {/* NA subtype */}
       {answerValue.status === 'na' && allowNa && (
-        <FormControl fullWidth size="small" sx={{ mt: 1, mb: 1 }}>
-          <InputLabel>Причина Н/П</InputLabel>
-          <Select
-            value={answerValue.na_subtype || ''}
-            label="Причина Н/П"
-            onChange={(e) => onChange('na_subtype', e.target.value)}
+        isLocked ? (
+          <Box
             sx={{
-              '& .MuiOutlinedInput-notchedOutline': { borderColor: 'divider' },
+              mt: 1,
+              mb: 1,
+              p: 1.5,
+              borderRadius: 1,
+              bgcolor: 'background.paper',
+              border: '1px solid',
+              borderColor: 'divider',
             }}
           >
-            <MenuItem value="not_required">Не требуется</MenuItem>
-            <MenuItem value="no_data">Нет данных</MenuItem>
-          </Select>
-        </FormControl>
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
+              Причина Н/П
+            </Typography>
+            <Typography variant="body2" sx={{ color: 'text.primary' }}>
+              {answerValue.na_subtype === 'not_required'
+                ? 'Не требуется'
+                : answerValue.na_subtype === 'no_data'
+                ? 'Нет данных'
+                : '—'}
+            </Typography>
+          </Box>
+        ) : (
+          <FormControl fullWidth size="small" sx={{ mt: 1, mb: 1 }}>
+            <InputLabel>Причина Н/П</InputLabel>
+            <Select
+              value={answerValue.na_subtype || ''}
+              label="Причина Н/П"
+              onChange={(e) => onChange('na_subtype', e.target.value)}
+              sx={{
+                '& .MuiOutlinedInput-notchedOutline': { borderColor: 'divider' },
+              }}
+            >
+              <MenuItem value="not_required">Не требуется</MenuItem>
+              <MenuItem value="no_data">Нет данных</MenuItem>
+            </Select>
+          </FormControl>
+        )
       )}
 
       {/* Photo upload button */}
-      {(photoRequiredYes || photoRequiredNo) && (
+      {(photoRequiredYes || photoRequiredNo) && !isLocked && (
         <Box sx={{ mt: 1, mb: 1, display: 'flex', alignItems: 'center', gap: 1 }}>
           <IconButton size="small" sx={{ color: 'primary.main' }}>
             <CloudUploadIcon />

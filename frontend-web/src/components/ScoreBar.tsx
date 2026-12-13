@@ -21,6 +21,7 @@ interface ScoreBarProps {
   onSave: () => void;
   onComplete?: () => void;
   saving?: boolean;
+  readOnly?: boolean;
 }
 
 export default function ScoreBar({
@@ -34,6 +35,7 @@ export default function ScoreBar({
   onSave,
   onComplete,
   saving = false,
+  readOnly = false,
 }: ScoreBarProps) {
   const progressPercent = totalCount > 0 ? (answeredCount / totalCount) * 100 : 0;
 
@@ -119,29 +121,33 @@ export default function ScoreBar({
             {allAnswered ? 'Все вопросы отвечены' : 'Есть неотвеченные вопросы'}
           </Typography>
         </Box>
-        <Box sx={{ display: 'flex', gap: 1 }}>
-          <Button
-            variant="outlined"
-            onClick={onSave}
-            disabled={(!hasChanges && !allAnswered) || saving}
-            size="small"
-          >
-            {saving ? 'Сохранение...' : 'Сохранить'}
-          </Button>
-          {onComplete && allAnswered && (
+        {readOnly ? (
+          <Chip label="Только просмотр" size="small" variant="outlined" />
+        ) : (
+          <Box sx={{ display: 'flex', gap: 1 }}>
             <Button
-              variant="contained"
-              onClick={onComplete}
-              disabled={saving}
+              variant="outlined"
+              onClick={onSave}
+              disabled={(!hasChanges && !allAnswered) || saving}
               size="small"
-              sx={{
-                background: `linear-gradient(135deg, #2e7d32 0%, #1b5e20 100%)`,
-              }}
             >
-              Завершить чек-лист
+              {saving ? 'Сохранение...' : 'Сохранить'}
             </Button>
-          )}
-        </Box>
+            {onComplete && allAnswered && (
+              <Button
+                variant="contained"
+                onClick={onComplete}
+                disabled={saving}
+                size="small"
+                sx={{
+                  background: `linear-gradient(135deg, #2e7d32 0%, #1b5e20 100%)`,
+                }}
+              >
+                Завершить чек-лист
+              </Button>
+            )}
+          </Box>
+        )}
       </Box>
     </Paper>
   );

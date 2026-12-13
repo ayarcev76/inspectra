@@ -29,6 +29,7 @@ import {
   Save as SaveIcon,
   Edit as EditIcon,
   CheckCircle as CheckCircleIcon,
+  Visibility as VisibilityIcon,
 } from '@mui/icons-material';
 import { useNavigate, useParams } from 'react-router-dom';
 import { getInspectionById, completeInspection, updateInspection, startInspection } from '@/api/inspections';
@@ -58,6 +59,7 @@ export default function InspectionDetailPage() {
 
   // Fill mode state
   const [fillMode, setFillMode] = useState(false);
+  const [viewOnly, setViewOnly] = useState(false);
   const [activeChecklistId, setActiveChecklistId] = useState<string | null>(null);
   const [lastSaveResponse, setLastSaveResponse] = useState<AnswerSaveResponse | null>(null);
 
@@ -223,6 +225,14 @@ export default function InspectionDetailPage() {
   const handleFillChecklist = (checklistId: string) => {
     setActiveChecklistId(checklistId);
     setFillMode(true);
+    setViewOnly(false);
+    setLastSaveResponse(null);
+  };
+
+  const handleViewChecklist = (checklistId: string) => {
+    setActiveChecklistId(checklistId);
+    setFillMode(true);
+    setViewOnly(true);
     setLastSaveResponse(null);
   };
 
@@ -230,12 +240,14 @@ export default function InspectionDetailPage() {
     setLastSaveResponse(response);
     // Exit fill mode and reload inspection with updated data
     setFillMode(false);
+    setViewOnly(false);
     setActiveChecklistId(null);
     await loadInspection();
   };
 
   const handleExitFillMode = async () => {
     setFillMode(false);
+    setViewOnly(false);
     setActiveChecklistId(null);
     setLastSaveResponse(null);
     await loadInspection();
@@ -428,6 +440,7 @@ export default function InspectionDetailPage() {
                 checklistId={activeChecklistId}
                 onSaveComplete={handleSaveComplete}
                 inspectionStatus={inspection.status}
+                readOnly={viewOnly}
               />
             ) : (
               <>
@@ -492,6 +505,17 @@ export default function InspectionDetailPage() {
                           sx={{ mt: 1 }}
                         >
                           Заполнить чек-лист
+                        </Button>
+                      )}
+                      {['completed', 'submitted', 'archived'].includes(inspection.status) && (
+                        <Button
+                          variant="outlined"
+                          startIcon={<VisibilityIcon />}
+                          onClick={() => handleViewChecklist(icl.id)}
+                          fullWidth
+                          sx={{ mt: 1 }}
+                        >
+                          Просмотреть чек-лист
                         </Button>
                       )}
                       {inspection.status === 'draft' && (
