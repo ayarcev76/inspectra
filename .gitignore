@@ -28,6 +28,11 @@ __pycache__/
 .env.local
 .env.*.local
 
+# Local credentials / tokens
+login.json
+response.json
+*.sqlite
+
 # MinIO data
 /data/
 
@@ -89,3 +94,6 @@ inspectra_mobile/**/*.apk
 
 # Jupyter
 .ipynb_checkpoints
+
+# Local backups
+backups/

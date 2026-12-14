@@ -3,6 +3,16 @@ from typing import List, Union
 
 from pydantic import field_validator
 
+WEAK_JWT_SECRETS = {
+    "",
+    "secret",
+    "changeme",
+    "change-me",
+    "change-me-in-production",
+    "jwt-secret",
+    "change-me-in-production-use-python-mc-secret-gen.py",
+}
+
 
 class Settings(BaseSettings):
     DATABASE_URL: str = "postgresql+asyncpg://inspectra:inspectra_pass@localhost:5432/inspectra"
@@ -15,7 +25,7 @@ class Settings(BaseSettings):
     MINIO_BUCKET: str = "inspectra"
     MINIO_ACCESS_KEY: str = "minio"
     MINIO_SECRET_KEY: str = "minio123"
-    JWT_SECRET: str = "CHANGE-ME-in-production-use-python-mc-secret-gen.py"
+    JWT_SECRET: str
     JWT_ALGORITHM: str = "HS256"
     JWT_ACCESS_TOKEN_MINUTES: int = 15
     JWT_REFRESH_TOKEN_DAYS: int = 7
@@ -30,6 +40,22 @@ class Settings(BaseSettings):
             return v
         if isinstance(v, str):
             return [origin.strip() for origin in v.split(",") if origin.strip()]
+        return v
+
+    @field_validator("JWT_SECRET")
+    @classmethod
+    def validate_jwt_secret(cls, v: str) -> str:
+        normalized = v.strip().lower()
+        if normalized in WEAK_JWT_SECRETS or "change-me" in normalized or normalized.startswith("changeme"):
+            raise ValueError(
+                "JWT_SECRET is set to a placeholder value. "
+                "Generate a unique secret: python -c \"import secrets; print(secrets.token_urlsafe(48))\""
+            )
+        if len(v) < 32:
+            raise ValueError(
+                f"JWT_SECRET must be at least 32 characters long (got {len(v)}). "
+                "Generate a unique secret: python -c \"import secrets; print(secrets.token_urlsafe(48))\""
+            )
         return v
 
     model_config = {

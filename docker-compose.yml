@@ -4,9 +4,9 @@ services:
   postgres:
     image: postgres:15-alpine
     environment:
-      POSTGRES_DB: inspectra
-      POSTGRES_USER: inspectra
-      POSTGRES_PASSWORD: inspectra_pass
+      POSTGRES_DB: ${POSTGRES_DB:-inspectra}
+      POSTGRES_USER: ${POSTGRES_USER:-inspectra}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
     ports:
       - "5432:5432"
     volumes:
@@ -38,7 +38,7 @@ services:
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: minio
-      MINIO_ROOT_PASSWORD: minio123
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set in .env}
     ports:
       - "9000:9000"
       - "9001:9001"
@@ -59,12 +59,12 @@ services:
     ports:
       - "8000:8000"
     environment:
-      DATABASE_URL: postgresql+asyncpg://inspectra:inspectra_pass@postgres:5432/inspectra
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-inspectra}:${POSTGRES_PASSWORD:?set in .env}@${POSTGRES_HOST:-postgres}:5432/${POSTGRES_DB:-inspectra}
       REDIS_URL: redis://redis:6379/0
       MINIO_ENDPOINT: minio:9000
       MINIO_ACCESS_KEY: minio
-      MINIO_SECRET_KEY: minio123
-      JWT_SECRET: aef5fc76c10a9bddf21d458ad699b2bc5f7cd7df66b73cb42cbeb190df2eb804
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?set in .env}
+      JWT_SECRET: ${JWT_SECRET:?set in .env}
       JWT_ALGORITHM: HS256
       JWT_ACCESS_TOKEN_MINUTES: "15"
       JWT_REFRESH_TOKEN_DAYS: "7"
@@ -84,12 +84,12 @@ services:
       dockerfile: Dockerfile
     command: celery -A src.workers.app worker --loglevel=info --concurrency=4
     environment:
-      DATABASE_URL: postgresql+asyncpg://inspectra:inspectra_pass@postgres:5432/inspectra
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-inspectra}:${POSTGRES_PASSWORD:?set in .env}@${POSTGRES_HOST:-postgres}:5432/${POSTGRES_DB:-inspectra}
       REDIS_URL: redis://redis:6379/0
       MINIO_ENDPOINT: minio:9000
       MINIO_ACCESS_KEY: minio
-      MINIO_SECRET_KEY: minio123
-      JWT_SECRET: aef5fc76c10a9bddf21d458ad699b2bc5f7cd7df66b73cb42cbeb190df2eb804
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?set in .env}
+      JWT_SECRET: ${JWT_SECRET:?set in .env}
       JWT_ALGORITHM: HS256
       JWT_ACCESS_TOKEN_MINUTES: "15"
       JWT_REFRESH_TOKEN_DAYS: "7"

@@ -265,8 +265,8 @@ Inspector: заполняет чек-лист офлайн → Синхрони�
   - Исправлен `MissingGreenlet` error (commit + refresh через отдельный DB call)
 
 #### Исправления базы данных
-- ✅ **Admin password**: обновлён bcrypt-хеш (`admin@inspectra.ru` / `password`)
-- ✅ **Inspector password**: обновлён bcrypt-хеш (`ayarcev76@gmail.com` / `password`)
+- ✅ **Admin password**: обновлён bcrypt-хеш (значения — см. защищённый менеджер секретов)
+- ✅ **Inspector password**: обновлён bcrypt-хеш (значения — см. защищённый менеджер секретов)
 
 #### Результаты
 - ✅ Авторизация работает стабильно, токены обновляются автоматически
@@ -531,8 +531,9 @@ docker compose exec backend python setup_test_admin.py
 ```
 
 ### Логин для тестов
-- **Admin**: `admin@inspectra.ru` / `password` / роль: admin
-- **Inspector**: `ayarcev76@gmail.com` / `password` / роль: inspector
+
+- **Admin**: см. защищённый менеджер секретов / роль: admin
+- **Inspector**: см. защищённый менеджер секретов / роль: inspector
 
 ---
 
