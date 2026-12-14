@@ -295,18 +295,6 @@ async def get_inspection(
     })
 
 
-def _inspection_checklist_to_dict(ic) -> dict:
-    return {
-        "id": str(ic.id),
-        "inspection_id": str(ic.inspection_id),
-        "checklist_id": str(ic.checklist_id),
-        "checklist_type": ic.checklist_type_code,
-        "status": ic.status,
-        "started_at": ic.started_at.isoformat() if ic.started_at else None,
-        "completed_at": ic.completed_at.isoformat() if ic.completed_at else None,
-    }
-
-
 @router.post("/", status_code=201)
 async def create_inspection(
     body: InspectionCreate,

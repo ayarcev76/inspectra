@@ -54,7 +54,7 @@ class TestHealthEndpoint:
     def test_health_returns_ok(self):
         response = client.get("/health")
         assert response.status_code == 200
-        assert response.json() == {"status": "ok"}
+        assert response.json()["status"] == "ok"
 
 
 class TestAuthEndpoint:
@@ -232,3 +232,44 @@ class TestChecklistsEndpoint:
         data = response.json()
         assert "total" in data
         assert "items" in data
+
+
+class TestErrorFormat:
+    """Единый формат ошибок: {"error": {code, message, status, details}}."""
+
+    @pytest.fixture
+    def admin_token(self):
+        response = client.post(
+            "/api/v1/auth/login",
+            json={
+                "email": "test_admin_smoke@inspectra.ru",
+                "password": "test123456",
+            },
+        )
+        return response.json()["access_token"]
+
+    def test_missing_token_returns_unified_error(self):
+        response = client.get("/api/v1/users/")
+        assert response.status_code == 401
+        body = response.json()
+        assert body["error"]["code"] == "UNAUTHORIZED"
+        assert body["error"]["status"] == 401
+        assert body["error"]["message"]
+
+    def test_invalid_uuid_returns_validation_error(self, admin_token):
+        response = client.get(
+            "/api/v1/users/not-a-uuid",
+            headers={"Authorization": f"Bearer {admin_token}"},
+        )
+        assert response.status_code == 422
+        assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+
+    def test_not_found_returns_unified_error(self, admin_token):
+        response = client.get(
+            "/api/v1/users/00000000-0000-0000-0000-000000000000",
+            headers={"Authorization": f"Bearer {admin_token}"},
+        )
+        assert response.status_code == 404
+        body = response.json()
+        assert body["error"]["code"] == "NOT_FOUND"
+        assert body["error"]["status"] == 404

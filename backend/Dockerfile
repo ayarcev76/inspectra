@@ -52,12 +52,8 @@ COPY --chmod=755 docker-entrypoint.sh /docker-entrypoint.sh
 
 ENTRYPOINT ["/docker-entrypoint.sh"]
 
-CMD ["gunicorn", \
+CMD ["uvicorn", \
      "src.main:app", \
-     "--workers", "4", \
-     "--worker-class", "uvicorn.workers.UvicornWorker", \
-     "--bind", "0.0.0.0:8000", \
-     "--timeout", "120", \
-     "--graceful-timeout", "30", \
-     "--access-logfile", "-", \
-     "--error-logfile", "-"]
+     "--host", "0.0.0.0", \
+     "--port", "8000", \
+     "--log-level", "info"]

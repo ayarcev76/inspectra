@@ -18,7 +18,7 @@ class Inspection(Base, UUIDMixin, TimestampMixin):
     primary_inspector_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     secondary_inspector_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     work_order_no: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    inspection_no: Mapped[str | None] = mapped_column(String(20), nullable=True, unique=True)
+    inspection_no: Mapped[str] = mapped_column(String(20), nullable=False, unique=True)
     checklist_types: Mapped[list[str]] = mapped_column(ARRAY(String), nullable=False)
     status: Mapped[str] = mapped_column(pg_enum(InspectionStatus), default=InspectionStatus.DRAFT)
     started_at: Mapped[DateTime | None] = mapped_column(DateTime, nullable=True)

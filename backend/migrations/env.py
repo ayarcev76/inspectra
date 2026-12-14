@@ -39,6 +39,11 @@ def run_migrations_online() -> None:
         poolclass=pool.NullPool,
     )
     with connectable.connect() as connection:
+        # 001_base использует uuid_generate_v4() — расширение должно существовать
+        # до первой миграции (uuid-ossp является trusted extension в PG 13+).
+        connection.exec_driver_sql('CREATE EXTENSION IF NOT EXISTS "uuid-ossp"')
+        connection.commit()
+
         context.configure(connection=connection, target_metadata=target_metadata)
         with context.begin_transaction():
             context.run_migrations()

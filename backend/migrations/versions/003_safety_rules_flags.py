@@ -41,7 +41,9 @@ def upgrade() -> None:
         # Создаём FK
         batch.create_foreign_key(
             'fk_checklist_item_flags_safety_rule_id',
-            'global_safety_rules', 'id'
+            'global_safety_rules',
+            ['safety_rule_id'],
+            ['id'],
         )
 
     # 3. Удаляем старую колонку safety_rule (string)

@@ -40,3 +40,22 @@ def test_users_dynamic_route_still_matches_uuid():
         _route_path("/api/v1/users/3f1a6d24-1f3b-4a1e-9c2d-8f0b6e5a7c11")
         == "/api/v1/users/{user_id}"
     )
+
+
+def test_organizations_tree_is_not_shadowed_by_id():
+    assert _route_path("/api/v1/organizations/tree") == "/api/v1/organizations/tree"
+
+
+def test_organizations_enterprises_is_not_shadowed_by_id():
+    assert _route_path("/api/v1/organizations/enterprises") == "/api/v1/organizations/enterprises"
+
+
+def test_checklists_safety_rules_is_not_shadowed_by_id():
+    assert _route_path("/api/v1/checklists/safety-rules") == "/api/v1/checklists/safety-rules"
+
+
+def test_inspections_dynamic_route_matches_uuid():
+    assert (
+        _route_path("/api/v1/inspections/3f1a6d24-1f3b-4a1e-9c2d-8f0b6e5a7c11")
+        == "/api/v1/inspections/{inspection_id}"
+    )

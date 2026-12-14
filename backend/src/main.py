@@ -1,5 +1,7 @@
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 import asyncio
@@ -41,27 +43,76 @@ app = FastAPI(
 )
 
 
-# Глобальная обработка ошибок
+# Глобальная обработка ошибок.
+# Единый формат: {"error": {"code", "message", "status", "details"}}.
+
+_STATUS_CODES = {
+    400: "BAD_REQUEST",
+    401: "UNAUTHORIZED",
+    403: "FORBIDDEN",
+    404: "NOT_FOUND",
+    409: "CONFLICT",
+    422: "VALIDATION_ERROR",
+    429: "RATE_LIMIT_EXCEEDED",
+    500: "INTERNAL_ERROR",
+    502: "BAD_GATEWAY",
+}
+
+
+def _error_response(status_code: int, code: str, message: str, details=None, headers=None):
+    return JSONResponse(
+        status_code=status_code,
+        content={
+            "error": {
+                "code": code,
+                "message": message,
+                "status": status_code,
+                "details": details,
+            }
+        },
+        headers=headers,
+    )
+
+
 @app.exception_handler(APIError)
 async def api_error_handler(request: Request, exc: APIError):
-    return JSONResponse(
-        status_code=exc.http_status,
-        content=exc.to_dict(),
+    return JSONResponse(status_code=exc.http_status, content=exc.to_dict())
+
+
+@app.exception_handler(HTTPException)
+async def http_exception_handler(request: Request, exc: HTTPException):
+    detail = exc.detail
+    code = _STATUS_CODES.get(exc.status_code, "HTTP_ERROR")
+    details = None
+
+    if isinstance(detail, dict):
+        if isinstance(detail.get("error"), str):
+            code = detail["error"]
+        message = detail.get("message") or str(detail)
+        details = detail if set(detail) - {"error", "message"} else None
+    else:
+        message = str(detail)
+
+    return _error_response(exc.status_code, code, message, details, headers=exc.headers)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(request: Request, exc: RequestValidationError):
+    return _error_response(
+        422,
+        "VALIDATION_ERROR",
+        "Проверьте корректность переданных данных",
+        jsonable_encoder(exc.errors()),
     )
 
 
 @app.exception_handler(Exception)
 async def global_error_handler(request: Request, exc: Exception):
-    return JSONResponse(
-        status_code=500,
-        content={
-            "error": {
-                "code": "INTERNAL_ERROR",
-                "message": "Внутренняя ошибка сервера",
-                "status": 500,
-                "details": str(exc) if app.debug else None,
-            }
-        },
+    return _error_response(
+        500,
+        "INTERNAL_ERROR",
+        "Внутренняя ошибка сервера",
+        str(exc) if settings.debug else None,
     )
 
 

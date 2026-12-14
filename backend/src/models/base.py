@@ -16,4 +16,4 @@ class UUIDMixin:
 
 def pg_enum(enum_cls):
     values = [e.value for e in enum_cls]
-    return PGEnum(enum_cls.__name__, *values, name=enum_cls.__name__)
+    return PGEnum(*values, name=enum_cls.__name__)

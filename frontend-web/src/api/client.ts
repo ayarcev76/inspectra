@@ -28,6 +28,35 @@ function processQueue(error: Error | null, token: string | null = null): void {
   failedQueue = [];
 }
 
+type ApiErrorBody = {
+  error?: string | { code?: string; message?: string; details?: unknown };
+  detail?: string | Array<unknown>;
+  message?: string;
+};
+
+/**
+ * Приводит сообщение об ошибке к единому виду.
+ * Бэкенд отдаёт {"error": {"code", "message", "status", "details"}},
+ * но старые ответы и сторонние ошибки могут содержать detail/message.
+ */
+export function normalizeApiError(error: unknown): unknown {
+  if (typeof error !== 'object' || error === null) return error;
+  const data = (error as { response?: { data?: ApiErrorBody } }).response?.data;
+  if (!data) return error;
+
+  const apiError = data.error;
+  const message =
+    (typeof apiError === 'object' && typeof apiError?.message === 'string' && apiError.message) ||
+    (typeof data.detail === 'string' && data.detail) ||
+    (typeof apiError === 'string' && apiError) ||
+    (typeof data.message === 'string' && data.message);
+
+  if (message && error instanceof Error) {
+    error.message = message;
+  }
+  return error;
+}
+
 /** Обновляет access token через refresh token. */
 async function refreshAccessToken(): Promise<string | null> {
   const currentRefreshToken = authStore.getState().refreshToken;
@@ -77,7 +106,7 @@ api.interceptors.response.use(
       if (originalRequest.url?.includes('/auth/refresh')) {
         authStore.getState().logout();
         window.location.href = '/login';
-        return Promise.reject(error);
+        return Promise.reject(normalizeApiError(error));
       }
 
       if (isRefreshing) {
@@ -110,13 +139,13 @@ api.interceptors.response.use(
       } catch (refreshError) {
         // refresh провалился — processQueue уже вызвали с ошибкой через logout
         processQueue(refreshError as Error, null);
-        return Promise.reject(error);
+        return Promise.reject(normalizeApiError(error));
       } finally {
         isRefreshing = false;
       }
     }
 
-    return Promise.reject(error);
+    return Promise.reject(normalizeApiError(error));
   }
 );
 

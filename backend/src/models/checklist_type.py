@@ -13,5 +13,5 @@ class ChecklistType(Base, TimestampMixin):
     code = Column(String(50), unique=True, nullable=False, index=True)  # repair, hot_work, ...
     name = Column(String(100), nullable=False)  # "Ремонтные работы"
     description = Column(Text, nullable=True)
-    is_active = Column(Boolean, default=True)
-    order_index = Column(Integer, default=0)
+    is_active = Column(Boolean, default=True, nullable=False)
+    order_index = Column(Integer, default=0, nullable=False)
