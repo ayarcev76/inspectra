@@ -56,6 +56,7 @@ class _PhotoSectionState extends State<PhotoSection> {
     super.initState();
     _media = AppServices.instance.mediaRepository;
     _db = AppServices.instance.database;
+    AppServices.instance.syncService.addListener(_onSyncCompleted);
     _load();
   }
 
@@ -64,6 +65,20 @@ class _PhotoSectionState extends State<PhotoSection> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.answerId != widget.answerId ||
         oldWidget.localAnswerId != widget.localAnswerId) {
+      _load();
+    }
+  }
+
+  @override
+  void dispose() {
+    AppServices.instance.syncService.removeListener(_onSyncCompleted);
+    super.dispose();
+  }
+
+  /// После синхронизации перечитываем список, чтобы подтянуть серверные фото.
+  void _onSyncCompleted() {
+    if (!mounted) return;
+    if (widget.answerId != null || _localPhotos.isNotEmpty) {
       _load();
     }
   }
@@ -77,9 +92,25 @@ class _PhotoSectionState extends State<PhotoSection> {
       if (answerId != null && answerId.isNotEmpty) {
         server = await _media.photosOf(answerId);
       }
+      final serverIds = server.map((p) => p.id).toSet();
+
+      // Безопасная очистка: локальную копию удаляем только тогда, когда
+      // сервер уже подтвердил наличие фото. Иначе (например, при ещё не
+      // известном `answerId`) локальный снимок остаётся видимым и не пропадает.
+      final keep = <LocalPhoto>[];
+      for (final p in local) {
+        if (p.uploaded &&
+            p.serverPhotoId != null &&
+            serverIds.contains(p.serverPhotoId)) {
+          await _deleteLocalSilently(p);
+        } else {
+          keep.add(p);
+        }
+      }
+
       if (!mounted) return;
       setState(() {
-        _localPhotos = local.where((p) => !p.uploaded).toList();
+        _localPhotos = keep;
         _serverPhotos = server;
         _loading = false;
         _error = null;
@@ -91,6 +122,17 @@ class _PhotoSectionState extends State<PhotoSection> {
         _loading = false;
       });
     }
+  }
+
+  /// Удалить локальную копию (файл + запись) без влияния на UI.
+  Future<void> _deleteLocalSilently(LocalPhoto photo) async {
+    try {
+      final file = File(photo.localPath);
+      if (file.existsSync()) file.deleteSync();
+    } catch (_) {
+      // Файл мог быть уже удалён — не критично.
+    }
+    await _db.deleteLocalPhoto(photo.localId);
   }
 
   Future<void> _add() async {
@@ -235,7 +277,16 @@ class _PhotoSectionState extends State<PhotoSection> {
     final theme = Theme.of(context);
     final token = AppServices.instance.tokenStorage.accessToken;
     final required = widget.required;
-    final count = _serverPhotos.length + _localPhotos.length;
+    // Показываем локальные фото, пока их копия не подтверждена сервером —
+    // это гарантирует, что загруженный снимок не «исчезает» из UI.
+    final serverIds = _serverPhotos.map((p) => p.id).toSet();
+    final localVisible = _localPhotos
+        .where((p) =>
+            !(p.uploaded &&
+                p.serverPhotoId != null &&
+                serverIds.contains(p.serverPhotoId)))
+        .toList();
+    final count = _serverPhotos.length + localVisible.length;
     final showRequiredError = required && !widget.readOnly && count == 0;
 
     return Column(
@@ -278,13 +329,15 @@ class _PhotoSectionState extends State<PhotoSection> {
               spacing: 8,
               runSpacing: 8,
               children: [
-                ..._localPhotos.map((p) {
+                ...localVisible.map((p) {
                   final provider = FileImage(File(p.localPath));
                   return _thumb(
                     provider: provider,
                     onTap: () => _preview(provider),
-                    badge: const Icon(Icons.cloud_upload_outlined,
-                        size: 14, color: Colors.white),
+                    badge: p.uploaded
+                        ? null
+                        : const Icon(Icons.cloud_upload_outlined,
+                            size: 14, color: Colors.white),
                     onDelete:
                         widget.readOnly ? null : () => _deleteLocal(p),
                   );

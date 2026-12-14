@@ -143,6 +143,11 @@ async def get_answer_photos(
     user: Any = Depends(get_current_user),
 ):
     """Получить все фото для ответа."""
+    answer = await db.get(InspectionItemAnswer, UUID(answer_id))
+    if not answer:
+        raise HTTPException(status_code=404, detail="Ответ не найден")
+    await _ensure_answer_access(db, answer, user)
+
     result = await db.execute(
         select(InspectionPhoto).where(InspectionPhoto.answer_id == UUID(answer_id))
     )

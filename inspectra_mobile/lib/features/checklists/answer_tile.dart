@@ -5,13 +5,13 @@ import '../../data/models/checklist_question.dart';
 
 /// Локальное состояние ответа на пункт.
 class AnswerState {
-  AnswerState({this.status, this.naSubtype, this.comment});
+  AnswerState({this.status, this.naSubtype, this.comment, this.serverAnswerId});
 
   String? status; // pass | fail | na | null
   String? naSubtype;
   String? comment;
 
-  /// ID ответа на сервере (появляется после сохранения, нужен для фото).
+  /// ID ответа на сервере (появляется после сохранения/загрузки).
   String? serverAnswerId;
 
   bool get answered => status != null;
@@ -32,26 +32,36 @@ class AnswerTile extends StatelessWidget {
     required this.state,
     required this.onStatusChanged,
     required this.onUndo,
-    required this.onCommentChanged,
+    this.controller,
+    this.onCommentChanged,
     required this.onNaSubtypeChanged,
     this.photoSection,
     this.readOnly = false,
+    this.commentTouched = false,
   });
 
   final ChecklistQuestion question;
   final AnswerState state;
   final ValueChanged<String> onStatusChanged;
   final VoidCallback onUndo;
-  final ValueChanged<String> onCommentChanged;
+
+  /// Контроллер создаётся один раз в родителе и переиспользуется.
+  final TextEditingController? controller;
+  final ValueChanged<String>? onCommentChanged;
+
   final ValueChanged<String> onNaSubtypeChanged;
   final Widget? photoSection;
 
   /// Только просмотр (инспекция не «В работе»): ответы менять нельзя.
   final bool readOnly;
 
+  /// Поле комментария уже было затронуто пользователем.
+  final bool commentTouched;
+
   bool get _isFail => state.status == 'fail';
   bool get _isNa => state.status == 'na';
-  bool get _commentInvalid => _isFail && (state.comment == null || state.comment!.trim().isEmpty);
+  bool get _commentInvalid =>
+      _isFail && commentTouched && (state.comment == null || state.comment!.trim().isEmpty);
 
   @override
   Widget build(BuildContext context) {
@@ -102,15 +112,30 @@ class AnswerTile extends StatelessWidget {
                 (state.comment ?? '').isEmpty ? '—' : state.comment!,
               )
             else
-              TextField(
-                controller: TextEditingController(text: state.comment ?? ''),
-                maxLines: 2,
-                decoration: InputDecoration(
-                  hintText: 'Комментарий к нарушению (обязательно)',
-                  errorText: _commentInvalid ? 'Комментарий обязателен' : null,
-                  isDense: true,
-                ),
-                onChanged: onCommentChanged,
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    controller: controller,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      hintText: 'Комментарий к нарушению (обязательно)',
+                      isDense: true,
+                    ),
+                    onChanged: onCommentChanged,
+                  ),
+                  if (_commentInvalid)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        'Комментарий обязателен',
+                        style: TextStyle(
+                          color: theme.colorScheme.error,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                ],
               ),
           ],
           if (_isNa && (flags?.allowNa ?? false)) ...[

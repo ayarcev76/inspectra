@@ -225,20 +225,25 @@ class AppDatabase extends _$AppDatabase {
     String? serverAnswerId,
     bool dirty = true,
   }) async {
-    await into(localAnswers).insert(
-      LocalAnswersCompanion.insert(
-        localId: localId,
-        inspectionChecklistId: inspectionChecklistId,
-        checklistItemId: checklistItemId,
-        status: status,
+    // `insertOnConflictUpdate` обновляет только присутствующие колонки,
+    // поэтому `serverAnswerId`/`answeredAt` при null оставляем absent —
+    // чтобы повторная правка ответа не затирала уже синхронизированный ID.
+    await into(localAnswers).insertOnConflictUpdate(
+      LocalAnswersCompanion(
+        localId: Value(localId),
+        inspectionChecklistId: Value(inspectionChecklistId),
+        checklistItemId: Value(checklistItemId),
+        status: Value(status),
         naSubtype: Value(naSubtype),
         comment: Value(comment),
-        answeredAt: Value(answeredAt),
-        serverAnswerId: Value(serverAnswerId),
+        answeredAt:
+            answeredAt == null ? const Value.absent() : Value(answeredAt),
+        serverAnswerId: serverAnswerId == null
+            ? const Value.absent()
+            : Value(serverAnswerId),
         dirty: Value(dirty),
-        updatedAt: DateTime.now(),
+        updatedAt: Value(DateTime.now()),
       ),
-      mode: InsertMode.insertOrReplace,
     );
   }
 

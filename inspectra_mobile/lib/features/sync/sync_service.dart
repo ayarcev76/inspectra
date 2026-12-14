@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+
 import '../../data/local/app_database.dart';
 import '../../data/repositories/inspections_repository.dart';
 import '../../data/repositories/media_repository.dart';
@@ -19,7 +21,11 @@ class SyncResult {
 ///
 /// Порядок: сначала отправляются ответы (dirty), затем — локальные фото
 /// (только после того, как у ответа появился серверный `answer_id`).
-class SyncService {
+///
+/// Наследует [ChangeNotifier] и уведомляет подписчиков по завершении каждого
+/// прохода, чтобы открытые экраны могли обновить серверные `answer_id`
+/// и перечитать список фото (иначе загруженное фото «исчезает» из UI).
+class SyncService extends ChangeNotifier {
   SyncService({
     required AppDatabase db,
     required InspectionsRepository inspections,
@@ -43,10 +49,10 @@ class SyncService {
     var uploaded = 0;
     try {
       pushed = await _pushAnswers();
-      final photos = await _uploadPhotos();
-      uploaded = photos;
+      uploaded = await _uploadPhotos();
     } finally {
       _running = false;
+      notifyListeners();
     }
     return SyncResult(
       pushedAnswers: pushed,

@@ -36,7 +36,9 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
   String? _inspectionStatus;
 
   final Map<String, AnswerState> _answers = {};
+  final Map<String, TextEditingController> _controllers = {};
   final Set<String> _expanded = {};
+  final Set<String> _commentTouched = {};
   Timer? _debounce;
 
   /// Редактирование разрешено только для инспекции «В работе».
@@ -48,13 +50,36 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
     super.initState();
     _repo = AppServices.instance.inspectionsRepository;
     _db = AppServices.instance.database;
+    AppServices.instance.syncService.addListener(_onSyncCompleted);
     _load();
   }
 
   @override
   void dispose() {
+    AppServices.instance.syncService.removeListener(_onSyncCompleted);
     _debounce?.cancel();
+    for (final controller in _controllers.values) {
+      controller.dispose();
+    }
     super.dispose();
+  }
+
+  /// Фоновая синхронизация завершилась — подтягиваем серверные `answer_id`,
+  /// чтобы секции фото получили `answerId` и не теряли загруженные снимки.
+  Future<void> _onSyncCompleted() async {
+    if (!mounted) return;
+    var changed = false;
+    for (final itemId in _answers.keys.toList()) {
+      final local = await _db.getAnswerByLocalId(_localId(itemId));
+      final serverId = local?.serverAnswerId;
+      if (serverId != null &&
+          serverId.isNotEmpty &&
+          _answers[itemId]?.serverAnswerId != serverId) {
+        _answers[itemId]!.serverAnswerId = serverId;
+        changed = true;
+      }
+    }
+    if (changed && mounted) setState(() {});
   }
 
   Future<void> _load() async {
@@ -83,7 +108,11 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
               status: q.answer!.status,
               naSubtype: q.answer!.naSubtype,
               comment: q.answer!.comment,
+              serverAnswerId: q.answer!.id,
             );
+            // Создаём контроллер один раз для переиспользования.
+            _controllers[q.itemId] =
+                TextEditingController(text: q.answer!.comment);
           }
         }
       }
@@ -106,6 +135,7 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
   }
 
   void _onAnswerChanged() {
+    if (!mounted) return;
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 800), _save);
     setState(() {});
@@ -126,10 +156,21 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
         status: state.status!,
         naSubtype: state.naSubtype,
         comment: state.comment,
+        // Не затираем уже синхронизированный ID ответа.
+        serverAnswerId: state.serverAnswerId,
         dirty: true,
       );
     }
     _onAnswerChanged();
+    // Синхронизируем контроллер ПОСЛЕ перестройки дерева, чтобы избежать
+    // '_elements.contains(element)' при условном рендеринге TextField.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctrl = _controllers[itemId];
+      final s = _answers[itemId];
+      if (ctrl != null && s != null && ctrl.text != s.comment) {
+        ctrl.text = s.comment ?? '';
+      }
+    });
   }
 
   Future<void> _save() async {
@@ -305,10 +346,12 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
               subtitle: Text('${section.questions.length} пунктов'),
               childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
               children: section.questions
-                  .map((q) => AnswerTile(
+                   .map((q) => AnswerTile(
                         question: q,
                         state: _answers[q.itemId] ?? AnswerState(),
+                        controller: _controllers[q.itemId],
                         readOnly: _readOnly,
+                        commentTouched: _commentTouched.contains(q.itemId),
                         onStatusChanged: (status) =>
                             _update(q.itemId, (s) => s.status = status),
                         onUndo: () => _update(q.itemId, (s) {
@@ -316,8 +359,10 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
                           s.naSubtype = null;
                           s.comment = null;
                         }),
-                        onCommentChanged: (comment) =>
-                            _update(q.itemId, (s) => s.comment = comment),
+                        onCommentChanged: (comment) {
+                          _commentTouched.add(q.itemId);
+                          _update(q.itemId, (s) => s.comment = comment);
+                        },
                         onNaSubtypeChanged: (subtype) =>
                             _update(q.itemId, (s) => s.naSubtype = subtype),
                         photoSection: _buildPhotoSection(q),
