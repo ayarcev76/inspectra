@@ -84,6 +84,25 @@ async def _recompute_inspection_totals(db: AsyncSession, inspection_id) -> tuple
     return total, passed, violations, score
 
 
+async def _resolve_template_for_ic(db: AsyncSession, ic: InspectionChecklist) -> Checklist | None:
+    """Шаблон для чек-листа инспекции.
+
+    Сначала берём конкретную зафиксированную версию (ic.checklist_id),
+    и только для старых записей без версии — последний шаблон по type_code.
+    """
+    if ic.checklist_id:
+        template = await db.get(Checklist, ic.checklist_id)
+        if template:
+            return template
+    template_stmt = (
+        select(Checklist)
+        .where(Checklist.type_code == ic.checklist_type_code)
+        .order_by(Checklist.version.desc())
+        .limit(1)
+    )
+    return (await db.execute(template_stmt)).scalar_one_or_none()
+
+
 def _ic_to_dict(ic):
     """Convert InspectionChecklist ORM object to dict."""
     return {
@@ -194,13 +213,7 @@ async def get_inspection(
     enriched_checklists = []
     for ic in inspection.checklists:
         # Find active template for this checklist type
-        template_stmt = (
-            select(Checklist)
-            .where(Checklist.type_code == ic.checklist_type_code)
-            .order_by(Checklist.version.desc())
-            .limit(1)
-        )
-        template = (await db.execute(template_stmt)).scalar_one_or_none()
+        template = await _resolve_template_for_ic(db, ic)
         ic.checklist_name = template.name if template else None
 
         # Enrich answers with question text and normative_refs from template
@@ -442,13 +455,7 @@ async def start_inspection(
 
     # Add checklist_name to each checklist
     for ic in inspection.checklists:
-        template_stmt = (
-            select(Checklist)
-            .where(Checklist.type_code == ic.checklist_type_code)
-            .order_by(Checklist.version.desc())
-            .limit(1)
-        )
-        template = (await db.execute(template_stmt)).scalar_one_or_none()
+        template = await _resolve_template_for_ic(db, ic)
         if template:
             ic.checklist_name = template.name
 
@@ -490,13 +497,7 @@ async def complete_inspection(
 
     # Add checklist_name to each checklist
     for ic in inspection.checklists:
-        template_stmt = (
-            select(Checklist)
-            .where(Checklist.type_code == ic.checklist_type_code)
-            .order_by(Checklist.version.desc())
-            .limit(1)
-        )
-        template = (await db.execute(template_stmt)).scalar_one_or_none()
+        template = await _resolve_template_for_ic(db, ic)
         if template:
             ic.checklist_name = template.name
 
@@ -586,17 +587,7 @@ async def get_checklist_questions(
     # 2. Найти Checklist шаблон по checklist_id (это ID из inspection_checklists.checklist_id)
     # Но здесь checklist_id — это ID InspectionChecklist, нужно найти шаблон по type_code
     # Ищем активный шаблон по type_code
-    template_stmt = (
-        select(Checklist)
-        .where(
-            Checklist.type_code == ic.checklist_type_code,
-            Checklist.is_active == True,
-        )
-        .order_by(Checklist.version.desc())
-        .limit(1)
-    )
-    template_result = await db.execute(template_stmt)
-    template = template_result.scalar_one_or_none()
+    template = await _resolve_template_for_ic(db, ic)
     if not template:
         raise HTTPException(
             status_code=404, detail="Шаблон чек-листа не найден"
@@ -857,17 +848,7 @@ async def save_checklist_answers(
     if total_answered > 0:
         # Нужно узнать общее количество вопросов
         # Загружаем шаблон по type_code
-        template_stmt = (
-            select(Checklist)
-            .where(
-                Checklist.type_code == ic.checklist_type_code,
-                Checklist.is_active == True,
-            )
-            .order_by(Checklist.version.desc())
-            .limit(1)
-        )
-        template_result = await db.execute(template_stmt)
-        template = template_result.scalar_one_or_none()
+        template = await _resolve_template_for_ic(db, ic)
         if template:
             total_items_stmt = select(func.count()).select_from(ChecklistItem).where(
                 ChecklistItem.section_id.in_(

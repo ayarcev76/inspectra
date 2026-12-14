@@ -11,6 +11,7 @@ from ...models.checklist import (
     ChecklistNormativeRef, ChecklistItemFlags, ChecklistItemTimeEstimate,
     GlobalSafetyRule,
 )
+from ...models.inspection import InspectionChecklist, InspectionItemAnswer
 from ...schemas.checklist import (
     ChecklistCreate, ChecklistUpdate, ChecklistOut, ChecklistListResponse,
     ChecklistSectionCreate, ChecklistSectionOut, ChecklistItemCreate,
@@ -423,53 +424,39 @@ async def update_checklist(
     if not checklist:
         raise HTTPException(status_code=404, detail="Шаблон чек-листа не найден")
 
-    # Update checklist fields
-    if body.name is not None:
-        checklist.name = body.name
-    if body.type_code is not None:
-        checklist.type_code = body.type_code
-    if body.is_active is not None:
-        checklist.is_active = body.is_active
-    if body.enterprise_id is not None:
-        checklist.enterprise_id = UUID(body.enterprise_id)
-
-    # Delete old sections and their children
-    sections_result = await db.execute(
-        select(ChecklistSection).where(ChecklistSection.checklist_id == checklist.id)
-    )
-    for section in sections_result.scalars().all():
-        # Get all items in this section first
-        items_result = await db.execute(
-            select(ChecklistItem).where(ChecklistItem.section_id == section.id)
+    if not checklist.is_active:
+        raise HTTPException(
+            status_code=409,
+            detail="Редактировать можно только активную версию шаблона",
         )
-        items = items_result.scalars().all()
 
-        for item in items:
-            # Delete child records by item_id (FK constraint)
-            await db.execute(
-                delete(ChecklistNormativeRef).where(ChecklistNormativeRef.item_id == item.id)
-            )
-            await db.execute(
-                delete(ChecklistItemFlags).where(ChecklistItemFlags.item_id == item.id)
-            )
-            await db.execute(
-                delete(ChecklistItemTimeEstimate).where(
-                    ChecklistItemTimeEstimate.item_id == item.id
-                )
-            )
-            # Delete item
-            await db.delete(item)
+    # Неизменяемые версии: правка создаёт новую версию, а старая остаётся
+    # доступной для уже созданных инспекций.
+    type_code = body.type_code or checklist.type_code
+    max_version = await db.scalar(
+        select(func.max(Checklist.version)).where(Checklist.type_code == type_code)
+    )
+    new_checklist = Checklist(
+        name=body.name if body.name is not None else checklist.name,
+        type_code=type_code,
+        version=(max_version or checklist.version) + 1,
+        is_active=True if body.is_active is None else body.is_active,
+        enterprise_id=(
+            UUID(body.enterprise_id) if body.enterprise_id is not None else checklist.enterprise_id
+        ),
+        organization_id=checklist.organization_id,
+    )
+    db.add(new_checklist)
+    await db.flush()
 
-        # Delete section
-        await db.delete(section)
-
+    checklist.is_active = False
     await db.flush()
 
     # Create new sections/items
     if body.sections:
         for section_data in body.sections:
             section = ChecklistSection(
-                checklist_id=checklist.id,
+                checklist_id=new_checklist.id,
                 name=section_data.name,
                 order_index=section_data.order_index,
                 description=section_data.description,
@@ -518,8 +505,8 @@ async def update_checklist(
                     db.add(te)
 
     await db.flush()
-    await db.refresh(checklist)
-    return await _load_full_checklist(db, checklist.id)
+    await db.refresh(new_checklist)
+    return await _load_full_checklist(db, new_checklist.id)
 
 
 @router.delete("/{checklist_id}", status_code=204)
@@ -531,6 +518,31 @@ async def delete_checklist(
     checklist = await db.get(Checklist, UUID(checklist_id))
     if not checklist:
         raise HTTPException(status_code=404, detail="Шаблон чек-листа не найден")
+
+    used_by_inspections = await db.scalar(
+        select(func.count())
+        .select_from(InspectionChecklist)
+        .where(InspectionChecklist.checklist_id == checklist.id)
+    )
+    if used_by_inspections:
+        raise HTTPException(
+            status_code=409,
+            detail="Нельзя удалить шаблон: на эту версию ссылаются инспекции",
+        )
+
+    used_answers = await db.scalar(
+        select(func.count())
+        .select_from(InspectionItemAnswer)
+        .join(ChecklistItem, ChecklistItem.id == InspectionItemAnswer.checklist_item_id)
+        .join(ChecklistSection, ChecklistSection.id == ChecklistItem.section_id)
+        .where(ChecklistSection.checklist_id == checklist.id)
+    )
+    if used_answers:
+        raise HTTPException(
+            status_code=409,
+            detail="Нельзя удалить шаблон: по его пунктам уже есть ответы в инспекциях",
+        )
+
     await db.delete(checklist)
 
 

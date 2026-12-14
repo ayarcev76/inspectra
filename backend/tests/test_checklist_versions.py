@@ -1,0 +1,136 @@
+"""Неизменяемые версии шаблонов чек-листов.
+
+Правка шаблона создаёт новую версию, а инспекции, привязанные к старой,
+продолжают показывать её вопросы. Используемую версию удалить нельзя.
+"""
+from types import SimpleNamespace
+
+import pytest
+
+from src.core.security import create_access_token, hash_password, password_fingerprint
+from src.models.checklist_type import ChecklistType
+from src.models.inspection import Enterprise
+from src.models.organization import Organization
+from src.models.user import User, UserRoleEntry
+
+
+def _auth(user: User) -> dict:
+    token = create_access_token({
+        "sub": str(user.id),
+        "roles": ["admin"],
+        "pv": password_fingerprint(user.password_hash),
+    })
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+async def setup(test_session):
+    admin = User(
+        email="cl_admin@test.com",
+        password_hash=hash_password("Test12345"),
+        full_name="Admin",
+        is_active=True,
+    )
+    test_session.add(admin)
+    await test_session.flush()
+    test_session.add(UserRoleEntry(user_id=admin.id, role="admin", scope_level="admin"))
+
+    org = Organization(name="Org V")
+    test_session.add(org)
+    await test_session.flush()
+    ent = Enterprise(name="Ent V", organization_id=org.id)
+    test_session.add(ent)
+    test_session.add(ChecklistType(code="workspace", name="Рабочее место"))
+    await test_session.commit()
+    return SimpleNamespace(admin=admin, ent=ent)
+
+
+def _create_checklist(client, setup, question: str):
+    response = client.post(
+        "/api/v1/checklists/",
+        headers=_auth(setup.admin),
+        json={
+            "name": "Шаблон V",
+            "type": "workspace",
+            "sections": [{
+                "name": "Раздел 1",
+                "order_index": 0,
+                "items": [{"question": question, "order_index": 0}],
+            }],
+        },
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def _create_inspection(client, setup):
+    response = client.post(
+        "/api/v1/inspections/",
+        headers=_auth(setup.admin),
+        json={
+            "enterprise_id": str(setup.ent.id),
+            "checklist_types": ["workspace"],
+            "workplace": "Цех",
+        },
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def _questions(client, setup, inspection, ic_id):
+    response = client.get(
+        f"/api/v1/inspections/{inspection['id']}/checklists/{ic_id}/questions",
+        headers=_auth(setup.admin),
+    )
+    assert response.status_code == 200, response.text
+    return [q["question"] for s in response.json()["sections"] for q in s["questions"]]
+
+
+def test_editing_template_creates_version_and_preserves_history(client, setup):
+    v1 = _create_checklist(client, setup, "Старый вопрос")
+    ins1 = _create_inspection(client, setup)
+    ic1 = ins1["checklists"][0]
+    assert ic1["checklist_id"] == v1["id"]
+    assert _questions(client, setup, ins1, ic1["id"]) == ["Старый вопрос"]
+
+    update = client.put(
+        f"/api/v1/checklists/{v1['id']}",
+        headers=_auth(setup.admin),
+        json={
+            "name": "Шаблон V",
+            "type_code": "workspace",
+            "sections": [{
+                "name": "Раздел 1",
+                "order_index": 0,
+                "items": [{"question": "Новый вопрос", "order_index": 0}],
+            }],
+        },
+    )
+    assert update.status_code == 200, update.text
+    v2 = update.json()
+    assert v2["id"] != v1["id"]
+    assert v2["version"] == 2
+
+    # История старой инспекции не изменилась
+    assert _questions(client, setup, ins1, ic1["id"]) == ["Старый вопрос"]
+
+    # Новая инспекция фиксирует новую версию
+    ins2 = _create_inspection(client, setup)
+    ic2 = ins2["checklists"][0]
+    assert ic2["checklist_id"] == v2["id"]
+    assert _questions(client, setup, ins2, ic2["id"]) == ["Новый вопрос"]
+
+
+def test_used_version_cannot_be_deleted(client, setup):
+    v1 = _create_checklist(client, setup, "Вопрос")
+    _create_inspection(client, setup)
+
+    response = client.delete(f"/api/v1/checklists/{v1['id']}", headers=_auth(setup.admin))
+    assert response.status_code == 409
+
+
+def test_unused_version_can_be_deleted(client, setup):
+    v1 = _create_checklist(client, setup, "Вопрос")
+
+    response = client.delete(f"/api/v1/checklists/{v1['id']}", headers=_auth(setup.admin))
+    assert response.status_code == 204
