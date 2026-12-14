@@ -4,7 +4,7 @@ from sqlalchemy import select, func
 from typing import Any
 
 from ...core.dependencies import get_db
-from ...api.deps import get_current_user
+from ...api.deps import get_current_user, require_roles
 from ...models.checklist_type import ChecklistType
 from ...schemas.checklist_type import (
     ChecklistTypeCreate,
@@ -59,7 +59,7 @@ async def get_checklist_type(
 async def create_checklist_type(
     body: ChecklistTypeCreate,
     db: AsyncSession = Depends(get_db),
-    user: Any = Depends(get_current_user),
+    user=Depends(require_roles("admin")),
 ):
     """Создать тип чек-листа."""
     # Проверяем уникальность code
@@ -87,7 +87,7 @@ async def update_checklist_type(
     type_id: str,
     body: ChecklistTypeUpdate,
     db: AsyncSession = Depends(get_db),
-    user: Any = Depends(get_current_user),
+    user=Depends(require_roles("admin")),
 ):
     """Обновить тип чек-листа."""
     ct = await db.get(ChecklistType, type_id)
@@ -107,7 +107,7 @@ async def update_checklist_type(
 async def delete_checklist_type(
     type_id: str,
     db: AsyncSession = Depends(get_db),
-    user: Any = Depends(get_current_user),
+    user=Depends(require_roles("admin")),
 ):
     """Удалить тип чек-листа."""
     ct = await db.get(ChecklistType, type_id)

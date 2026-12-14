@@ -4,16 +4,21 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
-from typing import List, Any
+from typing import List
 from uuid import UUID
 from datetime import datetime, timezone
 from sqlalchemy.orm import selectinload
 
 from ...core.dependencies import get_db
-from ...api.deps import get_current_user
+from ...api.deps import (
+    get_current_user_full,
+    ensure_inspection_access,
+    ensure_enterprise_access,
+    inspection_scope_condition,
+    is_admin,
+)
 from ...models.inspection import (
     Inspection, InspectionChecklist, InspectionItemAnswer, InspectionPhoto,
-    Enterprise, SubDepartment
 )
 from ...models.checklist import Checklist, ChecklistSection, ChecklistItem, ChecklistNormativeRef, ChecklistItemFlags, ChecklistItemTimeEstimate
 from ...core.constants import InspectionStatus, AnswerStatus, NAType, InspectionSource
@@ -21,12 +26,9 @@ from ...schemas.inspection import (
     InspectionCreate, InspectionUpdate, InspectionOut, InspectionListResponse,
     InspectionItemAnswerCreate, InspectionItemAnswerBulkCreate,
     InspectionItemAnswerOut, PhotoOut,
-    EnterpriseCreate, EnterpriseUpdate, EnterpriseOut,
-    SubDepartmentCreate, SubDepartmentUpdate, SubDepartmentOut,
     ChecklistQuestionsOut, SectionGroupOut, ChecklistQuestionOut,
     AnswerSaveRequest, AnswerSaveResponse,
 )
-from .organizations import router as organizations_router
 from ...services.media_service import MediaService
 
 router = APIRouter(prefix="/inspections")
@@ -127,9 +129,10 @@ async def list_inspections(
     enterprise_id: str = None,
     inspector_id: str = None,
     db: AsyncSession = Depends(get_db),
-    user: Any = Depends(get_current_user),
+    user=Depends(get_current_user_full),
 ):
     """Список инспекций с фильтрацией."""
+    scope_condition = await inspection_scope_condition(db, user)
     stmt = (
         select(Inspection)
         .options(
@@ -139,6 +142,10 @@ async def list_inspections(
         )
     )
     count_stmt = select(func.count()).select_from(Inspection)
+
+    if scope_condition is not None:
+        stmt = stmt.where(scope_condition)
+        count_stmt = count_stmt.where(scope_condition)
 
     if status:
         stmt = stmt.where(Inspection.status == status)
@@ -162,9 +169,9 @@ async def list_inspections(
 
 @router.get("/{inspection_id}")
 async def get_inspection(
-    inspection_id: str,
+    inspection_id: UUID,
     db: AsyncSession = Depends(get_db),
-    user: Any = Depends(get_current_user),
+    user=Depends(get_current_user_full),
 ):
     """Получить инспекцию по ID."""
     stmt = (
@@ -174,12 +181,14 @@ async def get_inspection(
             .selectinload(InspectionChecklist.answers)
             .selectinload(InspectionItemAnswer.photos),
         )
-        .where(Inspection.id == UUID(inspection_id))
+        .where(Inspection.id == inspection_id)
     )
     result = await db.execute(stmt)
     inspection = result.scalar_one_or_none()
     if not inspection:
         raise HTTPException(status_code=404, detail="Инспекция не найдена")
+
+    await ensure_inspection_access(db, user, inspection)
 
     # Load template data for each checklist and enrich answers
     enriched_checklists = []
@@ -302,9 +311,11 @@ def _inspection_checklist_to_dict(ic) -> dict:
 async def create_inspection(
     body: InspectionCreate,
     db: AsyncSession = Depends(get_db),
-    user: Any = Depends(get_current_user),
+    user=Depends(get_current_user_full),
 ):
     """Создать инспекцию."""
+    enterprise_id = UUID(body.enterprise_id)
+    await ensure_enterprise_access(db, user, enterprise_id, write=True)
     # Генерируем номер ДО добавления в сессию (autoflush бросает IntegrityError)
     # Ищем максимальный номер в текущем году, а не последнюю запись
     year = datetime.now(timezone.utc).year
@@ -331,9 +342,9 @@ async def create_inspection(
         checklist_types.append("workspace")
 
     inspection = Inspection(
-        enterprise_id=UUID(body.enterprise_id),
+        enterprise_id=enterprise_id,
         department_id=UUID(body.department_id) if body.department_id else None,
-        primary_inspector_id=UUID(user["sub"]),
+        primary_inspector_id=user.id,
         inspection_no=next_inspection_no,
         checklist_types=checklist_types,
         workplace=body.workplace,
@@ -384,15 +395,17 @@ async def create_inspection(
 
 @router.patch("/{inspection_id}")
 async def update_inspection(
-    inspection_id: str,
+    inspection_id: UUID,
     body: InspectionUpdate,
     db: AsyncSession = Depends(get_db),
-    user: Any = Depends(get_current_user),
+    user=Depends(get_current_user_full),
 ):
     """Обновить инспекцию."""
-    inspection = await db.get(Inspection, UUID(inspection_id))
+    inspection = await db.get(Inspection, inspection_id)
     if not inspection:
         raise HTTPException(status_code=404, detail="Инспекция не найдена")
+
+    await ensure_inspection_access(db, user, inspection, write=True)
 
     for field, value in body.model_dump(exclude_none=True).items():
         if field == "status" and value == InspectionStatus.IN_PROGRESS.value:
@@ -414,14 +427,15 @@ async def update_inspection(
 
 @router.post("/{inspection_id}/start")
 async def start_inspection(
-    inspection_id: str,
+    inspection_id: UUID,
     db: AsyncSession = Depends(get_db),
-    user: Any = Depends(get_current_user),
+    user=Depends(get_current_user_full),
 ):
     """Начать инспекцию (DRAFT → IN_PROGRESS)."""
-    inspection = await db.get(Inspection, UUID(inspection_id))
+    inspection = await db.get(Inspection, inspection_id)
     if not inspection:
         raise HTTPException(status_code=404, detail="Инспекция не найдена")
+    await ensure_inspection_access(db, user, inspection, write=True)
     if inspection.status != InspectionStatus.DRAFT.value:
         raise HTTPException(status_code=400, detail="Можно начать только из черновика")
     inspection.status = InspectionStatus.IN_PROGRESS.value
@@ -455,14 +469,15 @@ async def start_inspection(
 
 @router.post("/{inspection_id}/complete")
 async def complete_inspection(
-    inspection_id: str,
+    inspection_id: UUID,
     db: AsyncSession = Depends(get_db),
-    user: Any = Depends(get_current_user),
+    user=Depends(get_current_user_full),
 ):
     """Завершить инспекцию (IN_PROGRESS → COMPLETED)."""
-    inspection = await db.get(Inspection, UUID(inspection_id))
+    inspection = await db.get(Inspection, inspection_id)
     if not inspection:
         raise HTTPException(status_code=404, detail="Инспекция не найдена")
+    await ensure_inspection_access(db, user, inspection, write=True)
     if inspection.status != InspectionStatus.IN_PROGRESS.value:
         raise HTTPException(status_code=400, detail="Можно завершить только активную инспекцию")
     inspection.status = InspectionStatus.COMPLETED.value
@@ -502,18 +517,28 @@ async def complete_inspection(
 
 @router.delete("/{inspection_id}", status_code=204)
 async def delete_inspection(
-    inspection_id: str,
+    inspection_id: UUID,
     db: AsyncSession = Depends(get_db),
-    user: Any = Depends(get_current_user),
+    user=Depends(get_current_user_full),
 ):
     """Удалить инспекцию.
 
     Перед удалением записей из БД удаляем связанные файлы фото из MinIO,
     чтобы не оставлять «осиротевшие» объекты в хранилище.
     """
-    inspection = await db.get(Inspection, UUID(inspection_id))
+    inspection = await db.get(Inspection, inspection_id)
     if not inspection:
         raise HTTPException(status_code=404, detail="Инспекция не найдена")
+
+    await ensure_inspection_access(db, user, inspection, write=True)
+    if not is_admin(user) and user.id not in (
+        inspection.primary_inspector_id,
+        inspection.secondary_inspector_id,
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Удалить инспекцию может только её автор или администратор",
+        )
 
     # Собираем file_url всех фото инспекции (answers -> checklists -> inspection)
     photo_stmt = (
@@ -547,15 +572,15 @@ async def delete_inspection(
     response_model=ChecklistQuestionsOut,
 )
 async def get_checklist_questions(
-    inspection_id: str,
+    inspection_id: UUID,
     checklist_id: str,
     db: AsyncSession = Depends(get_db),
-    user: Any = Depends(get_current_user),
+    user=Depends(get_current_user_full),
 ):
     """Получить вопросы чек-листа для инспекции с существующими ответами."""
     # 1. Найти InspectionChecklist по inspection_id + checklist_id
     ic_stmt = select(InspectionChecklist).where(
-        InspectionChecklist.inspection_id == UUID(inspection_id),
+        InspectionChecklist.inspection_id == inspection_id,
         InspectionChecklist.id == UUID(checklist_id),
     )
     ic_result = await db.execute(ic_stmt)
@@ -564,6 +589,11 @@ async def get_checklist_questions(
         raise HTTPException(
             status_code=404, detail="Инспекция-чек-лист не найден"
         )
+
+    inspection = await db.get(Inspection, ic.inspection_id)
+    if inspection is None:
+        raise HTTPException(status_code=404, detail="Инспекция не найдена")
+    await ensure_inspection_access(db, user, inspection)
 
     # 2. Найти Checklist шаблон по checklist_id (это ID из inspection_checklists.checklist_id)
     # Но здесь checklist_id — это ID InspectionChecklist, нужно найти шаблон по type_code
@@ -712,7 +742,7 @@ async def save_checklist_answers(
     checklist_id: str,  # это InspectionChecklist.id
     body: AnswerSaveRequest,
     db: AsyncSession = Depends(get_db),
-    user: Any = Depends(get_current_user),
+    user=Depends(get_current_user_full),
 ):
     """Сохранить один или несколько ответов для чек-листа инспекции."""
     # 1. Найти InspectionChecklist
@@ -735,6 +765,8 @@ async def save_checklist_answers(
             status_code=409,
             detail="Редактирование доступно только для инспекции в статусе «В работе»",
         )
+
+    await ensure_inspection_access(db, user, inspection, write=True)
 
     # 2. Для каждого ответа: найти существующий или создать новый
     answer_map: dict = {}
@@ -891,64 +923,3 @@ async def save_checklist_answers(
         answer_ids=answer_ids,
     )
 
-
-# === Enterprises ===
-
-@router.get("/enterprises/", response_model=List[EnterpriseOut])
-async def list_enterprises(
-    db: AsyncSession = Depends(get_db),
-    user: Any = Depends(get_current_user),
-):
-    """Список предприятий."""
-    result = await db.execute(select(Enterprise).order_by(Enterprise.name))
-    return list(result.scalars().all())
-
-
-@router.post("/enterprises/", response_model=EnterpriseOut, status_code=201)
-async def create_enterprise(
-    body: EnterpriseCreate,
-    db: AsyncSession = Depends(get_db),
-    user: Any = Depends(get_current_user),
-):
-    """Создать предприятие."""
-    enterprise = Enterprise(name=body.name, address=body.address)
-    db.add(enterprise)
-    await db.flush()
-    await db.refresh(enterprise)
-    return enterprise
-
-
-# === SubDepartments ===
-
-@router.get("/departments/", response_model=List[SubDepartmentOut])
-async def list_departments(
-    enterprise_id: str = None,
-    db: AsyncSession = Depends(get_db),
-    user: Any = Depends(get_current_user),
-):
-    """Список подразделений."""
-    stmt = select(SubDepartment).order_by(SubDepartment.order_index)
-    if enterprise_id:
-        stmt = stmt.where(SubDepartment.enterprise_id == UUID(enterprise_id))
-
-    result = await db.execute(stmt)
-    return list(result.scalars().all())
-
-
-@router.post("/departments/", response_model=SubDepartmentOut, status_code=201)
-async def create_department(
-    body: SubDepartmentCreate,
-    db: AsyncSession = Depends(get_db),
-    user: Any = Depends(get_current_user),
-):
-    """Создать подразделение."""
-    dept = SubDepartment(
-        enterprise_id=UUID(body.enterprise_id),
-        parent_id=UUID(body.parent_id) if body.parent_id else None,
-        name=body.name,
-        order_index=body.order_index,
-    )
-    db.add(dept)
-    await db.flush()
-    await db.refresh(dept)
-    return dept

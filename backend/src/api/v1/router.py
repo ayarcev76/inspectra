@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from ...core.dependencies import get_db
 from ...models.inspection import Enterprise
-from ...api.deps import get_current_user
+from ...api.deps import get_current_user_full, enterprise_scope_condition
 from . import auth, users, checklists, inspections, media, reports, registration, settings, organizations, checklist_types
 
 router = APIRouter(prefix="/api/v1")
@@ -25,10 +25,13 @@ router.include_router(organizations.router, tags=["organizations"])
 async def list_all_enterprises_alias(
     active_only: bool = True,
     db=Depends(get_db),
-    user=Depends(get_current_user),
+    user=Depends(get_current_user_full),
 ):
-    """Список всех предприятий (алиас для /organizations/enterprises)."""
+    """Список предприятий, доступных пользователю по scope."""
     stmt = select(Enterprise)
+    scope_condition = await enterprise_scope_condition(user)
+    if scope_condition is not None:
+        stmt = stmt.where(scope_condition)
     if active_only:
         stmt = stmt.where(Enterprise.is_active == True)
     stmt = stmt.order_by(Enterprise.name)

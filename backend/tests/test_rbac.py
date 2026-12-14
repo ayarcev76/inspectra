@@ -1,0 +1,299 @@
+"""Матрица доступа: инспектор не видит чужие инспекции, роли берутся из БД."""
+from datetime import datetime
+from types import SimpleNamespace
+
+import pytest
+
+from src.core.security import create_access_token, hash_password
+from src.models.checklist_type import ChecklistType
+from src.models.inspection import Enterprise, Inspection, InspectionChecklist
+from src.models.organization import Organization
+from src.models.user import User, UserRoleEntry
+
+
+def _auth(user: User) -> dict:
+    """Токен без roles в claims — проверки должны читать роли из БД."""
+    token = create_access_token({"sub": str(user.id), "roles": []})
+    return {"Authorization": f"Bearer {token}"}
+
+
+async def _create_user(
+    session,
+    email: str,
+    role: str,
+    *,
+    enterprise_id=None,
+    organization_id=None,
+    scope_level: str = "department",
+) -> User:
+    user = User(
+        email=email,
+        password_hash=hash_password("secret123"),
+        full_name=email,
+        is_active=True,
+    )
+    session.add(user)
+    await session.flush()
+    session.add(
+        UserRoleEntry(
+            user_id=user.id,
+            role=role,
+            enterprise_id=enterprise_id,
+            organization_id=organization_id,
+            scope_level=scope_level,
+        )
+    )
+    await session.commit()
+    await session.refresh(user)
+    return user
+
+
+@pytest.fixture
+async def world(test_session):
+    org_a = Organization(name="Org A")
+    org_b = Organization(name="Org B")
+    test_session.add_all([org_a, org_b])
+    await test_session.flush()
+
+    ent_a = Enterprise(name="Ent A", organization_id=org_a.id)
+    ent_b = Enterprise(name="Ent B", organization_id=org_b.id)
+    test_session.add_all([ent_a, ent_b])
+    await test_session.flush()
+
+    inspector_a = await _create_user(
+        test_session, "inspector_a@test.com", "inspector", enterprise_id=ent_a.id
+    )
+    inspector_b = await _create_user(
+        test_session, "inspector_b@test.com", "inspector", enterprise_id=ent_b.id
+    )
+    coordinator_a = await _create_user(
+        test_session, "coord_a@test.com", "coordinator",
+        enterprise_id=ent_a.id, scope_level="enterprise",
+    )
+    scheduler = await _create_user(test_session, "scheduler@test.com", "scheduler")
+    admin = await _create_user(test_session, "admin@test.com", "admin", scope_level="admin")
+    fake_admin = await _create_user(
+        test_session, "fake_admin@test.com", "inspector", scope_level="admin"
+    )
+
+    ins_a = Inspection(
+        enterprise_id=ent_a.id,
+        primary_inspector_id=inspector_a.id,
+        inspection_no="INS-A-0001",
+        checklist_types=["workspace"],
+        status="draft",
+        source="web",
+        started_at=datetime(2026, 12, 8),
+    )
+    ins_b = Inspection(
+        enterprise_id=ent_b.id,
+        primary_inspector_id=inspector_b.id,
+        inspection_no="INS-B-0001",
+        checklist_types=["workspace"],
+        status="draft",
+        source="web",
+        started_at=datetime(2026, 12, 8),
+    )
+    test_session.add_all([ins_a, ins_b])
+    await test_session.commit()
+    await test_session.refresh(ins_a)
+    await test_session.refresh(ins_b)
+
+    test_session.add(ChecklistType(code="workspace", name="Рабочее место"))
+    await test_session.flush()
+    ic_b = InspectionChecklist(
+        inspection_id=ins_b.id,
+        checklist_type_code="workspace",
+        status="draft",
+    )
+    test_session.add(ic_b)
+    await test_session.commit()
+    await test_session.refresh(ic_b)
+
+    return SimpleNamespace(
+        org_a=org_a, org_b=org_b, ent_a=ent_a, ent_b=ent_b,
+        inspector_a=inspector_a, inspector_b=inspector_b,
+        coordinator_a=coordinator_a, scheduler=scheduler,
+        admin=admin, fake_admin=fake_admin,
+        ins_a=ins_a, ins_b=ins_b, ic_b=ic_b,
+    )
+
+
+def test_inspector_cannot_read_foreign_inspection(client, world):
+    response = client.get(f"/api/v1/inspections/{world.ins_b.id}", headers=_auth(world.inspector_a))
+    assert response.status_code == 403
+
+
+def test_inspector_reads_own_inspection(client, world):
+    response = client.get(f"/api/v1/inspections/{world.ins_a.id}", headers=_auth(world.inspector_a))
+    assert response.status_code == 200
+
+
+def test_inspector_list_contains_only_own(client, world):
+    response = client.get("/api/v1/inspections/", headers=_auth(world.inspector_a))
+    assert response.status_code == 200
+    ids = {item["id"] for item in response.json()["items"]}
+    assert str(world.ins_a.id) in ids
+    assert str(world.ins_b.id) not in ids
+
+
+def test_admin_sees_all_inspections(client, world):
+    response = client.get("/api/v1/inspections/", headers=_auth(world.admin))
+    assert response.status_code == 200
+    ids = {item["id"] for item in response.json()["items"]}
+    assert {str(world.ins_a.id), str(world.ins_b.id)} <= ids
+
+
+def test_coordinator_sees_only_own_enterprise(client, world):
+    response = client.get("/api/v1/inspections/", headers=_auth(world.coordinator_a))
+    assert response.status_code == 200
+    ids = {item["id"] for item in response.json()["items"]}
+    assert str(world.ins_a.id) in ids
+    assert str(world.ins_b.id) not in ids
+
+
+def test_coordinator_cannot_read_foreign_inspection(client, world):
+    response = client.get(f"/api/v1/inspections/{world.ins_b.id}", headers=_auth(world.coordinator_a))
+    assert response.status_code == 403
+
+
+def test_inspector_cannot_change_status_of_foreign_inspection(client, world):
+    response = client.post(
+        f"/api/v1/inspections/{world.ins_b.id}/start",
+        headers=_auth(world.inspector_a),
+    )
+    assert response.status_code == 403
+
+
+def test_inspector_cannot_patch_foreign_inspection(client, world):
+    response = client.patch(
+        f"/api/v1/inspections/{world.ins_b.id}",
+        headers=_auth(world.inspector_a),
+        json={"workplace": "hacked"},
+    )
+    assert response.status_code == 403
+
+
+def test_scheduler_cannot_write(client, world):
+    response = client.patch(
+        f"/api/v1/inspections/{world.ins_a.id}",
+        headers=_auth(world.scheduler),
+        json={"workplace": "scheduler-write"},
+    )
+    assert response.status_code == 403
+
+
+def test_inspector_cannot_delete_foreign_inspection(client, world):
+    response = client.delete(
+        f"/api/v1/inspections/{world.ins_b.id}",
+        headers=_auth(world.inspector_a),
+    )
+    assert response.status_code == 403
+
+
+def test_inspector_cannot_list_users(client, world):
+    response = client.get("/api/v1/users/", headers=_auth(world.inspector_a))
+    assert response.status_code == 403
+
+
+def test_scope_level_admin_does_not_grant_admin_rights(client, world):
+    response = client.get("/api/v1/users/", headers=_auth(world.fake_admin))
+    assert response.status_code == 403
+
+
+def test_inspector_cannot_read_questions_of_foreign_inspection(client, world):
+    response = client.get(
+        f"/api/v1/inspections/{world.ins_b.id}/checklists/{world.ic_b.id}/questions",
+        headers=_auth(world.inspector_a),
+    )
+    assert response.status_code == 403
+
+
+def test_inspector_cannot_create_checklist(client, world):
+    response = client.post(
+        "/api/v1/checklists/",
+        headers=_auth(world.inspector_a),
+        json={"name": "Hacked", "type_code": "workspace"},
+    )
+    assert response.status_code == 403
+
+
+def test_inspector_cannot_delete_checklist_type(client, world):
+    response = client.delete(
+        "/api/v1/checklist-types/00000000-0000-0000-0000-000000000000",
+        headers=_auth(world.inspector_a),
+    )
+    assert response.status_code == 403
+
+
+def test_coordinator_cannot_create_checklist_type(client, world):
+    response = client.post(
+        "/api/v1/checklist-types/",
+        headers=_auth(world.coordinator_a),
+        json={"code": "new_type", "name": "New"},
+    )
+    assert response.status_code == 403
+
+
+def test_enterprise_list_is_scoped(client, world):
+    response = client.get("/api/v1/organizations/enterprises", headers=_auth(world.inspector_a))
+    assert response.status_code == 200
+    ids = {item["id"] for item in response.json()}
+    assert str(world.ent_a.id) in ids
+    assert str(world.ent_b.id) not in ids
+
+
+def test_enterprises_alias_is_scoped(client, world):
+    response = client.get("/api/v1/enterprises/", headers=_auth(world.inspector_a))
+    assert response.status_code == 200
+    ids = {item["id"] for item in response.json()}
+    assert str(world.ent_b.id) not in ids
+
+
+def test_admin_sees_all_enterprises(client, world):
+    response = client.get("/api/v1/organizations/enterprises", headers=_auth(world.admin))
+    assert response.status_code == 200
+    ids = {item["id"] for item in response.json()}
+    assert {str(world.ent_a.id), str(world.ent_b.id)} <= ids
+
+
+def test_cannot_list_enterprises_of_foreign_org(client, world):
+    response = client.get(
+        f"/api/v1/organizations/{world.org_b.id}/enterprises",
+        headers=_auth(world.inspector_a),
+    )
+    assert response.status_code == 403
+
+
+def test_cannot_list_departments_of_foreign_enterprise(client, world):
+    response = client.get(
+        f"/api/v1/organizations/enterprises/{world.ent_b.id}/departments",
+        headers=_auth(world.inspector_a),
+    )
+    assert response.status_code == 403
+
+
+def test_weekly_report_is_scoped(client, world):
+    response = client.get("/api/v1/reports/weekly/2026-12-07", headers=_auth(world.inspector_a))
+    assert response.status_code == 200
+    assert response.json()["total_inspections"] == 1
+
+
+def test_weekly_report_admin_sees_all(client, world):
+    response = client.get("/api/v1/reports/weekly/2026-12-07", headers=_auth(world.admin))
+    assert response.status_code == 200
+    assert response.json()["total_inspections"] == 2
+
+
+def test_inspector_cannot_read_foreign_inspector_report(client, world):
+    response = client.get(
+        f"/api/v1/reports/monthly/inspector/{world.inspector_b.id}",
+        headers=_auth(world.inspector_a),
+    )
+    assert response.status_code == 403
+
+
+def test_dashboard_is_scoped(client, world):
+    response = client.get("/api/v1/reports/dashboard/summary", headers=_auth(world.inspector_a))
+    assert response.status_code == 200
+    assert sum(response.json()["inspections_by_status"].values()) == 1

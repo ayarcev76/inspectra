@@ -6,8 +6,8 @@ import os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from fastapi.testclient import TestClient
+from sqlalchemy.ext.asyncio import async_sessionmaker
 from src.main import app
-from src.core.dependencies import async_session_factory
 from src.models.user import User, UserRoleEntry
 from src.core.security import hash_password
 
@@ -15,14 +15,17 @@ from src.core.security import hash_password
 client = TestClient(app)
 
 
-@pytest.fixture(scope="session", autouse=True)
-def seed_test_admin():
-    """Создаём тестового админа с bcrypt-паролем."""
+@pytest.fixture(autouse=True)
+def seed_test_admin(test_engine):
+    """Создаём тестового админа в тестовой БД."""
+    import asyncio
+
     test_email = "test_admin_smoke@inspectra.ru"
     test_password = "test123456"
 
     async def create_admin():
-        async with async_session_factory() as session:
+        session_factory = async_sessionmaker(test_engine, expire_on_commit=False)
+        async with session_factory() as session:
             from sqlalchemy import select
             result = await session.execute(select(User).where(User.email == test_email))
             existing = result.scalar_one_or_none()
@@ -41,7 +44,6 @@ def seed_test_admin():
             await session.commit()
             return test_email
 
-    import asyncio
     email = asyncio.run(create_admin())
     assert email == "test_admin_smoke@inspectra.ru", "Тестовый админ создан"
 
@@ -73,7 +75,7 @@ class TestAuthEndpoint:
         assert "refresh_token" in data
         assert "user" in data
         assert data["user"]["email"] == "test_admin_smoke@inspectra.ru"
-        assert data["user"]["role"] == "admin"
+        assert "admin" in data["user"]["roles"]
 
     def test_login_with_invalid_password(self):
         """POST /auth/login с неверным паролем → 401."""
@@ -185,17 +187,19 @@ class TestInspectionsEndpoint:
 
     def test_list_inspections_requires_auth(self):
         """GET /inspections без токена → 401."""
-        response = client.get("/api/v1/inspections")
+        response = client.get("/api/v1/inspections/")
         assert response.status_code == 401
 
     def test_list_inspections_with_token(self, admin_token):
         """GET /inspections с токеном → 200."""
         response = client.get(
-            "/api/v1/inspections",
+            "/api/v1/inspections/",
             headers={"Authorization": f"Bearer {admin_token}"},
         )
         assert response.status_code == 200
-        assert isinstance(response.json(), list)
+        data = response.json()
+        assert "total" in data
+        assert isinstance(data["items"], list)
 
 
 class TestChecklistsEndpoint:
@@ -215,13 +219,13 @@ class TestChecklistsEndpoint:
 
     def test_list_checklists_requires_auth(self):
         """GET /checklists без токена → 401."""
-        response = client.get("/api/v1/checklists")
+        response = client.get("/api/v1/checklists/")
         assert response.status_code == 401
 
     def test_list_checklists_with_token(self, admin_token):
         """GET /checklists с токеном → 200."""
         response = client.get(
-            "/api/v1/checklists",
+            "/api/v1/checklists/",
             headers={"Authorization": f"Bearer {admin_token}"},
         )
         assert response.status_code == 200

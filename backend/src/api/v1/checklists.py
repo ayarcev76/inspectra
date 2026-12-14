@@ -5,7 +5,7 @@ from typing import List, Optional
 from uuid import UUID
 
 from ...core.dependencies import get_db
-from ...api.deps import get_current_user
+from ...api.deps import get_current_user, require_roles
 from ...models.checklist import (
     Checklist, ChecklistSection, ChecklistItem,
     ChecklistNormativeRef, ChecklistItemFlags, ChecklistItemTimeEstimate,
@@ -175,7 +175,7 @@ async def get_safety_rule(
 async def create_safety_rule(
     body: GlobalSafetyRuleCreate,
     db: AsyncSession = Depends(get_db),
-    user: any = Depends(get_current_user),
+    user=Depends(require_roles("admin")),
 ):
     result = await db.execute(
         select(GlobalSafetyRule).where(GlobalSafetyRule.code == body.code)
@@ -201,7 +201,7 @@ async def update_safety_rule(
     rule_id: str,
     body: GlobalSafetyRuleUpdate,
     db: AsyncSession = Depends(get_db),
-    user: any = Depends(get_current_user),
+    user=Depends(require_roles("admin")),
 ):
     rule = await db.get(GlobalSafetyRule, UUID(rule_id))
     if not rule:
@@ -227,7 +227,7 @@ async def update_safety_rule(
 async def delete_safety_rule(
     rule_id: str,
     db: AsyncSession = Depends(get_db),
-    user: any = Depends(get_current_user),
+    user=Depends(require_roles("admin")),
 ):
     rule = await db.get(GlobalSafetyRule, UUID(rule_id))
     if not rule:
@@ -346,7 +346,7 @@ async def get_checklist(
 async def create_checklist(
     body: ChecklistCreate,
     db: AsyncSession = Depends(get_db),
-    user: any = Depends(get_current_user),
+    user=Depends(require_roles("admin")),
 ):
     checklist = Checklist(
         name=body.name,
@@ -417,7 +417,7 @@ async def update_checklist(
     checklist_id: str,
     body: ChecklistUpdateFull,
     db: AsyncSession = Depends(get_db),
-    user: any = Depends(get_current_user),
+    user=Depends(require_roles("admin")),
 ):
     checklist = await db.get(Checklist, UUID(checklist_id))
     if not checklist:
@@ -526,7 +526,7 @@ async def update_checklist(
 async def delete_checklist(
     checklist_id: str,
     db: AsyncSession = Depends(get_db),
-    user: any = Depends(get_current_user),
+    user=Depends(require_roles("admin")),
 ):
     checklist = await db.get(Checklist, UUID(checklist_id))
     if not checklist:
@@ -539,7 +539,7 @@ async def create_section(
     checklist_id: str,
     body: ChecklistSectionCreate,
     db: AsyncSession = Depends(get_db),
-    user: any = Depends(get_current_user),
+    user=Depends(require_roles("admin")),
 ):
     checklist = await db.get(Checklist, UUID(checklist_id))
     if not checklist:
@@ -569,7 +569,7 @@ async def create_item(
     section_id: str,
     body: ChecklistItemCreate,
     db: AsyncSession = Depends(get_db),
-    user: any = Depends(get_current_user),
+    user=Depends(require_roles("admin")),
 ):
     section = await db.get(ChecklistSection, UUID(section_id))
     if not section:

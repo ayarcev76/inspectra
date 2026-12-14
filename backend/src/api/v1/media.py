@@ -3,11 +3,11 @@ import asyncio
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
-from typing import Any, List, Optional
+from typing import List, Optional
 from uuid import UUID
 
 from ...core.dependencies import get_db
-from ...api.deps import get_current_user
+from ...api.deps import get_current_user_full, ensure_inspection_access
 from ...models.inspection import (
     Inspection, InspectionChecklist, InspectionItemAnswer, InspectionPhoto,
 )
@@ -17,8 +17,7 @@ from ...services.media_service import MediaService
 
 router = APIRouter(prefix="/media")
 
-# Роли с полным доступом к медиа в рамках организации
-_FULL_ACCESS_ROLES = {"admin", "coordinator", "scheduler"}
+# Доступ к медиа проверяется по данным БД через ensure_inspection_access.
 
 
 async def _get_inspection_for_answer(db: AsyncSession, answer: InspectionItemAnswer):
@@ -29,33 +28,15 @@ async def _get_inspection_for_answer(db: AsyncSession, answer: InspectionItemAns
     return await db.get(Inspection, ic.inspection_id)
 
 
-def _has_access(user: Any, inspection: Inspection) -> bool:
-    """Проверить, что пользователь имеет доступ к инспекции."""
-    if inspection is None:
-        return False
-    roles = user.get("roles", []) if isinstance(user, dict) else []
-    if any(r in _FULL_ACCESS_ROLES for r in roles):
-        return True
-    user_id = user.get("sub") if isinstance(user, dict) else None
-    if not user_id:
-        return False
-    return (
-        str(inspection.primary_inspector_id) == str(user_id)
-        or (
-            inspection.secondary_inspector_id is not None
-            and str(inspection.secondary_inspector_id) == str(user_id)
-        )
-    )
-
-
-async def _ensure_answer_access(db: AsyncSession, answer: InspectionItemAnswer, user: Any) -> None:
+async def _ensure_answer_access(db: AsyncSession, answer: InspectionItemAnswer, user) -> None:
     """Проверить право доступа пользователя к ответу (через инспекцию)."""
     inspection = await _get_inspection_for_answer(db, answer)
-    if not _has_access(user, inspection):
-        raise HTTPException(status_code=403, detail="Нет доступа к этому ответу")
+    if inspection is None:
+        raise HTTPException(status_code=404, detail="Инспекция не найдена")
+    await ensure_inspection_access(db, user, inspection)
 
 
-async def _ensure_photo_access(db: AsyncSession, photo: InspectionPhoto, user: Any) -> None:
+async def _ensure_photo_access(db: AsyncSession, photo: InspectionPhoto, user) -> None:
     """Проверить право доступа пользователя к фото."""
     answer = await db.get(InspectionItemAnswer, photo.answer_id)
     if not answer:
@@ -70,7 +51,7 @@ async def upload_photo(
     latitude: Optional[float] = Form(None),
     longitude: Optional[float] = Form(None),
     db: AsyncSession = Depends(get_db),
-    user: Any = Depends(get_current_user),
+    user=Depends(get_current_user_full),
 ):
     """Загрузка фото к ответу на пункт чек-листа (MinIO S3).
 
@@ -116,7 +97,7 @@ async def upload_photo(
 async def get_presigned_url(
     body: PhotoPresignedRequest,
     db: AsyncSession = Depends(get_db),
-    user: Any = Depends(get_current_user),
+    user=Depends(get_current_user_full),
 ):
     """Получить presigned URL для загрузки в MinIO (по answer_id)."""
     answer = await db.get(InspectionItemAnswer, UUID(body.answer_id))
@@ -140,7 +121,7 @@ async def get_presigned_url(
 async def get_answer_photos(
     answer_id: str,
     db: AsyncSession = Depends(get_db),
-    user: Any = Depends(get_current_user),
+    user=Depends(get_current_user_full),
 ):
     """Получить все фото для ответа."""
     answer = await db.get(InspectionItemAnswer, UUID(answer_id))
@@ -158,7 +139,7 @@ async def get_answer_photos(
 async def get_photo_content(
     photo_id: str,
     db: AsyncSession = Depends(get_db),
-    user: Any = Depends(get_current_user),
+    user=Depends(get_current_user_full),
 ):
     """Отдать файл фото через backend (proxy в MinIO).
 
@@ -194,7 +175,7 @@ async def get_photo_content(
 async def delete_photo(
     photo_id: str,
     db: AsyncSession = Depends(get_db),
-    user: Any = Depends(get_current_user),
+    user=Depends(get_current_user_full),
 ):
     """Удалить фото (запись в БД + объект в MinIO)."""
     photo = await db.get(InspectionPhoto, UUID(photo_id))

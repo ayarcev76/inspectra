@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from src.services.media_service import MediaService
 from src.api.v1.inspections import _answer_to_dict, _photo_to_dict
-from src.api.v1.media import _has_access
+from src.api.deps import ensure_inspection_access
 
 
 def _make_photo(**overrides):
@@ -90,42 +90,46 @@ class TestPhotoSerialization:
         assert result["photos"][0]["answer_id"] == str(answer.id)
 
 
-class TestMediaAccess:
-    """Проверка прав доступа к инспекции."""
+class TestInspectionAccess:
+    """Доступ к медиа вычисляется через ensure_inspection_access (роли из БД)."""
+
+    def _user(self, role, uid, enterprise_id=None):
+        user = MagicMock()
+        user.id = uid
+        entry = MagicMock()
+        entry.role = role
+        entry.enterprise_id = enterprise_id
+        entry.organization_id = None
+        entry.department_id = None
+        entry.scope_level = "department"
+        user.user_roles = [entry]
+        return user
 
     def _inspection(self, primary, secondary=None):
         insp = MagicMock()
         insp.primary_inspector_id = primary
         insp.secondary_inspector_id = secondary
+        insp.enterprise_id = uuid4()
+        insp.organization_id = None
         return insp
 
-    def test_admin_has_access(self):
-        user = {"sub": str(uuid4()), "roles": ["admin"]}
-        insp = self._inspection(uuid4())
-        assert _has_access(user, insp) is True
+    async def test_admin_has_access(self):
+        db = MagicMock()
+        user = self._user("admin", uuid4())
+        await ensure_inspection_access(db, user, self._inspection(uuid4()))
 
-    def test_coordinator_has_access(self):
-        user = {"sub": str(uuid4()), "roles": ["coordinator"]}
-        insp = self._inspection(uuid4())
-        assert _has_access(user, insp) is True
-
-    def test_primary_inspector_has_access(self):
+    async def test_owner_has_access(self):
+        db = MagicMock()
         uid = uuid4()
-        user = {"sub": str(uid), "roles": ["inspector"]}
-        insp = self._inspection(uid)
-        assert _has_access(user, insp) is True
+        user = self._user("inspector", uid)
+        await ensure_inspection_access(db, user, self._inspection(uid))
 
-    def test_secondary_inspector_has_access(self):
-        uid = uuid4()
-        user = {"sub": str(uid), "roles": ["inspector"]}
-        insp = self._inspection(uuid4(), secondary=uid)
-        assert _has_access(user, insp) is True
+    async def test_foreign_inspector_denied(self):
+        from fastapi import HTTPException
 
-    def test_other_inspector_denied(self):
-        user = {"sub": str(uuid4()), "roles": ["inspector"]}
+        db = MagicMock()
+        user = self._user("inspector", uuid4())
         insp = self._inspection(uuid4(), secondary=uuid4())
-        assert _has_access(user, insp) is False
-
-    def test_no_inspection_denied(self):
-        user = {"sub": str(uuid4()), "roles": ["admin"]}
-        assert _has_access(user, None) is False
+        with pytest.raises(HTTPException) as exc:
+            await ensure_inspection_access(db, user, insp)
+        assert exc.value.status_code == 403

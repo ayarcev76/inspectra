@@ -106,9 +106,18 @@ services:
       dockerfile: Dockerfile
     command: celery -A src.workers.app beat --loglevel=info
     environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-inspectra}:${POSTGRES_PASSWORD:?set in .env}@${POSTGRES_HOST:-postgres}:5432/${POSTGRES_DB:-inspectra}
       REDIS_URL: redis://redis:6379/0
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: minio
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?set in .env}
+      JWT_SECRET: ${JWT_SECRET:?set in .env}
+      JWT_ALGORITHM: HS256
+      JWT_ACCESS_TOKEN_MINUTES: "15"
+      JWT_REFRESH_TOKEN_DAYS: "7"
     depends_on:
       - redis
+      - postgres
     networks:
       - inspectra-network
 

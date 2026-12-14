@@ -5,7 +5,14 @@ from typing import List
 from uuid import UUID
 
 from ...core.dependencies import get_db
-from ...api.deps import get_current_user, get_current_user_with_scope
+from ...api.deps import (
+    get_current_user,
+    get_current_user_with_scope,
+    get_current_user_full,
+    ensure_org_access,
+    ensure_enterprise_access,
+    enterprise_scope_condition,
+)
 from ...models.organization import Organization
 from ...models.inspection import Enterprise, SubDepartment
 from ...schemas.organization import (
@@ -33,10 +40,13 @@ def _assert_org_access(user, organization_id):
 async def list_all_enterprises(
     active_only: bool = True,
     db: AsyncSession = Depends(get_db),
-    user=Depends(get_current_user),
+    user=Depends(get_current_user_full),
 ):
-    """Список всех предприятий (для создания инспекции)."""
+    """Список предприятий, доступных пользователю по scope."""
     stmt = select(Enterprise)
+    scope_condition = await enterprise_scope_condition(user)
+    if scope_condition is not None:
+        stmt = stmt.where(scope_condition)
     if active_only:
         stmt = stmt.where(Enterprise.is_active == True)
     stmt = stmt.order_by(Enterprise.name)
@@ -263,12 +273,14 @@ async def list_enterprises(
     organization_id: str,
     active_only: bool = True,
     db: AsyncSession = Depends(get_db),
-    user=Depends(get_current_user_with_scope),
+    user=Depends(get_current_user_full),
 ):
     """Список предприятий организации."""
     org = await db.get(Organization, UUID(organization_id))
     if not org:
         raise HTTPException(status_code=404, detail="Организация не найдена")
+
+    await ensure_org_access(db, user, org.id)
     
     stmt = select(Enterprise).where(Enterprise.organization_id == UUID(organization_id))
     if active_only:
@@ -381,12 +393,14 @@ async def list_departments(
     enterprise_id: str,
     active_only: bool = True,
     db: AsyncSession = Depends(get_db),
-    user=Depends(get_current_user_with_scope),
+    user=Depends(get_current_user_full),
 ):
     """Список подразделений предприятия."""
     ent = await db.get(Enterprise, UUID(enterprise_id))
     if not ent:
         raise HTTPException(status_code=404, detail="Предприятие не найдено")
+
+    await ensure_enterprise_access(db, user, ent.id)
     
     stmt = select(SubDepartment).where(SubDepartment.enterprise_id == UUID(enterprise_id))
     if active_only:

@@ -7,7 +7,13 @@ from uuid import UUID
 from datetime import datetime, timedelta
 
 from ...core.dependencies import get_db
-from ...api.deps import get_current_user
+from ...api.deps import (
+    get_current_user,
+    get_current_user_full,
+    inspection_scope_condition,
+    role_names,
+    is_admin,
+)
 from ...models.inspection import (
     Inspection, InspectionChecklist, InspectionItemAnswer, InspectionPhoto,
 )
@@ -21,7 +27,7 @@ router = APIRouter(prefix="/reports")
 async def get_weekly_report(
     week_start: str,
     db: AsyncSession = Depends(get_db),
-    user: Any = Depends(get_current_user),
+    user=Depends(get_current_user_full),
 ):
     """
     Получить сводку за неделю (отчетный период: понедельник — воскресенье).
@@ -32,16 +38,20 @@ async def get_weekly_report(
     start_date = datetime.strptime(week_start, "%Y-%m-%d")
     end_date = start_date + timedelta(days=6)
 
+    scope_condition = await inspection_scope_condition(db, user)
+
     # Общая статистика
-    result = await db.execute(
-        select(Inspection).where(
-            Inspection.started_at >= start_date,
-            Inspection.started_at <= end_date,
-        ).options(
-            selectinload(Inspection.checklists)
-            .selectinload(InspectionChecklist.answers)
-        )
+    stmt = select(Inspection).where(
+        Inspection.started_at >= start_date,
+        Inspection.started_at <= end_date,
+    ).options(
+        selectinload(Inspection.checklists)
+        .selectinload(InspectionChecklist.answers)
     )
+    if scope_condition is not None:
+        stmt = stmt.where(scope_condition)
+
+    result = await db.execute(stmt)
     inspections = result.scalars().all()
 
     total = len(inspections)
@@ -112,13 +122,19 @@ async def get_inspector_monthly_report(
     year: Optional[int] = None,
     month: Optional[int] = None,
     db: AsyncSession = Depends(get_db),
-    user: Any = Depends(get_current_user),
+    user=Depends(get_current_user_full),
 ):
     """
     Получить ежемесячный отчёт инспектора.
     По умолчанию — текущий месяц.
     """
     from datetime import datetime
+
+    target_id = UUID(inspector_id)
+    if not is_admin(user) and target_id != user.id:
+        roles = role_names(user)
+        if not ({"coordinator", "scheduler"} & roles):
+            raise HTTPException(status_code=403, detail="Нет доступа к отчёту другого инспектора")
 
     now = datetime.now()
     if year is None:
@@ -134,16 +150,19 @@ async def get_inspector_monthly_report(
         end_date = datetime(year, month + 1, 1) - timedelta(days=1)
 
     # Инспекции этого инспектора
-    result = await db.execute(
-        select(Inspection).where(
-            Inspection.primary_inspector_id == UUID(inspector_id),
-            Inspection.started_at >= start_date,
-            Inspection.started_at <= end_date,
-        ).options(
-            selectinload(Inspection.checklists)
-            .selectinload(InspectionChecklist.answers)
-        )
+    scope_condition = await inspection_scope_condition(db, user)
+    stmt = select(Inspection).where(
+        Inspection.primary_inspector_id == target_id,
+        Inspection.started_at >= start_date,
+        Inspection.started_at <= end_date,
+    ).options(
+        selectinload(Inspection.checklists)
+        .selectinload(InspectionChecklist.answers)
     )
+    if scope_condition is not None:
+        stmt = stmt.where(scope_condition)
+
+    result = await db.execute(stmt)
     inspections = result.scalars().all()
 
     total = len(inspections)
@@ -189,20 +208,23 @@ async def get_inspector_monthly_report(
 @router.get("/dashboard/summary")
 async def get_dashboard_summary(
     db: AsyncSession = Depends(get_db),
-    user: Any = Depends(get_current_user),
+    user=Depends(get_current_user_full),
 ):
     """Сводная статистика для дашборда руководителя."""
+    scope_condition = await inspection_scope_condition(db, user)
+
     # Общее количество инспекций по статусам
-    result = await db.execute(
-        select(Inspection.status, func.count(Inspection.id))
-        .group_by(Inspection.status)
-    )
+    status_stmt = select(Inspection.status, func.count(Inspection.id)).group_by(Inspection.status)
+    if scope_condition is not None:
+        status_stmt = status_stmt.where(scope_condition)
+    result = await db.execute(status_stmt)
     status_stats = dict(result.all())
 
     # Последние 10 инспекций
-    result = await db.execute(
-        select(Inspection).order_by(Inspection.created_at.desc()).limit(10)
-    )
+    recent_stmt = select(Inspection).order_by(Inspection.created_at.desc()).limit(10)
+    if scope_condition is not None:
+        recent_stmt = recent_stmt.where(scope_condition)
+    result = await db.execute(recent_stmt)
     recent_inspections = result.scalars().all()
 
     return {

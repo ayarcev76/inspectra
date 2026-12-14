@@ -1,4 +1,5 @@
 import bcrypt
+import uuid
 from datetime import datetime, timedelta, timezone
 from jose import jwt
 
@@ -32,15 +33,29 @@ def verify_password(plain: str, hashed: str) -> bool:
         return False
 
 
-def create_access_token(data: dict) -> str:
+def _encode_token(data: dict, expires_delta: timedelta, token_type: str) -> str:
+    now = datetime.now(timezone.utc)
     to_encode = data.copy()
-    expire = datetime.now(timezone.utc) + timedelta(minutes=settings.JWT_ACCESS_TOKEN_MINUTES)
-    to_encode.update({"exp": expire})
+    to_encode.update({
+        "typ": token_type,
+        "jti": str(uuid.uuid4()),
+        "iat": now,
+        "exp": now + expires_delta,
+    })
     return jwt.encode(to_encode, settings.JWT_SECRET, algorithm=settings.JWT_ALGORITHM)
+
+
+def create_access_token(data: dict) -> str:
+    return _encode_token(
+        data,
+        timedelta(minutes=settings.JWT_ACCESS_TOKEN_MINUTES),
+        "access",
+    )
 
 
 def create_refresh_token(data: dict) -> str:
-    to_encode = data.copy()
-    expire = datetime.now(timezone.utc) + timedelta(days=settings.JWT_REFRESH_TOKEN_DAYS)
-    to_encode.update({"exp": expire})
-    return jwt.encode(to_encode, settings.JWT_SECRET, algorithm=settings.JWT_ALGORITHM)
+    return _encode_token(
+        data,
+        timedelta(days=settings.JWT_REFRESH_TOKEN_DAYS),
+        "refresh",
+    )

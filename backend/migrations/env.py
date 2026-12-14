@@ -9,8 +9,9 @@ from alembic import context
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 config = context.config
-if config.config_file_name is None:
-    config.set_main_option("sqlalchemy.url", os.environ.get("DATABASE_URL", "postgresql://inspectra:inspectra_pass@postgres:5432/inspectra"))
+database_url = os.environ.get("DATABASE_URL") or config.get_main_option("sqlalchemy.url")
+if database_url:
+    config.set_main_option("sqlalchemy.url", database_url.replace("+asyncpg", ""))
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)

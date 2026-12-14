@@ -173,6 +173,9 @@ class AuthService:
         except JWTError:
             raise ValueError("Недействительный refresh-токен")
 
+        if payload.get("typ") != "refresh":
+            raise ValueError("Недействительный refresh-токен")
+
         user_id = payload.get("sub")
         if not user_id:
             raise ValueError("Недействительный refresh-токен")

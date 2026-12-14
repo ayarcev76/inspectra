@@ -29,6 +29,10 @@ class RateLimiter:
         self._attempts[key].append(now)
         return True
 
+    def reset(self) -> None:
+        """Сбросить все счётчики (используется в тестах)."""
+        self._attempts.clear()
+
     def get_retry_after(self, key: str) -> Optional[int]:
         """Возвращает время до сброса окна (секунды)."""
         if key not in self._attempts or not self._attempts[key]:

@@ -1,87 +1,24 @@
-"""Integration tests for auth endpoints."""
+"""Интеграционные тесты эндпоинтов авторизации.
 
+БД и HTTP-клиент приходят из conftest.py (inspectra_test, NullPool).
+"""
 import pytest
-from httpx import AsyncClient, ASGITransport
-from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
-from sqlalchemy import text
 
-from src.main import app
-from src.config import settings
-
-# Test database URL
-TEST_DATABASE_URL = settings.DATABASE_URL.replace(
-    "inspectra", "inspectra_test"
-).replace("postgresql://", "postgresql+asyncpg://")
-
-
-@pytest.fixture(scope="session")
-def anyio_backend():
-    return "asyncio"
-
-
-@pytest.fixture(scope="session", autouse=True)
-async def setup_test_db():
-    """Создаём тестовую БД."""
-    engine = create_async_engine(TEST_DATABASE_URL, echo=False)
-
-    async with engine.begin() as conn:
-        # Создаём базу если не существует
-        await conn.execute(text("CREATE DATABASE inspectra_test"))
-
-    await engine.dispose()
-
-    yield
-
-    # Cleanup
-    async with engine.begin() as conn:
-        # Отключаем все соединения
-        await conn.execute(text(
-            """
-            SELECT pg_terminate_backend(pg_stat_activity.pid)
-            FROM pg_stat_activity
-            WHERE pg_stat_activity.datname = 'inspectra_test'
-            AND pid <> pg_backend_pid()
-            """
-        ))
-        await conn.execute(text("DROP DATABASE inspectra_test"))
-
-
-@pytest.fixture(scope="function")
-async def test_session():
-    """Создаём сессию для каждого теста."""
-    engine = create_async_engine(TEST_DATABASE_URL.replace("inspectra_test", "inspectra_test"))
-    async_session = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
-
-    async with async_session() as session:
-        yield session
-
-    await engine.dispose()
+from src.core.security import hash_password
+from src.models.user import User, UserRoleEntry
 
 
 @pytest.fixture
-async def test_client():
-    """Создаём test-клиент."""
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
-        yield client
-
-
-@pytest.fixture
-async def admin_user(test_session: AsyncSession):
-    """Создаём админа для тестов."""
-    from src.core.security import hash_password
-    from src.models.user import User, UserRoleEntry
-
+async def admin_user(test_session):
+    """Создаём админа в тестовой БД."""
     user = User(
         email="admin@test.com",
         password_hash=hash_password("admin123"),
         full_name="Admin Test",
     )
     test_session.add(user)
-
-    role = UserRoleEntry(user_id=user.id, role="admin")
-    test_session.add(role)
-
+    await test_session.flush()
+    test_session.add(UserRoleEntry(user_id=user.id, role="admin"))
     await test_session.commit()
     await test_session.refresh(user)
     return user
@@ -89,7 +26,7 @@ async def admin_user(test_session: AsyncSession):
 
 @pytest.fixture
 async def auth_token(test_client, admin_user):
-    """Получаем токен админа."""
+    """Получаем токены админа через реальный логин."""
     response = await test_client.post("/api/v1/auth/login", json={
         "email": "admin@test.com",
         "password": "admin123",
@@ -112,7 +49,7 @@ class TestLoginIntegration:
         assert "refresh_token" in data
         assert data["user"]["email"] == "admin@test.com"
 
-    async def test_login_wrong_password(self, test_client):
+    async def test_login_wrong_password(self, test_client, admin_user):
         response = await test_client.post("/api/v1/auth/login", json={
             "email": "admin@test.com",
             "password": "wrong",
@@ -151,14 +88,12 @@ class TestRateLimiting:
 
 class TestRefreshIntegration:
     async def test_refresh(self, test_client, admin_user):
-        # Сначала логинимся
         login_resp = await test_client.post("/api/v1/auth/login", json={
             "email": "admin@test.com",
             "password": "admin123",
         })
         tokens = login_resp.json()
 
-        # Обновляем
         refresh_resp = await test_client.post("/api/v1/auth/refresh", json={
             "refresh_token": tokens["refresh_token"],
         })
@@ -172,14 +107,12 @@ class TestRefreshIntegration:
 
 class TestLogoutIntegration:
     async def test_logout(self, test_client, admin_user):
-        # Логин
         login_resp = await test_client.post("/api/v1/auth/login", json={
             "email": "admin@test.com",
             "password": "admin123",
         })
         tokens = login_resp.json()
 
-        # Логут
         logout_resp = await test_client.post("/api/v1/auth/logout", json={
             "refresh_token": tokens["refresh_token"],
         })

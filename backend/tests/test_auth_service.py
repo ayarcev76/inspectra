@@ -97,13 +97,10 @@ class TestRefresh:
         user, user_id = mock_user
         user_repo_mock.get_with_roles.return_value = user
 
-        # Mock jose.decode чтобы не нужен реальный токен
-        from jose import jwt as jose_jwt
-        from src.config import settings
-        real_token = jose_jwt.encode(
-            {"sub": str(user_id), "roles": ["inspector", "coordinator"]},
-            settings.JWT_SECRET,
-            algorithm=settings.JWT_ALGORITHM,
+        from src.core.security import create_refresh_token
+
+        real_token = create_refresh_token(
+            {"sub": str(user_id), "roles": ["inspector", "coordinator"]}
         )
 
         result = await auth_service.refresh(real_token)
