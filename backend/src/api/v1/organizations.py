@@ -12,6 +12,7 @@ from ...api.deps import (
     ensure_org_access,
     ensure_enterprise_access,
     enterprise_scope_condition,
+    accessible_organization_ids,
 )
 from ...models.organization import Organization
 from ...models.inspection import Enterprise, SubDepartment
@@ -73,16 +74,19 @@ async def list_all_enterprises(
 async def list_organizations(
     active_only: bool = True,
     db: AsyncSession = Depends(get_db),
-    user=Depends(get_current_user_with_scope),
+    user=Depends(get_current_user_full),
 ):
-    """Список организаций (только для админа)."""
-    if user["scope_level"] != "admin":
-        raise HTTPException(status_code=403, detail="Доступно только для администраторов")
-    
+    """Список организаций, доступных пользователю (в режиме чтения для не-админов)."""
     stmt = select(Organization).order_by(Organization.name)
     if active_only:
         stmt = stmt.where(Organization.is_active == True)
-    
+
+    allowed_ids = await accessible_organization_ids(db, user)
+    if allowed_ids is not None:
+        if not allowed_ids:
+            return []
+        stmt = stmt.where(Organization.id.in_(allowed_ids))
+
     result = await db.execute(stmt)
     return list(result.scalars().all())
 
@@ -90,23 +94,24 @@ async def list_organizations(
 @router.get("/tree", response_model=List[OrganizationTreeItem])
 async def get_organizations_tree(
     db: AsyncSession = Depends(get_db),
-    user=Depends(get_current_user_with_scope),
+    user=Depends(get_current_user_full),
 ):
     """
     Получить дерево организаций с предприятиями и подразделениями.
-    
-    Админ видит все организации.
-    Пользователь организации видит только свою организацию.
+
+    Админ видит все организации, остальные — только те, где у них есть доступ.
     """
-    if user["scope_level"] == "admin":
-        stmt = select(Organization).where(Organization.is_active == True).order_by(Organization.name)
-    elif user["scope_level"] == "organization" and user["organization_id"]:
-        stmt = select(Organization).where(
-            Organization.id == user["organization_id"],
-            Organization.is_active == True
-        )
-    else:
-        raise HTTPException(status_code=403, detail="Доступно только для администраторов и организаций")
+    stmt = (
+        select(Organization)
+        .where(Organization.is_active == True)
+        .order_by(Organization.name)
+    )
+
+    allowed_ids = await accessible_organization_ids(db, user)
+    if allowed_ids is not None:
+        if not allowed_ids:
+            return []
+        stmt = stmt.where(Organization.id.in_(allowed_ids))
     
     result = await db.execute(stmt)
     organizations = result.scalars().all()
@@ -179,20 +184,15 @@ async def get_organizations_tree(
 async def get_organization(
     organization_id: str,
     db: AsyncSession = Depends(get_db),
-    user=Depends(get_current_user_with_scope),
+    user=Depends(get_current_user_full),
 ):
-    """Получить организацию по ID."""
+    """Получить организацию по ID (чтение в пределах доступного scope)."""
     org = await db.get(Organization, UUID(organization_id))
     if not org:
         raise HTTPException(status_code=404, detail="Организация не найдена")
-    
-    # Проверка доступа
-    if user["scope_level"] == "admin":
-        return org
-    elif user["scope_level"] == "organization" and user["organization_id"] == org.id:
-        return org
-    else:
-        raise HTTPException(status_code=403, detail="Доступ запрещён")
+
+    await ensure_org_access(db, user, org.id)
+    return org
 
 
 @router.post("/", response_model=OrganizationOut, status_code=201)

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { getInspections } from '@/api/inspections';
+import { getDashboardSummary } from '@/api/reports';
 import type { Inspection } from '@/types/inspection';
 
 export interface DashboardStats {
@@ -8,51 +8,25 @@ export interface DashboardStats {
   completed: number;
   violations: number;
   complianceScore: number;
+  statusCounts: Record<string, number>;
   recentInspections: Inspection[];
 }
-
-const defaultStats: DashboardStats = {
-  totalInspections: 0,
-  inProgress: 0,
-  completed: 0,
-  violations: 0,
-  complianceScore: 0,
-  recentInspections: [],
-};
 
 export function useDashboard() {
   return useQuery({
     queryKey: ['dashboard'],
     queryFn: async () => {
-      const response = await getInspections({ limit: 100 });
-      const inspections = Array.isArray(response) ? response : response.items || [];
-
-      const total = inspections.length;
-      const inProgress = inspections.filter((i) => i.status === 'in_progress').length;
-      const completed = inspections.filter(
-        (i) => i.status === 'completed' || i.status === 'submitted'
-      ).length;
-
-      const violations = (inspections as any[]).reduce(
-        (sum, insp) => sum + ((insp as any).violations_count || 0),
-        0
-      );
-
-      const scored = inspections.filter((i) => (i as any).score != null);
-      const avgScore =
-        scored.length > 0
-          ? Math.round(
-              scored.reduce((sum, i) => sum + ((i as any).score || 0), 0) / scored.length
-            )
-          : 0;
+      const summary = await getDashboardSummary();
+      const byStatus = summary.inspections_by_status ?? {};
 
       return {
-        totalInspections: total,
-        inProgress,
-        completed,
-        violations,
-        complianceScore: avgScore,
-        recentInspections: inspections.slice(0, 5),
+        totalInspections: summary.total_inspections ?? 0,
+        inProgress: byStatus.in_progress ?? 0,
+        completed: (byStatus.completed ?? 0) + (byStatus.submitted ?? 0),
+        violations: summary.violations_count ?? 0,
+        complianceScore: Math.round(summary.avg_score ?? 0),
+        statusCounts: byStatus,
+        recentInspections: (summary.recent_inspections ?? []).slice(0, 5) as unknown as Inspection[],
       };
     },
     staleTime: 5 * 60 * 1000,

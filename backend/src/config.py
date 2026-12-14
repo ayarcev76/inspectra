@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     JWT_ACCESS_TOKEN_MINUTES: int = 15
     JWT_REFRESH_TOKEN_DAYS: int = 7
+    # Биометрический вход выключен до внедрения подписи challenge ключом устройства.
+    BIOMETRIC_ENABLED: bool = False
     CORS_ORIGINS: Union[List[str], str] = ["http://localhost", "http://localhost:5173", "http://localhost:3000"]
     debug: bool = False
     api_port: int = 8000

@@ -40,6 +40,7 @@ import {
   ChevronRight,
 } from '@mui/icons-material';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { authStore } from '@/stores/authStore';
 import {
   getOrganizationsTree,
   createOrganization,
@@ -197,6 +198,8 @@ function EntityDialog({
 
 export default function OrganizationsPage() {
   const queryClient = useQueryClient();
+  const user = authStore((s) => s.user);
+  const isAdmin = user?.roles?.includes('admin') ?? false;
   const [selectedOrgId, setSelectedOrgId] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingOrg, setEditingOrg] = useState<Organization | null>(null);
@@ -447,14 +450,16 @@ export default function OrganizationsPage() {
                 {selectedOrg.enterprises.length} предприятий
               </Typography>
             </Box>
-            <Stack direction="row" spacing={0.5}>
-              <Button size="small" variant="outlined" startIcon={<Add />} onClick={() => openEntityDialog('enterprise', selectedOrgId)}>
-                Предприятие
-              </Button>
-              <IconButton size="small" onClick={(e) => handleMoreClick(e, 'org', selectedOrg)}>
-                <MoreVert fontSize="small" />
-              </IconButton>
-            </Stack>
+            {isAdmin && (
+              <Stack direction="row" spacing={0.5}>
+                <Button size="small" variant="outlined" startIcon={<Add />} onClick={() => openEntityDialog('enterprise', selectedOrgId)}>
+                  Предприятие
+                </Button>
+                <IconButton size="small" onClick={(e) => handleMoreClick(e, 'org', selectedOrg)}>
+                  <MoreVert fontSize="small" />
+                </IconButton>
+              </Stack>
+            )}
           </Box>
           <Divider />
           {selectedOrg.enterprises.length === 0 ? (
@@ -503,9 +508,11 @@ export default function OrganizationsPage() {
                         />
                       </TableCell>
                       <TableCell onClick={(e) => e.stopPropagation()}>
-                        <IconButton size="small" onClick={(e) => handleMoreClick(e, 'ent', ent)}>
-                          <MoreVert fontSize="small" />
-                        </IconButton>
+                        {isAdmin && (
+                          <IconButton size="small" onClick={(e) => handleMoreClick(e, 'ent', ent)}>
+                            <MoreVert fontSize="small" />
+                          </IconButton>
+                        )}
                       </TableCell>
                     </TableRow>
                   ))}
@@ -536,14 +543,16 @@ export default function OrganizationsPage() {
                 {selectedEnt.address || '—'}
               </Typography>
             </Box>
-            <Box sx={{ px: 2, pb: 1, display: 'flex', gap: 1 }}>
-              <Button size="small" variant="outlined" startIcon={<Add />} onClick={() => openEntityDialog('department', selectedOrgId)}>
-                Подразделение
-              </Button>
-              <IconButton size="small" onClick={(e) => handleMoreClick(e, 'ent', selectedEnt)}>
-                <MoreVert fontSize="small" />
-              </IconButton>
-            </Box>
+            {isAdmin && (
+              <Box sx={{ px: 2, pb: 1, display: 'flex', gap: 1 }}>
+                <Button size="small" variant="outlined" startIcon={<Add />} onClick={() => openEntityDialog('department', selectedOrgId)}>
+                  Подразделение
+                </Button>
+                <IconButton size="small" onClick={(e) => handleMoreClick(e, 'ent', selectedEnt)}>
+                  <MoreVert fontSize="small" />
+                </IconButton>
+              </Box>
+            )}
             <Divider />
             {selectedEnt.departments.length === 0 ? (
               <Box sx={{ p: 4, textAlign: 'center' }}>
@@ -585,9 +594,11 @@ export default function OrganizationsPage() {
                             />
                           </TableCell>
                           <TableCell onClick={(e) => e.stopPropagation()}>
-                            <IconButton size="small" onClick={(e) => handleMoreClick(e, 'dept', dept)}>
-                              <MoreVert fontSize="small" />
-                            </IconButton>
+                            {isAdmin && (
+                              <IconButton size="small" onClick={(e) => handleMoreClick(e, 'dept', dept)}>
+                                <MoreVert fontSize="small" />
+                              </IconButton>
+                            )}
                           </TableCell>
                         </TableRow>
                       );
@@ -675,13 +686,15 @@ export default function OrganizationsPage() {
         <Typography variant="h5" sx={{ fontWeight: 600 }}>
           Организации, предприятия и подразделения
         </Typography>
-        <Button
-          variant="contained"
-          startIcon={<Add />}
-          onClick={() => { setEditingOrg(null); setDialogOpen(true); }}
-        >
-          Новая организация
-        </Button>
+        {isAdmin && (
+          <Button
+            variant="contained"
+            startIcon={<Add />}
+            onClick={() => { setEditingOrg(null); setDialogOpen(true); }}
+          >
+            Новая организация
+          </Button>
+        )}
       </Box>
 
       <Grid container spacing={3}>

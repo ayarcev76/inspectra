@@ -7,7 +7,14 @@ from uuid import UUID, uuid4
 from jose import jwt
 
 from ..config import settings
-from ..core.security import hash_password, verify_password, create_access_token, create_refresh_token
+from ..core.security import (
+    hash_password,
+    verify_password,
+    password_fingerprint,
+    validate_password_strength,
+    create_access_token,
+    create_refresh_token,
+)
 from ..core.token_blacklist import get_blacklist
 from ..repositories.user_repo import UserRepository
 from ..models.user import User, UserRoleEntry
@@ -137,6 +144,7 @@ class AuthService:
                 "scope_level": scope_level,
                 "organization_id": organization_id,
                 "enterprise_id": enterprise_id,
+                "pv": password_fingerprint(user.password_hash),
             },
         )
         refresh_tok = create_refresh_token(
@@ -146,6 +154,7 @@ class AuthService:
                 "scope_level": scope_level,
                 "organization_id": organization_id,
                 "enterprise_id": enterprise_id,
+                "pv": password_fingerprint(user.password_hash),
             },
         )
 
@@ -166,6 +175,9 @@ class AuthService:
         """
         from jose import JWTError, jwt as jose_jwt
 
+        if self.blacklist.is_blacklisted(refresh_token):
+            raise ValueError("Недействительный refresh-токен")
+
         try:
             payload = jose_jwt.decode(
                 refresh_token, settings.JWT_SECRET, algorithms=[settings.JWT_ALGORITHM]
@@ -184,9 +196,12 @@ class AuthService:
         if not user or not user.is_active:
             raise ValueError("Пользователь не найден или заблокирован")
 
-        # Блокируем старый refresh-токен по самому JWT-токену
+        if payload.get("pv") != password_fingerprint(user.password_hash):
+            raise ValueError("Сессия недействительна, войдите заново")
+
+        # Блокируем старый refresh-токен до его реального истечения
         import time
-        self.blacklist.add(refresh_token, time.time() + 7 * 24 * 3600)
+        self.blacklist.add(refresh_token, float(payload.get("exp") or (time.time() + 7 * 24 * 3600)))
 
         # Создаём новые токены
         roles = [ur.role for ur in user.user_roles] if user.user_roles else []
@@ -199,6 +214,7 @@ class AuthService:
                 "scope_level": scope_level,
                 "organization_id": organization_id,
                 "enterprise_id": enterprise_id,
+                "pv": password_fingerprint(user.password_hash),
             },
         )
         new_refresh = create_refresh_token(
@@ -208,6 +224,7 @@ class AuthService:
                 "scope_level": scope_level,
                 "organization_id": organization_id,
                 "enterprise_id": enterprise_id,
+                "pv": password_fingerprint(user.password_hash),
             },
         )
 
@@ -218,10 +235,41 @@ class AuthService:
             "token_type": "Bearer",
         }
 
-    async def logout(self, refresh_token: str) -> None:
-        """Завершить сессию (заблокировать refresh-токен)."""
+    async def logout(self, refresh_token: str, access_token: Optional[str] = None) -> None:
+        """Завершить сессию: отозвать refresh и, если передан, access-токен."""
+        from jose import JWTError, jwt as jose_jwt
         import time
-        self.blacklist.add(refresh_token, time.time() + 7 * 24 * 3600)
+
+        try:
+            payload = jose_jwt.decode(
+                refresh_token, settings.JWT_SECRET, algorithms=[settings.JWT_ALGORITHM]
+            )
+        except JWTError:
+            raise ValueError("Недействительный refresh-токен")
+
+        if payload.get("typ") != "refresh":
+            raise ValueError("Недействительный refresh-токен")
+
+        self.blacklist.add(
+            refresh_token,
+            float(payload.get("exp") or (time.time() + 7 * 24 * 3600)),
+        )
+
+        if access_token:
+            try:
+                access_payload = jose_jwt.decode(
+                    access_token,
+                    settings.JWT_SECRET,
+                    algorithms=[settings.JWT_ALGORITHM],
+                    options={"verify_exp": False},
+                )
+            except JWTError:
+                return
+            if access_payload.get("typ") == "access":
+                self.blacklist.add(
+                    access_token,
+                    float(access_payload.get("exp") or (time.time() + 15 * 60)),
+                )
 
     async def register(
         self,
@@ -232,8 +280,7 @@ class AuthService:
         manager_email: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Создать пользователя."""
-        if len(password) < 6:
-            raise ValueError("Пароль должен содержать минимум 6 символов")
+        validate_password_strength(password)
         if await self.user_repo.email_exists(email):
             raise ValueError("Пользователь с таким email уже существует")
 
@@ -292,8 +339,7 @@ class AuthService:
         new_password: str,
     ) -> None:
         """Сменить пароль."""
-        if len(new_password) < 6:
-            raise ValueError("Новый пароль минимум 6 символов")
+        validate_password_strength(new_password)
 
         user = await self.user_repo.get_by_id(user_id)
         if not user:
@@ -392,6 +438,7 @@ class AuthService:
                 "scope_level": scope_level,
                 "organization_id": organization_id,
                 "enterprise_id": enterprise_id,
+                "pv": password_fingerprint(user.password_hash),
             },
         )
         refresh_tok = create_refresh_token(
@@ -401,6 +448,7 @@ class AuthService:
                 "scope_level": scope_level,
                 "organization_id": organization_id,
                 "enterprise_id": enterprise_id,
+                "pv": password_fingerprint(user.password_hash),
             },
         )
 

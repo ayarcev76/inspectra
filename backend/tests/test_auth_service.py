@@ -97,10 +97,14 @@ class TestRefresh:
         user, user_id = mock_user
         user_repo_mock.get_with_roles.return_value = user
 
-        from src.core.security import create_refresh_token
+        from src.core.security import create_refresh_token, password_fingerprint
 
         real_token = create_refresh_token(
-            {"sub": str(user_id), "roles": ["inspector", "coordinator"]}
+            {
+                "sub": str(user_id),
+                "roles": ["inspector", "coordinator"],
+                "pv": password_fingerprint(user.password_hash),
+            }
         )
 
         result = await auth_service.refresh(real_token)
@@ -119,14 +123,32 @@ class TestRefresh:
 # ── Logout tests ─────────────────────────────────────────────────
 
 class TestLogout:
-    async def test_logout_success(self, auth_service):
-        # Не должно выбросить исключение
-        await auth_service.logout("some_refresh_token")
+    async def test_logout_success(self, auth_service, mock_user):
+        from src.core.security import create_refresh_token, password_fingerprint
 
-    async def test_logout_blacklists_token(self, auth_service):
-        test_token = "test_refresh_jwt_token"
+        user, user_id = mock_user
+        token = create_refresh_token(
+            {"sub": str(user_id), "roles": [], "pv": password_fingerprint(user.password_hash)}
+        )
+        # Не должно выбросить исключение
+        await auth_service.logout(token)
+
+    async def test_logout_blacklists_token(self, auth_service, mock_user):
+        from src.core.security import create_refresh_token, password_fingerprint
+
+        user, user_id = mock_user
+        test_token = create_refresh_token(
+            {"sub": str(user_id), "roles": [], "pv": password_fingerprint(user.password_hash)}
+        )
         await auth_service.logout(test_token)
         assert auth_service.blacklist.is_blacklisted(test_token)
+
+    async def test_logout_rejects_access_token(self, auth_service):
+        from src.core.security import create_access_token
+
+        access_token = create_access_token({"sub": str(uuid4())})
+        with pytest.raises(ValueError):
+            await auth_service.logout(access_token)
 
 
 # ── Register tests ───────────────────────────────────────────────
@@ -148,7 +170,7 @@ class TestRegister:
 
         result = await auth_service.register(
             email="new@example.com",
-            password="password123",
+            password="NewPass12345",
             full_name="New User",
         )
 
@@ -160,13 +182,13 @@ class TestRegister:
         with pytest.raises(ValueError, match="Пользователь с таким email уже существует"):
             await auth_service.register(
                 email="taken@example.com",
-                password="password123",
+                password="NewPass12345",
                 full_name="Taken User",
             )
 
     async def test_register_short_password(self, auth_service, user_repo_mock):
         user_repo_mock.email_exists.return_value = False
-        with pytest.raises(ValueError, match="Пароль должен содержать минимум 6 символов"):
+        with pytest.raises(ValueError, match="Пароль должен содержать минимум 8 символов"):
             await auth_service.register(
                 email="new@example.com",
                 password="12345",
@@ -208,7 +230,7 @@ class TestProfile:
         await auth_service.change_password(
             user_id,
             current_password="password123",
-            new_password="newpassword",
+            new_password="NewPass12345",
         )
 
     async def test_change_password_wrong_current(self, auth_service, user_repo_mock, mock_user):
@@ -219,5 +241,5 @@ class TestProfile:
             await auth_service.change_password(
                 user_id,
                 current_password="wrong",
-                new_password="newpassword",
+                new_password="NewPass12345",
             )

@@ -1,4 +1,5 @@
 import bcrypt
+import hashlib
 import uuid
 from datetime import datetime, timedelta, timezone
 from jose import jwt
@@ -31,6 +32,41 @@ def verify_password(plain: str, hashed: str) -> bool:
         return bcrypt.checkpw(password_bytes, hashed_bytes)
     except (ValueError, TypeError):
         return False
+
+
+def password_fingerprint(password_hash: str) -> str:
+    """Отпечаток хеша пароля для claim `pv`.
+
+    Позволяет инвалидировать все выданные токены при смене пароля:
+    после обновления password_hash отпечаток в токене перестаёт совпадать.
+    """
+    return hashlib.sha256(password_hash.encode("utf-8")).hexdigest()[:16]
+
+
+MIN_PASSWORD_LENGTH = 8
+COMMON_PASSWORDS = {
+    "password",
+    "password123",
+    "12345678",
+    "123456789",
+    "qwerty123",
+    "admin123",
+    "inspectra",
+    "letmein",
+    "welcome1",
+}
+
+
+def validate_password_strength(password: str) -> None:
+    """Проверить пароль по политике. Бросает ValueError с понятным текстом."""
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise ValueError(
+            f"Пароль должен содержать минимум {MIN_PASSWORD_LENGTH} символов"
+        )
+    if password.lower() in COMMON_PASSWORDS:
+        raise ValueError("Пароль слишком распространённый, выберите другой")
+    if not any(ch.isalpha() for ch in password) or not any(ch.isdigit() for ch in password):
+        raise ValueError("Пароль должен содержать буквы и цифры")
 
 
 def _encode_token(data: dict, expires_delta: timedelta, token_type: str) -> str:

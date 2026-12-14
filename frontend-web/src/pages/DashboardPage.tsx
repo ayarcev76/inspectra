@@ -225,9 +225,13 @@ export default function DashboardPage() {
                     { label: 'Завершена', key: 'completed', color: '#43a047' },
                     { label: 'Отправлена', key: 'submitted', color: '#1976d2' },
                   ].map((item) => {
-                    const count = stats.recentInspections.filter((i) => i.status === item.key).length;
-                    const percentage = stats.recentInspections.length > 0
-                      ? Math.round((count / stats.recentInspections.length) * 100)
+                    const count = stats.statusCounts[item.key] ?? 0;
+                    const totalByStatus = Object.values(stats.statusCounts).reduce(
+                      (sum, value) => sum + value,
+                      0
+                    );
+                    const percentage = totalByStatus > 0
+                      ? Math.round((count / totalByStatus) * 100)
                       : 0;
                     return (
                       <Box key={item.key}>

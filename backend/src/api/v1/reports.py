@@ -210,17 +210,28 @@ async def get_dashboard_summary(
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user_full),
 ):
-    """Сводная статистика для дашборда руководителя."""
+    """Сводная статистика для дашборда.
+
+    Агрегаты видны всем авторизованным пользователям: дашборд общий.
+    Список последних инспекций — это «проваливание вглубь», он фильтруется
+    по scope, чтобы не раскрывать чужие объекты.
+    """
     scope_condition = await inspection_scope_condition(db, user)
 
-    # Общее количество инспекций по статусам
+    # Общее количество инспекций по статусам — без фильтра по scope
     status_stmt = select(Inspection.status, func.count(Inspection.id)).group_by(Inspection.status)
-    if scope_condition is not None:
-        status_stmt = status_stmt.where(scope_condition)
     result = await db.execute(status_stmt)
     status_stats = dict(result.all())
 
-    # Последние 10 инспекций
+    # Агрегаты по всей системе: нарушения и средняя оценка
+    totals_stmt = select(
+        func.count(Inspection.id),
+        func.coalesce(func.sum(Inspection.violations_count), 0),
+        func.avg(Inspection.score),
+    )
+    total_inspections, violations_count, avg_score = (await db.execute(totals_stmt)).one()
+
+    # Последние 10 инспекций — только доступные пользователю
     recent_stmt = select(Inspection).order_by(Inspection.created_at.desc()).limit(10)
     if scope_condition is not None:
         recent_stmt = recent_stmt.where(scope_condition)
@@ -229,6 +240,9 @@ async def get_dashboard_summary(
 
     return {
         "inspections_by_status": status_stats,
+        "total_inspections": int(total_inspections or 0),
+        "violations_count": int(violations_count or 0),
+        "avg_score": round(float(avg_score), 2) if avg_score is not None else 0,
         "recent_inspections": [
             {
                 "id": str(i.id),

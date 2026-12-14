@@ -10,7 +10,7 @@ from ...models.user import User, UserRoleEntry
 from ...schemas.user import UserCreate, UserOut, UserUpdate, UserRoleCreate, UserListResponse
 from ...api.deps import get_current_user, get_current_user_full, get_current_user_with_scope
 from ...api.v1.registration import get_admin_user
-from ...core.security import hash_password, verify_password
+from ...core.security import hash_password, verify_password, validate_password_strength
 
 router = APIRouter(prefix="/users")
 
@@ -133,8 +133,10 @@ async def change_my_password(
     if not current_password or not new_password:
         raise HTTPException(status_code=400, detail="Укажите текущий и новый пароль")
 
-    if len(new_password) < 6:
-        raise HTTPException(status_code=400, detail="Новый пароль минимум 6 символов")
+    try:
+        validate_password_strength(new_password)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
     if not verify_password(current_password, user.password_hash):
         raise HTTPException(status_code=401, detail="Неверный текущий пароль")

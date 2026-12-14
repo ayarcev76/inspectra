@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.core.security import create_access_token, hash_password
+from src.core.security import create_access_token, hash_password, password_fingerprint
 from src.models.checklist_type import ChecklistType
 from src.models.inspection import Enterprise, Inspection, InspectionChecklist
 from src.models.organization import Organization
@@ -13,7 +13,11 @@ from src.models.user import User, UserRoleEntry
 
 def _auth(user: User) -> dict:
     """Токен без roles в claims — проверки должны читать роли из БД."""
-    token = create_access_token({"sub": str(user.id), "roles": []})
+    token = create_access_token({
+        "sub": str(user.id),
+        "roles": [],
+        "pv": password_fingerprint(user.password_hash),
+    })
     return {"Authorization": f"Bearer {token}"}
 
 
@@ -293,7 +297,55 @@ def test_inspector_cannot_read_foreign_inspector_report(client, world):
     assert response.status_code == 403
 
 
-def test_dashboard_is_scoped(client, world):
+def test_dashboard_aggregates_are_global_but_recent_is_scoped(client, world):
     response = client.get("/api/v1/reports/dashboard/summary", headers=_auth(world.inspector_a))
     assert response.status_code == 200
-    assert sum(response.json()["inspections_by_status"].values()) == 1
+    data = response.json()
+
+    # Агрегаты видит любой авторизованный пользователь
+    assert sum(data["inspections_by_status"].values()) == 2
+
+    # Проваливание вглубь — только в свои инспекции
+    recent_ids = {item["id"] for item in data["recent_inspections"]}
+    assert str(world.ins_a.id) in recent_ids
+    assert str(world.ins_b.id) not in recent_ids
+
+
+def test_inspector_sees_own_organization(client, world):
+    response = client.get("/api/v1/organizations/", headers=_auth(world.inspector_a))
+    assert response.status_code == 200
+    ids = {item["id"] for item in response.json()}
+    assert ids == {str(world.org_a.id)}
+
+
+def test_inspector_tree_contains_own_organization(client, world):
+    response = client.get("/api/v1/organizations/tree", headers=_auth(world.inspector_a))
+    assert response.status_code == 200
+    ids = {item["id"] for item in response.json()}
+    assert ids == {str(world.org_a.id)}
+
+
+def test_inspector_cannot_read_foreign_organization(client, world):
+    response = client.get(
+        f"/api/v1/organizations/{world.org_b.id}",
+        headers=_auth(world.inspector_a),
+    )
+    assert response.status_code == 403
+
+
+def test_inspector_cannot_create_organization(client, world):
+    response = client.post(
+        "/api/v1/organizations/",
+        headers=_auth(world.inspector_a),
+        json={"name": "Hack"},
+    )
+    assert response.status_code == 403
+
+
+def test_dashboard_aggregates_include_totals(client, world):
+    response = client.get("/api/v1/reports/dashboard/summary", headers=_auth(world.inspector_a))
+    assert response.status_code == 200
+    data = response.json()
+    assert data["total_inspections"] == 2
+    assert "violations_count" in data
+    assert "avg_score" in data

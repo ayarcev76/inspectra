@@ -1,10 +1,18 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from uuid import UUID
 from datetime import datetime
 
-from ...core.security import hash_password, verify_password, create_access_token, create_refresh_token
+from ...core.security import (
+    hash_password,
+    verify_password,
+    password_fingerprint,
+    validate_password_strength,
+    create_access_token,
+    create_refresh_token,
+)
+from ...core.rate_limiter import registration_limiter
 from ...core.dependencies import get_db
 from ...models.user import User, UserRoleEntry
 from ...models.registration_request import RegistrationRequest
@@ -72,9 +80,29 @@ async def get_admin_user(
 )
 async def create_registration_request(
     body: RegistrationRequestCreate,
+    request: Request,
     db: AsyncSession = Depends(get_db),
 ):
     """Создать заявку на регистрацию от нового пользователя."""
+    client_ip = request.client.host if request.client else "unknown"
+    limiter_key = f"{client_ip}:{body.email.lower()}"
+    if not registration_limiter.is_allowed(limiter_key):
+        retry_after = registration_limiter.get_retry_after(limiter_key)
+        raise HTTPException(
+            status_code=429,
+            detail={
+                "error": "RATE_LIMIT_EXCEEDED",
+                "message": "Слишком много заявок на регистрацию",
+                "retry_after": retry_after,
+            },
+            headers={"Retry-After": str(retry_after or 600)},
+        )
+
+    try:
+        validate_password_strength(body.password)
+    except ValueError as exc:
+        raise APIError("REG_WEAK_PASSWORD", str(exc), http_status=400)
+
     # Проверка что email ещё не используется
     result = await db.execute(select(User).where(User.email == body.email))
     if result.scalar_one_or_none():
@@ -228,6 +256,7 @@ async def approve_registration_request(
             "scope_level": "department",
             "organization_id": None,
             "enterprise_id": None,
+            "pv": password_fingerprint(user.password_hash),
         }),
         "refresh_token": create_refresh_token({
             "sub": str(user.id),
@@ -235,6 +264,7 @@ async def approve_registration_request(
             "scope_level": "department",
             "organization_id": None,
             "enterprise_id": None,
+            "pv": password_fingerprint(user.password_hash),
         }),
         "user": {
             "id": str(user.id),

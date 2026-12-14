@@ -9,6 +9,7 @@ from sqlalchemy.orm import selectinload
 
 from src.config import settings
 from src.core.token_blacklist import get_blacklist
+from src.core.security import password_fingerprint
 from src.core.dependencies import get_db
 from src.models.user import User, UserRoleEntry
 from src.models.organization import Organization
@@ -52,6 +53,8 @@ async def get_current_user_full(
     user = result.scalar_one_or_none()
     if not user or not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found or inactive")
+    if payload.get("pv") != password_fingerprint(user.password_hash):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session expired")
     return user
 
 
@@ -376,3 +379,10 @@ async def enterprise_scope_condition(user: User):
     if not clauses:
         return sa_false()
     return sa_or(*clauses)
+
+
+async def accessible_organization_ids(db: AsyncSession, user: User) -> Set[UUID] | None:
+    """Организации, доступные пользователю; None — все (admin)."""
+    if is_admin(user):
+        return None
+    return set(user_org_ids(user)) | await _org_ids_of_user_enterprises(db, user)
