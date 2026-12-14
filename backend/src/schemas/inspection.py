@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field
-from typing import Optional, List, Any, Dict
+from typing import Optional, List, Any, Dict, Literal
 from uuid import UUID
 from datetime import datetime
 
@@ -10,8 +10,8 @@ from .checklist import NormativeRefOut, ItemFlagsOut, TimeEstimateOut
 
 class InspectionItemAnswerCreate(BaseModel):
     checklist_item_id: str
-    status: str  # pass, fail, na
-    na_subtype: Optional[str] = None  # not_required, no_data
+    status: Literal["pass", "fail", "na"]
+    na_subtype: Optional[Literal["not_required", "no_data"]] = None
     comment: Optional[str] = None
     # true, если ответ был сохранён на устройстве без сети (офлайн-синхронизация)
     is_offline: bool = False

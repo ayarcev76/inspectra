@@ -30,6 +30,7 @@ from ...schemas.inspection import (
     AnswerSaveRequest, AnswerSaveResponse,
 )
 from ...services.media_service import MediaService
+from ...core.scoring import calculate_score
 
 router = APIRouter(prefix="/inspections")
 
@@ -80,7 +81,7 @@ async def _recompute_inspection_totals(db: AsyncSession, inspection_id) -> tuple
     total = len(answers)
     passed = sum(1 for a in answers if a.status == AnswerStatus.PASS.value)
     violations = sum(1 for a in answers if a.status == AnswerStatus.FAIL.value)
-    score = int((passed / total) * 100) if total > 0 else 0
+    score = calculate_score(passed, violations)
     return total, passed, violations, score
 
 
@@ -101,6 +102,81 @@ async def _resolve_template_for_ic(db: AsyncSession, ic: InspectionChecklist) ->
         .limit(1)
     )
     return (await db.execute(template_stmt)).scalar_one_or_none()
+
+
+async def _validate_inspection_completion(db: AsyncSession, inspection: Inspection) -> None:
+    """Правила завершения: все пункты отвечены, у нарушений есть комментарий,
+    обязательные фото приложены."""
+    ics_stmt = (
+        select(InspectionChecklist)
+        .where(InspectionChecklist.inspection_id == inspection.id)
+        .options(
+            selectinload(InspectionChecklist.answers)
+            .selectinload(InspectionItemAnswer.photos)
+        )
+    )
+    ics = (await db.execute(ics_stmt)).scalars().all()
+    if not ics:
+        raise HTTPException(status_code=409, detail="В инспекции нет чек-листов")
+
+    missing = 0
+    empty_comments = 0
+    for ic in ics:
+        template = await _resolve_template_for_ic(db, ic)
+        if template is None:
+            raise HTTPException(status_code=409, detail="Не найден шаблон чек-листа инспекции")
+        item_rows = await db.execute(
+            select(ChecklistItem.id).where(
+                ChecklistItem.section_id.in_(
+                    select(ChecklistSection.id).where(ChecklistSection.checklist_id == template.id)
+                )
+            )
+        )
+        item_ids = {row[0] for row in item_rows.all()}
+        answered = {a.checklist_item_id for a in ic.answers}
+        missing += len(item_ids - answered)
+        empty_comments += sum(
+            1
+            for a in ic.answers
+            if a.status == AnswerStatus.FAIL.value and not (a.comment or "").strip()
+        )
+
+    if missing:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Не все пункты заполнены: осталось {missing}",
+        )
+    if empty_comments:
+        raise HTTPException(
+            status_code=409,
+            detail=f"У {empty_comments} нарушений отсутствует комментарий",
+        )
+
+    all_answers = [a for ic in ics for a in ic.answers]
+    flags_by_item = {}
+    if all_answers:
+        flags_rows = await db.execute(
+            select(ChecklistItem)
+            .options(selectinload(ChecklistItem.flags))
+            .where(ChecklistItem.id.in_([a.checklist_item_id for a in all_answers]))
+        )
+        flags_by_item = {i.id: i.flags for i in flags_rows.scalars().all() if i.flags}
+
+    photo_missing = 0
+    for answer in all_answers:
+        flags = flags_by_item.get(answer.checklist_item_id)
+        if not flags or answer.photos:
+            continue
+        if answer.status == AnswerStatus.PASS.value and flags.photo_required_yes:
+            photo_missing += 1
+        elif answer.status == AnswerStatus.FAIL.value and flags.photo_required_no:
+            photo_missing += 1
+
+    if photo_missing:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Не приложены обязательные фото по {photo_missing} пунктам",
+        )
 
 
 def _ic_to_dict(ic):
@@ -474,7 +550,10 @@ async def complete_inspection(
         raise HTTPException(status_code=404, detail="Инспекция не найдена")
     await ensure_inspection_access(db, user, inspection, write=True)
     if inspection.status != InspectionStatus.IN_PROGRESS.value:
-        raise HTTPException(status_code=400, detail="Можно завершить только активную инспекцию")
+        raise HTTPException(status_code=409, detail="Можно завершить только инспекцию в статусе «В работе»")
+
+    await _validate_inspection_completion(db, inspection)
+
     inspection.status = InspectionStatus.COMPLETED.value
     inspection.completed_at = datetime.now(timezone.utc).replace(tzinfo=None)
     await db.flush()
@@ -747,6 +826,43 @@ async def save_checklist_answers(
 
     await ensure_inspection_access(db, user, inspection, write=True)
 
+    # 1c. Правила ответов и принадлежность пункта шаблону этой инспекции
+    template = await _resolve_template_for_ic(db, ic)
+    if template is None:
+        raise HTTPException(status_code=404, detail="Шаблон чек-листа не найден")
+
+    allowed_rows = await db.execute(
+        select(ChecklistItem.id).where(
+            ChecklistItem.section_id.in_(
+                select(ChecklistSection.id).where(ChecklistSection.checklist_id == template.id)
+            )
+        )
+    )
+    allowed_ids = {row[0] for row in allowed_rows.all()}
+
+    for ans_data in body.answers:
+        item_id = UUID(ans_data.checklist_item_id)
+        if item_id not in allowed_ids:
+            raise HTTPException(
+                status_code=422,
+                detail="Пункт не принадлежит шаблону этой инспекции",
+            )
+        if ans_data.status == "fail" and not (ans_data.comment or "").strip():
+            raise HTTPException(
+                status_code=422,
+                detail="Для ответа «нарушение» обязателен комментарий",
+            )
+        if ans_data.status == "na" and not ans_data.na_subtype:
+            raise HTTPException(
+                status_code=422,
+                detail="Для ответа «не применимо» укажите причину",
+            )
+        if ans_data.status == "pass" and ans_data.na_subtype:
+            raise HTTPException(
+                status_code=422,
+                detail="Для ответа «пройдено» причина неприменимости не указывается",
+            )
+
     # 2. Для каждого ответа: найти существующий или создать новый
     answer_map: dict = {}
     for ans_data in body.answers:
@@ -800,7 +916,7 @@ async def save_checklist_answers(
         1 for a in all_answers if a.status == AnswerStatus.FAIL.value
     )
 
-    score = int((passed_count / total_answered) * 100) if total_answered > 0 else 0
+    score = calculate_score(passed_count, violations_count)
 
     # 4. Проверить warnings — batch-load flags для всех отвеченных пунктов
     warnings: List[str] = []
