@@ -41,6 +41,7 @@ import {
 } from '@mui/icons-material';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { authStore } from '@/stores/authStore';
+import { getApiErrorMessage } from '@/api/client';
 import {
   getOrganizationsTree,
   createOrganization,
@@ -148,7 +149,7 @@ function EntityDialog({
     if (type === 'department') {
       setAddress('');
     } else {
-      setAddress(initialData?.address ?? '');
+      setAddress(initialData && 'address' in initialData ? initialData.address ?? '' : '');
     }
   }, [type, initialData]);
 
@@ -158,7 +159,8 @@ function EntityDialog({
     }
   }, [initialData]);
 
-  const handleSubmit = () => {
+  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
     if (!name.trim()) return;
     const data = type === 'enterprise'
       ? { name: name.trim(), address: address.trim() || null }
@@ -172,25 +174,27 @@ function EntityDialog({
   };
 
   return (
-    <Stack spacing={2}>
-      <TextField
-        label="Название"
-        fullWidth
-        value={name}
-        onChange={(e) => setName(e.target.value)}
-        required
-      />
-      {type === 'enterprise' && (
+    <Box component="form" id="entity-form" onSubmit={handleSubmit}>
+      <Stack spacing={2}>
         <TextField
-          label="Адрес"
+          label="Название"
           fullWidth
-          value={address}
-          onChange={(e) => setAddress(e.target.value)}
-          multiline
-          rows={2}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          required
         />
-      )}
-    </Stack>
+        {type === 'enterprise' && (
+          <TextField
+            label="Адрес"
+            fullWidth
+            value={address}
+            onChange={(e) => setAddress(e.target.value)}
+            multiline
+            rows={2}
+          />
+        )}
+      </Stack>
+    </Box>
   );
 }
 
@@ -237,6 +241,9 @@ export default function OrganizationsPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['organizations-tree'] });
     },
+    onError: (err) => {
+      window.alert(getApiErrorMessage(err, 'Не удалось создать организацию'));
+    },
   });
 
   const updateMutation = useMutation({
@@ -244,6 +251,9 @@ export default function OrganizationsPage() {
       updateOrganization(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['organizations-tree'] });
+    },
+    onError: (err) => {
+      window.alert(getApiErrorMessage(err, 'Не удалось сохранить организацию'));
     },
   });
 
@@ -253,18 +263,27 @@ export default function OrganizationsPage() {
       queryClient.invalidateQueries({ queryKey: ['organizations-tree'] });
       if (selectedOrgId) setSelectedOrgId(null);
     },
+    onError: (err) => {
+      window.alert(getApiErrorMessage(err, 'Не удалось удалить организацию'));
+    },
   });
 
   const createEntMutation = useMutation({
     mutationFn: ({ orgId, data }: { orgId: string; data: { name: string; address?: string | null } }) =>
       createEnterprise(orgId, data),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['organizations-tree'] }),
+    onError: (err) => {
+      window.alert(getApiErrorMessage(err, 'Не удалось создать предприятие'));
+    },
   });
 
   const updateEntMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: { name?: string; address?: string | null; is_active?: boolean } }) =>
       updateEnterprise(id, data),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['organizations-tree'] }),
+    onError: (err) => {
+      window.alert(getApiErrorMessage(err, 'Не удалось сохранить предприятие'));
+    },
   });
 
   const deleteEntMutation = useMutation({
@@ -273,18 +292,27 @@ export default function OrganizationsPage() {
       queryClient.invalidateQueries({ queryKey: ['organizations-tree'] });
       if (selectedOrgId) setSelectedOrgId(null);
     },
+    onError: (err) => {
+      window.alert(getApiErrorMessage(err, 'Не удалось удалить предприятие'));
+    },
   });
 
   const createDeptMutation = useMutation({
     mutationFn: ({ entId, data }: { entId: string; data: { name: string; parent_id?: string | null; order_index?: number } }) =>
       createDepartment(entId, data),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['organizations-tree'] }),
+    onError: (err) => {
+      window.alert(getApiErrorMessage(err, 'Не удалось создать подразделение'));
+    },
   });
 
   const updateDeptMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: { name?: string; order_index?: number; is_active?: boolean } }) =>
       updateDepartment(id, data),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['organizations-tree'] }),
+    onError: (err) => {
+      window.alert(getApiErrorMessage(err, 'Не удалось сохранить подразделение'));
+    },
   });
 
   const deleteDeptMutation = useMutation({
@@ -292,6 +320,9 @@ export default function OrganizationsPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['organizations-tree'] });
       if (selectedOrgId) setSelectedOrgId(null);
+    },
+    onError: (err) => {
+      window.alert(getApiErrorMessage(err, 'Не удалось удалить подразделение'));
     },
   });
 
@@ -330,10 +361,10 @@ export default function OrganizationsPage() {
   }, []);
 
   const handleCreateEnterprise = useCallback((data: { name: string; address?: string | null }) => {
-    if (!selectedOrgId) return;
-    createEntMutation.mutate({ orgId: selectedOrgId, data });
+    if (!entityParentId) return;
+    createEntMutation.mutate({ orgId: entityParentId, data });
     setEntityDialogOpen(false);
-  }, [selectedOrgId]);
+  }, [entityParentId]);
 
   const handleUpdateEnterprise = useCallback((data: { name?: string; address?: string | null }) => {
     if (!entityEditing) return;
@@ -349,10 +380,10 @@ export default function OrganizationsPage() {
   }, []);
 
   const handleCreateDepartment = useCallback((data: { name: string; parent_id?: string | null; order_index?: number }) => {
-    if (!selectedOrgId) return;
-    createDeptMutation.mutate({ entId: selectedOrgId, data });
+    if (!entityParentId) return;
+    createDeptMutation.mutate({ entId: entityParentId, data });
     setEntityDialogOpen(false);
-  }, [selectedOrgId]);
+  }, [entityParentId]);
 
   const handleUpdateDepartment = useCallback((data: { name?: string; order_index?: number }) => {
     if (!entityEditing) return;
@@ -878,16 +909,13 @@ export default function OrganizationsPage() {
             type={entityType!}
             initialData={entityEditing}
             onClose={() => setEntityDialogOpen(false)}
-            onSubmit={entityType === 'enterprise' ? handleUpdateEnterprise : handleCreateDepartment}
+            onSubmit={entityType === 'enterprise' ? handleUpdateEnterprise : handleUpdateDepartment}
             onCreate={entityType === 'enterprise' ? handleCreateEnterprise : handleCreateDepartment}
           />
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setEntityDialogOpen(false)}>Отмена</Button>
-          <Button onClick={() => {
-            if (entityType === 'enterprise') handleUpdateEnterprise({});
-            else handleCreateDepartment({ name: '' });
-          }} variant="contained" disabled>
+          <Button type="submit" form="entity-form" variant="contained">
             {entityEditing ? 'Сохранить' : 'Создать'}
           </Button>
         </DialogActions>

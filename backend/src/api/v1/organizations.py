@@ -1,10 +1,12 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from typing import List
 from uuid import UUID
 
 from ...core.dependencies import get_db
+from ...models.checklist import Checklist
 from ...api.deps import (
     get_current_user,
     get_current_user_with_scope,
@@ -255,15 +257,42 @@ async def delete_organization(
     org = await db.get(Organization, UUID(organization_id))
     if not org:
         raise HTTPException(status_code=404, detail="Организация не найдена")
-    
-    # Проверка что нет предприятий
-    result = await db.execute(
+
+    # Проверяем всё, на что ссылается организация, и отвечаем понятной ошибкой
+    # до попытки удаления (иначе БД бросает ForeignKeyViolation).
+    enterprises_count = await db.scalar(
         select(func.count()).select_from(Enterprise).where(Enterprise.organization_id == org.id)
     )
-    if result.scalar_one() > 0:
-        raise HTTPException(status_code=400, detail="Нельзя удалить организацию с существующими предприятиями")
-    
-    await db.delete(org)
+    if enterprises_count:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Нельзя удалить организацию: в ней {enterprises_count} предприятий. "
+                "Сначала удалите или перенесите их."
+            ),
+        )
+
+    checklists_count = await db.scalar(
+        select(func.count()).select_from(Checklist).where(Checklist.organization_id == org.id)
+    )
+    if checklists_count:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Нельзя удалить организацию: на неё ссылаются шаблоны чек-листов "
+                f"({checklists_count})."
+            ),
+        )
+
+    try:
+        await db.delete(org)
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Нельзя удалить организацию: есть связанные данные",
+        )
 
 
 # ── Enterprise CRUD ─────────────────────────────────────────────────
@@ -428,14 +457,14 @@ async def create_department(
     enterprise_id: str,
     body: SubDepartmentCreate,
     db: AsyncSession = Depends(get_db),
-    user=Depends(get_current_user_with_scope),
+    user=Depends(get_current_user_full),
 ):
     """Создать подразделение в предприятии."""
     ent = await db.get(Enterprise, UUID(enterprise_id))
     if not ent:
         raise HTTPException(status_code=404, detail="Предприятие не найдено")
 
-    _assert_org_access(user, ent.organization_id)
+    await ensure_enterprise_access(db, user, ent.id, write=True)
 
     dept = SubDepartment(
         enterprise_id=UUID(enterprise_id),

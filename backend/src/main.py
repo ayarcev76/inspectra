@@ -4,6 +4,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import IntegrityError
 import asyncio
 
 from .core.health import router as health_router
@@ -103,6 +104,16 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
         "VALIDATION_ERROR",
         "Проверьте корректность переданных данных",
         jsonable_encoder(exc.errors()),
+    )
+
+
+@app.exception_handler(IntegrityError)
+async def integrity_error_handler(request: Request, exc: IntegrityError):
+    return _error_response(
+        409,
+        "CONFLICT",
+        "Операция нарушает целостность данных: есть связанные записи",
+        None,
     )
 
 

@@ -184,7 +184,9 @@ class EnterpriseOut(BaseModel):
 
 class SubDepartmentCreate(BaseModel):
     name: str
-    enterprise_id: str
+    # Предприятие определяется путём запроса; поле оставлено для обратной
+    # совместимости со старыми клиентами.
+    enterprise_id: Optional[str] = None
     parent_id: Optional[str] = None
     order_index: int = 0
 

@@ -57,6 +57,16 @@ export function normalizeApiError(error: unknown): unknown {
   return error;
 }
 
+
+/** Текст ошибки для показа пользователю (учитывает единый формат бэкенда). */
+export function getApiErrorMessage(error: unknown, fallback = 'Произошла ошибка'): string {
+  const normalized = normalizeApiError(error);
+  if (normalized instanceof Error && normalized.message) {
+    return normalized.message;
+  }
+  return fallback;
+}
+
 /** Обновляет access token через refresh token. */
 async function refreshAccessToken(): Promise<string | null> {
   const currentRefreshToken = authStore.getState().refreshToken;

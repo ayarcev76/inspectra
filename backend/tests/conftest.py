@@ -78,7 +78,13 @@ def _override_db(test_engine):
 
     async def _get_db_override():
         async with session_factory() as session:
-            yield session
+            try:
+                yield session
+            except Exception:
+                await session.rollback()
+                raise
+            else:
+                await session.commit()
 
     app.dependency_overrides[get_db] = _get_db_override
     yield

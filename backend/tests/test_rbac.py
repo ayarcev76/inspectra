@@ -349,3 +349,96 @@ def test_dashboard_aggregates_include_totals(client, world):
     assert data["total_inspections"] == 2
     assert "violations_count" in data
     assert "avg_score" in data
+
+
+def test_admin_can_delete_empty_organization(client, world):
+    created = client.post(
+        "/api/v1/organizations/",
+        headers=_auth(world.admin),
+        json={"name": "Temp Org"},
+    )
+    assert created.status_code == 201
+    org_id = created.json()["id"]
+
+    deleted = client.delete(f"/api/v1/organizations/{org_id}", headers=_auth(world.admin))
+    assert deleted.status_code == 204
+
+    fetched = client.get(f"/api/v1/organizations/{org_id}", headers=_auth(world.admin))
+    assert fetched.status_code == 404
+
+
+def test_cannot_delete_organization_with_enterprises(client, world):
+    response = client.delete(f"/api/v1/organizations/{world.org_a.id}", headers=_auth(world.admin))
+    assert response.status_code == 409
+    assert "предприят" in response.json()["error"]["message"]
+
+
+async def test_cannot_delete_organization_with_checklists(client, world, test_session):
+    from src.models.checklist import Checklist
+
+    created = client.post(
+        "/api/v1/organizations/",
+        headers=_auth(world.admin),
+        json={"name": "Org With Checklist"},
+    )
+    assert created.status_code == 201
+    org_id = created.json()["id"]
+
+    test_session.add(
+        Checklist(
+            name="Tmp checklist",
+            type_code="workspace",
+            version=1,
+            is_active=True,
+            organization_id=org_id,
+        )
+    )
+    await test_session.commit()
+
+    response = client.delete(f"/api/v1/organizations/{org_id}", headers=_auth(world.admin))
+    assert response.status_code == 409
+    assert "чек-лист" in response.json()["error"]["message"]
+
+
+def test_inspector_cannot_delete_organization(client, world):
+    response = client.delete(f"/api/v1/organizations/{world.org_a.id}", headers=_auth(world.inspector_a))
+    assert response.status_code == 403
+
+
+def test_admin_creates_department_without_enterprise_id_in_body(client, world):
+    response = client.post(
+        f"/api/v1/organizations/enterprises/{world.ent_a.id}/departments",
+        headers=_auth(world.admin),
+        json={"name": "Цех серной кислоты"},
+    )
+    assert response.status_code == 201
+    data = response.json()
+    assert data["name"] == "Цех серной кислоты"
+    assert data["enterprise_id"] == str(world.ent_a.id)
+
+
+def test_coordinator_creates_department_in_own_enterprise(client, world):
+    response = client.post(
+        f"/api/v1/organizations/enterprises/{world.ent_a.id}/departments",
+        headers=_auth(world.coordinator_a),
+        json={"name": "Цех координатора"},
+    )
+    assert response.status_code == 201
+
+
+def test_coordinator_cannot_create_department_in_foreign_enterprise(client, world):
+    response = client.post(
+        f"/api/v1/organizations/enterprises/{world.ent_b.id}/departments",
+        headers=_auth(world.coordinator_a),
+        json={"name": "Чужой цех"},
+    )
+    assert response.status_code == 403
+
+
+def test_inspector_cannot_create_department(client, world):
+    response = client.post(
+        f"/api/v1/organizations/enterprises/{world.ent_a.id}/departments",
+        headers=_auth(world.inspector_a),
+        json={"name": "Нельзя"},
+    )
+    assert response.status_code == 403
