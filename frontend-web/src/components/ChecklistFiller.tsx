@@ -19,6 +19,7 @@ import type {
 } from '@/types/inspection';
 import AnswerRow from './AnswerRow';
 import ScoreBar from './ScoreBar';
+import { calculateScore } from '@/utils/score';
 
 interface ChecklistFillerProps {
   inspectionId: string;
@@ -198,8 +199,7 @@ export default function ChecklistFiller({
 
   const violationsCount = Object.values(answers).filter((a) => a.status === 'fail').length;
   const passedCount = Object.values(answers).filter((a) => a.status === 'pass').length;
-  const scoredCount = passedCount + violationsCount;
-  const score = scoredCount > 0 ? Math.round((passedCount / scoredCount) * 100) : 0;
+  const score = calculateScore(passedCount, violationsCount);
   const hasChanges = JSON.stringify(answers) !== lastSavedRef.current;
 
   if (loading) {
