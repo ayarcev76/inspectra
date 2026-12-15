@@ -16,6 +16,10 @@ export interface InspectionChecklist extends BaseEntity {
   // Derived fields from API response
   checklist_name?: string;
   answers?: InspectionItemAnswer[];
+  /** Общее число пунктов шаблона (для подсчёта неотвеченных). */
+  total_items?: number | null;
+  /** Сколько пунктов уже имеют ответ. */
+  answered_count?: number;
 }
 
 export interface InspectionItemAnswer extends BaseEntity {
@@ -46,8 +50,13 @@ export interface InspectionPhoto extends BaseEntity {
 
 export interface Inspection extends BaseEntity {
   enterprise_id: string;
+  enterprise_name?: string | null;
   department_id: string | null;
+  department_name?: string | null;
+  department_path?: string[];
   primary_inspector_id: string;
+  secondary_inspector_id?: string | null;
+  work_order_no?: string | null;
   inspection_no: string;
   checklist_types: string[];
   status: InspectionStatus;
@@ -59,6 +68,8 @@ export interface Inspection extends BaseEntity {
   violations_count?: number;
   source?: string;
   workplace?: string | null;
+  title?: string;
+  description?: string;
   checklists?: InspectionChecklist[];
 }
 

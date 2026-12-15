@@ -1,5 +1,6 @@
 from .user import User, UserRoleEntry
 from .registration_request import RegistrationRequest
+from .biometric import BiometricDevice
 from .system_setting import SystemSetting
 from .checklist_type import ChecklistType
 from .checklist import (
@@ -16,6 +17,8 @@ __all__ = [
     "User", "UserRoleEntry",
     # Registration
     "RegistrationRequest",
+    # Biometric
+    "BiometricDevice",
     # Settings
     "SystemSetting",
     # Checklist Types

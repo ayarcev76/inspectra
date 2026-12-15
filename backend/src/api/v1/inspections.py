@@ -19,6 +19,7 @@ from ...api.deps import (
 )
 from ...models.inspection import (
     Inspection, InspectionChecklist, InspectionItemAnswer, InspectionPhoto,
+    Enterprise, SubDepartment,
 )
 from ...models.checklist import Checklist, ChecklistSection, ChecklistItem, ChecklistNormativeRef, ChecklistItemFlags, ChecklistItemTimeEstimate
 from ...core.constants import InspectionStatus, AnswerStatus, NAType, InspectionSource
@@ -48,7 +49,7 @@ def _photo_to_dict(p):
     }
 
 
-def _answer_to_dict(a):
+def _answer_to_dict(a, include_photos=True):
     """Convert InspectionItemAnswer ORM object to dict."""
     return {
         "id": str(a.id),
@@ -60,8 +61,23 @@ def _answer_to_dict(a):
         "answered_at": a.answered_at.isoformat() if a.answered_at else None,
         "is_offline": a.is_offline,
         "synced_at": a.synced_at.isoformat() if a.synced_at else None,
-        "photos": [_photo_to_dict(p) for p in (getattr(a, "photos", None) or [])],
+        "updated_at": a.updated_at.isoformat() if getattr(a, "updated_at", None) else None,
+        "client_answer_id": getattr(a, "client_answer_id", None),
+        "photos": (
+            [_photo_to_dict(p) for p in (getattr(a, "photos", None) or [])]
+            if include_photos
+            else []
+        ),
     }
+
+
+def _as_aware_utc(value: datetime | None) -> datetime | None:
+    """Привести время к timezone-aware UTC для сравнения с БД."""
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
 
 
 async def _recompute_inspection_totals(db: AsyncSession, inspection_id) -> tuple:
@@ -102,6 +118,31 @@ async def _resolve_template_for_ic(db: AsyncSession, ic: InspectionChecklist) ->
         .limit(1)
     )
     return (await db.execute(template_stmt)).scalar_one_or_none()
+
+
+async def _resolve_place(db: AsyncSession, inspection: Inspection) -> tuple:
+    """Название предприятия и путь подразделений (от корня к выбранному).
+
+    Возвращает (enterprise_name, department_path) — список имён от верхнего
+    подразделения до того, что указан в инспекции.
+    """
+    enterprise_name = None
+    if inspection.enterprise_id:
+        enterprise = await db.get(Enterprise, inspection.enterprise_id)
+        enterprise_name = enterprise.name if enterprise else None
+
+    path: list[str] = []
+    dept_id = inspection.department_id
+    seen: set = set()
+    while dept_id and dept_id not in seen:
+        seen.add(dept_id)
+        dept = await db.get(SubDepartment, dept_id)
+        if not dept:
+            break
+        path.append(dept.name)
+        dept_id = dept.parent_id
+    path.reverse()
+    return enterprise_name, path
 
 
 async def _validate_inspection_completion(db: AsyncSession, inspection: Inspection) -> None:
@@ -259,7 +300,49 @@ async def list_inspections(
     result = await db.execute(stmt)
     inspections = result.scalars().all()
 
-    return JSONResponse(content={"total": total, "skip": skip, "limit": limit, "items": [_inspection_to_dict(i) for i in inspections]})
+    # Имена предприятий и путь подразделений — одним батчем запросов.
+    enterprise_names: dict = {}
+    dept_names: dict = {}
+    if any(i.enterprise_id for i in inspections):
+        ent_ids = list({i.enterprise_id for i in inspections if i.enterprise_id})
+        ent_result = await db.execute(
+            select(Enterprise.name, Enterprise.id).where(Enterprise.id.in_(ent_ids))
+        )
+        enterprise_names = {eid: name for name, eid in ent_result.all()}
+    if any(i.department_id for i in inspections):
+        dept_ids = list({i.department_id for i in inspections if i.department_id})
+        dept_result = await db.execute(
+            select(SubDepartment.id, SubDepartment.name, SubDepartment.parent_id).where(
+                SubDepartment.id.in_(dept_ids)
+            )
+        )
+        dept_names = {did: (name, parent_id) for did, name, parent_id in dept_result.all()}
+
+    def _department_path(department_id):
+        path = []
+        seen = set()
+        did = department_id
+        while did and did not in seen:
+            seen.add(did)
+            entry = dept_names.get(did)
+            if not entry:
+                break
+            name, parent_id = entry
+            path.append(name)
+            did = parent_id
+        path.reverse()
+        return path
+
+    items = []
+    for i in inspections:
+        item = _inspection_to_dict(i)
+        item["enterprise_name"] = enterprise_names.get(i.enterprise_id) if i.enterprise_id else None
+        department_path = _department_path(i.department_id) if i.department_id else []
+        item["department_name"] = department_path[-1] if department_path else None
+        item["department_path"] = department_path or None
+        items.append(item)
+
+    return JSONResponse(content={"total": total, "skip": skip, "limit": limit, "items": items})
 
 
 @router.get("/{inspection_id}")
@@ -284,6 +367,7 @@ async def get_inspection(
         raise HTTPException(status_code=404, detail="Инспекция не найдена")
 
     await ensure_inspection_access(db, user, inspection)
+    enterprise_name, department_path = await _resolve_place(db, inspection)
 
     # Load template data for each checklist and enrich answers
     enriched_checklists = []
@@ -293,6 +377,7 @@ async def get_inspection(
         ic.checklist_name = template.name if template else None
 
         # Enrich answers with question text and normative_refs from template
+        total_items = None
         if template:
             # Load template sections with items
             sections_stmt = (
@@ -305,6 +390,7 @@ async def get_inspection(
 
             # Load normative_refs for all items
             item_ids = [item.id for section in sections for item in section.items]
+            total_items = len(item_ids)
             nr_by_item: dict = {}
             if item_ids:
                 nr_result = await db.execute(
@@ -362,12 +448,17 @@ async def get_inspection(
         # это ломает SQLAlchemy ('dict' object has no attribute '_sa_instance_state').
         checklist_dict = _ic_to_dict(ic)
         checklist_dict["answers"] = enriched_answers
+        checklist_dict["answered_count"] = len(ic.answers or [])
+        checklist_dict["total_items"] = total_items
         enriched_checklists.append(checklist_dict)
 
     return JSONResponse(content={
         "id": str(inspection.id),
         "enterprise_id": str(inspection.enterprise_id),
+        "enterprise_name": enterprise_name,
         "department_id": str(inspection.department_id) if inspection.department_id else None,
+        "department_name": department_path[-1] if department_path else None,
+        "department_path": department_path,
         "primary_inspector_id": str(inspection.primary_inspector_id),
         "inspection_no": inspection.inspection_no,
         "workplace": inspection.workplace,
@@ -397,7 +488,11 @@ async def create_inspection(
     # Ищем максимальный номер в текущем году, а не последнюю запись
     year = datetime.now(timezone.utc).year
     prefix = f"INS-{year}-"
-    
+
+    # Сериализуем выдачу номеров в рамках года: advisory-лок снимается при
+    # завершении транзакции, поэтому параллельные создания не получат один номер.
+    await db.execute(select(func.pg_advisory_xact_lock(1, year)))
+
     last = await db.execute(
         select(Inspection.inspection_no)
         .where(Inspection.inspection_no.like(f"{prefix}%"))
@@ -863,35 +958,109 @@ async def save_checklist_answers(
                 detail="Для ответа «пройдено» причина неприменимости не указывается",
             )
 
-    # 2. Для каждого ответа: найти существующий или создать новый
-    answer_map: dict = {}
-    for ans_data in body.answers:
-        # Ищем существующий ответ по checklist_item_id + inspection_checklist_id
-        existing_stmt = select(InspectionItemAnswer).where(
-            InspectionItemAnswer.inspection_checklist_id == ic.id,
-            InspectionItemAnswer.checklist_item_id == UUID(ans_data.checklist_item_id),
+    # 2. Для каждого ответа: найти существующий или создать новый.
+    # Сначала проверяем конфликты версий, ничего не изменяя в БД.
+    existing_by_item: dict = {}
+    item_ids = [UUID(a.checklist_item_id) for a in body.answers]
+    if item_ids:
+        existing_rows = await db.execute(
+            select(InspectionItemAnswer).where(
+                InspectionItemAnswer.inspection_checklist_id == ic.id,
+                InspectionItemAnswer.checklist_item_id.in_(item_ids),
+            )
         )
-        existing_result = await db.execute(existing_stmt)
-        existing = existing_result.scalar_one_or_none()
+        for row in existing_rows.scalars().all():
+            existing_by_item[row.checklist_item_id] = row
 
-        if existing:
-            existing.status = ans_data.status
-            existing.na_subtype = ans_data.na_subtype
-            existing.comment = ans_data.comment
-            existing.answered_at = datetime.now(timezone.utc).replace(tzinfo=None)
-            existing.is_offline = ans_data.is_offline
-            existing.synced_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    conflicts = []
+    for ans_data in body.answers:
+        existing = existing_by_item.get(UUID(ans_data.checklist_item_id))
+        if existing is None or ans_data.force:
+            continue
+        if (
+            ans_data.base_updated_at is not None
+            and existing.updated_at is not None
+            and _as_aware_utc(existing.updated_at)
+            > _as_aware_utc(ans_data.base_updated_at)
+        ):
+            conflicts.append({
+                "checklist_item_id": ans_data.checklist_item_id,
+                "server": _answer_to_dict(existing, include_photos=False),
+                "client": {
+                    "status": ans_data.status,
+                    "na_subtype": ans_data.na_subtype,
+                    "comment": ans_data.comment,
+                    "client_answer_id": ans_data.client_answer_id,
+                    "client_updated_at": (
+                        ans_data.client_updated_at.isoformat()
+                        if ans_data.client_updated_at
+                        else None
+                    ),
+                },
+            })
+    if conflicts:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "ANSWER_CONFLICT",
+                "message": (
+                    "Ответ был изменён на сервере. Выберите, как разрешить конфликт."
+                ),
+                "conflicts": conflicts,
+            },
+        )
+
+    answer_map: dict = {}
+    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+    for ans_data in body.answers:
+        item_uuid = UUID(ans_data.checklist_item_id)
+        existing = existing_by_item.get(item_uuid)
+        if existing is None and ans_data.client_answer_id:
+            # Повторная отправка уже созданного ответа с тем же ключом
+            # идемпотентности (например, после обрыва связи).
+            replay = await db.execute(
+                select(InspectionItemAnswer).where(
+                    InspectionItemAnswer.inspection_checklist_id == ic.id,
+                    InspectionItemAnswer.client_answer_id == ans_data.client_answer_id,
+                )
+            )
+            existing = replay.scalar_one_or_none()
+
+        if existing is not None:
+            same_replay = (
+                ans_data.client_answer_id is not None
+                and existing.client_answer_id == ans_data.client_answer_id
+                and existing.status == ans_data.status
+                and existing.na_subtype == ans_data.na_subtype
+                and (existing.comment or None) == (ans_data.comment or None)
+                and existing.checklist_item_id == item_uuid
+            )
+            if not same_replay:
+                existing.status = ans_data.status
+                existing.na_subtype = ans_data.na_subtype
+                existing.comment = ans_data.comment
+                existing.answered_at = (
+                    ans_data.client_updated_at
+                    or now_utc
+                )
+                existing.is_offline = ans_data.is_offline
+                existing.synced_at = now_utc
+                if ans_data.client_answer_id:
+                    existing.client_answer_id = ans_data.client_answer_id
+            # При совпадении идемпотентного ключа ответ уже на сервере —
+            # повторная отправка не меняет данные.
             answer_map[ans_data.checklist_item_id] = existing
         else:
             new_answer = InspectionItemAnswer(
                 inspection_checklist_id=ic.id,
-                checklist_item_id=UUID(ans_data.checklist_item_id),
+                checklist_item_id=item_uuid,
                 status=ans_data.status,
                 na_subtype=ans_data.na_subtype,
                 comment=ans_data.comment,
-                answered_at=datetime.now(timezone.utc).replace(tzinfo=None),
+                answered_at=ans_data.client_updated_at or now_utc,
                 is_offline=ans_data.is_offline,
-                synced_at=datetime.now(timezone.utc).replace(tzinfo=None),
+                synced_at=now_utc,
+                client_answer_id=ans_data.client_answer_id,
             )
             db.add(new_answer)
             answer_map[ans_data.checklist_item_id] = new_answer
@@ -949,7 +1118,7 @@ async def save_checklist_answers(
     missing_photo = False
     for a in all_answers:
         flags = flags_by_item.get(a.checklist_item_id)
-        photo_required = a.status == AnswerStatus.FAIL.value
+        photo_required = False
         if flags is not None:
             if a.status == AnswerStatus.PASS.value and flags.photo_required_yes:
                 photo_required = True
@@ -1007,4 +1176,60 @@ async def save_checklist_answers(
         warnings=warnings,
         answer_ids=answer_ids,
     )
+
+
+@router.delete("/checklists/{checklist_id}/answers/{item_id}", status_code=204)
+async def delete_checklist_answer(
+    checklist_id: str,
+    item_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user_full),
+):
+    """Удалить (отменить) ответ на пункт чек-листа.
+
+    Ответ можно удалить только у инспекции «В работе»; score и количество
+    нарушений пересчитываются сразу. Фото ответа удаляются из БД и MinIO.
+    """
+    try:
+        ic = await db.get(InspectionChecklist, UUID(checklist_id))
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Некорректный checklist_id")
+    if not ic:
+        raise HTTPException(status_code=404, detail="Инспекция-чек-лист не найдена")
+
+    inspection = await db.get(Inspection, ic.inspection_id)
+    if inspection is None:
+        raise HTTPException(status_code=404, detail="Инспекция не найдена")
+    if inspection.status != InspectionStatus.IN_PROGRESS.value:
+        raise HTTPException(
+            status_code=409,
+            detail="Удалять ответы можно только у инспекции в статусе «В работе»",
+        )
+    await ensure_inspection_access(db, user, inspection, write=True)
+
+    result = await db.execute(
+        select(InspectionItemAnswer).where(
+            InspectionItemAnswer.inspection_checklist_id == ic.id,
+            InspectionItemAnswer.checklist_item_id == item_id,
+        )
+    )
+    answer = result.scalar_one_or_none()
+    if answer is None:
+        raise HTTPException(status_code=404, detail="Ответ не найден")
+
+    photos = (await db.execute(
+        select(InspectionPhoto).where(InspectionPhoto.answer_id == answer.id)
+    )).scalars().all()
+
+    media_service = MediaService()
+    for photo in photos:
+        await asyncio.to_thread(media_service.delete_photo, photo.file_url)
+        await db.delete(photo)
+    await db.delete(answer)
+    await db.flush()
+
+    _, _, violations, score = await _recompute_inspection_totals(db, ic.inspection_id)
+    inspection.score = score
+    inspection.violations_count = violations
+    await db.flush()
 

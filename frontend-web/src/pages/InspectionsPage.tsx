@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import {
   Paper,
   Typography,
@@ -41,17 +41,6 @@ const inspectionStatusMap: Record<string, { label: string; color: string }> = {
   archived: { label: 'Архив', color: 'default' },
 };
 
-const inspectionTypeMap: Record<string, { label: string }> = {
-  repair: { label: 'Ремонтное' },
-  hot_work: { label: 'Открытый огонь' },
-  work_at_height: { label: 'На высоте' },
-  gas_dangerous: { label: 'Газоопасные' },
-  earth_work: { label: 'Земляные работы' },
-  lifting: { label: 'Грузоподъёмные' },
-  electrical: { label: 'Электробезопасность' },
-  workspace: { label: 'Рабочее место' },
-};
-
 const statusOptions = ['all', ...Object.keys(inspectionStatusMap)];
 
 export default function InspectionsPage() {
@@ -68,17 +57,11 @@ export default function InspectionsPage() {
     statusFilter !== 'all' ? { status: statusFilter as any } : undefined
   );
 
-  // Debug logging for InspectionsPage emptiness issue
-  useEffect(() => {
-    console.log('[InspectionsPage] data:', inspections.length, 'items, isLoading:', isLoading, 'error:', error);
-    if (inspections.length > 0) console.log('[InspectionsPage] first item:', inspections[0]);
-  }, [inspections, isLoading, error]);
-
-  const filtered = inspections.filter((insp) => {
+  const filtered = (inspections as Inspection[]).filter((insp: Inspection) => {
     if (!search) return true;
     const searchLower = search.toLowerCase();
-    const inspNo = ((insp as any).inspection_no || '').toLowerCase();
-    const workOrder = ((insp as any).work_order_no || '').toLowerCase();
+    const inspNo = (insp.inspection_no || '').toLowerCase();
+    const workOrder = (insp.work_order_no || '').toLowerCase();
     return inspNo.includes(searchLower) || workOrder.includes(searchLower);
   });
 
@@ -168,6 +151,7 @@ export default function InspectionsPage() {
               <TableHead>
                 <TableRow>
                   <TableCell>№</TableCell>
+                  <TableCell>Подразделение</TableCell>
                   <TableCell>Статус</TableCell>
                   <TableCell>Дата создания</TableCell>
                   <TableCell>Источник</TableCell>
@@ -177,11 +161,16 @@ export default function InspectionsPage() {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {filtered.map((insp) => (
+                {filtered.map((insp: Inspection) => (
                   <TableRow key={insp.id} hover>
                     <TableCell>
                       <Typography variant="body2" sx={{ fontWeight: 500, fontFamily: 'monospace' }}>
                         {(insp as any).inspection_no || '—'}
+                      </Typography>
+                    </TableCell>
+                    <TableCell>
+                      <Typography variant="body2">
+                        {(insp as any).department_name || '—'}
                       </Typography>
                     </TableCell>
                     <TableCell>
@@ -262,7 +251,7 @@ export default function InspectionsPage() {
                 ))}
                 {filtered.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={7} align="center">
+                    <TableCell colSpan={8} align="center">
                       <Typography variant="body2" color="text.secondary">
                         Инспекции не найдены
                       </Typography>

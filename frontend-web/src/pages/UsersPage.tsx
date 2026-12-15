@@ -26,7 +26,6 @@ import {
   Divider,
   CircularProgress,
   Checkbox,
-  FormControlLabel,
   Tabs,
   Tab,
   Grid,
@@ -274,10 +273,6 @@ export default function UsersPage() {
   const closeDialog = () => {
     setOpenDialog(false);
     editingUserIdRef.current = null;
-  };
-
-  const handleRoleChange = (e: SelectChangeEvent<UserRole[]>) => {
-    setFormRoles(typeof e.target.value === 'string' ? [e.target.value as UserRole] : e.target.value as UserRole[]);
   };
 
   const handleSave = async () => {

@@ -94,11 +94,17 @@ def _override_db(test_engine):
 @pytest.fixture(autouse=True)
 def _reset_rate_limiters():
     """Счётчики rate limiter живут в памяти процесса — сбрасываем между тестами."""
-    from src.core.rate_limiter import login_limiter, registration_limiter, refresh_limiter
+    from src.core.rate_limiter import (
+        login_limiter,
+        registration_limiter,
+        refresh_limiter,
+        biometric_limiter,
+    )
 
     login_limiter.reset()
     registration_limiter.reset()
     refresh_limiter.reset()
+    biometric_limiter.reset()
     yield
 
 

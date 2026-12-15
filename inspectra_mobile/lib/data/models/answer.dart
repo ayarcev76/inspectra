@@ -12,6 +12,8 @@ class InspectionItemAnswer {
     this.answeredAt,
     this.isOffline = false,
     this.syncedAt,
+    this.updatedAt,
+    this.clientAnswerId,
     this.photos = const [],
   });
 
@@ -26,6 +28,10 @@ class InspectionItemAnswer {
   final DateTime? answeredAt;
   final bool isOffline;
   final DateTime? syncedAt;
+
+  /// Версия ответа на сервере (используется как `base_updated_at`).
+  final DateTime? updatedAt;
+  final String? clientAnswerId;
   final List<InspectionPhoto> photos;
 
   factory InspectionItemAnswer.fromJson(Map<String, dynamic> json) =>
@@ -43,6 +49,10 @@ class InspectionItemAnswer {
         syncedAt: json['synced_at'] != null
             ? DateTime.tryParse(json['synced_at'].toString())
             : null,
+        updatedAt: json['updated_at'] != null
+            ? DateTime.tryParse(json['updated_at'].toString())
+            : null,
+        clientAnswerId: json['client_answer_id']?.toString(),
         photos: (json['photos'] as List?)
                 ?.map((e) =>
                     InspectionPhoto.fromJson(Map<String, dynamic>.from(e as Map)))

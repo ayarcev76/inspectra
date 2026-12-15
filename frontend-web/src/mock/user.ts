@@ -7,6 +7,7 @@ function makeUserRole(userId: string, role: UserRole, scopeLevel: string = 'admi
     user_id: userId,
     enterprise_id: null,
     organization_id: null,
+    department_id: null,
     scope_level: scopeLevel as any,
     role,
     created_at: '2024-01-15T10:00:00Z',

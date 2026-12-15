@@ -23,7 +23,7 @@ export async function getMyProfile() {
   return response.data;
 }
 
-export async function updateMyProfile(data: { full_name?: string; email?: string; phone?: string; manager_email?: string }) {
+export async function updateMyProfile(data: { full_name?: string; email?: string; manager_email?: string }) {
   const response = await api.put<User>('/users/me', data);
   return response.data;
 }

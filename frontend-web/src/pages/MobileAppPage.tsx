@@ -8,11 +8,9 @@ import {
   Grid,
   Chip,
   Alert,
-  Link,
   Divider,
   Stack,
   alpha,
-  Paper,
 } from '@mui/material';
 import DownloadIcon from '@mui/icons-material/Download';
 import AndroidIcon from '@mui/icons-material/Android';
@@ -24,7 +22,6 @@ import InfoIcon from '@mui/icons-material/Info';
 import QRCode from 'qrcode';
 
 const APK_DOWNLOAD_URL = 'https://github.com/ayarcev76/inspectra/releases/download/v2.0.6/inspectra-mobile.apk';
-const INSTALL_GUIDE_URL = '/inspectra-mobile.apk';
 
 // Feature row component
 function FeatureRow({ icon, title, desc }: { icon: React.ReactNode; title: string; desc: string }) {

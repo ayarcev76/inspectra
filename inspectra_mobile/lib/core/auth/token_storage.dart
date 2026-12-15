@@ -17,16 +17,43 @@ class TokenStorage {
   static const _kAccessExpiry = 'access_expiry';
   static const _kUser = 'user_json';
   static const _kApiBaseUrl = 'api_base_url';
+  static const _kBiometricDeviceId = 'biometric_device_id';
+  static const _kBiometricEnabled = 'biometric_enabled';
 
   String? _cachedAccessToken;
   String? _cachedRefreshToken;
   DateTime? _cachedAccessExpiry;
   Map<String, dynamic>? _cachedUser;
   String? _cachedApiBaseUrl;
+  String? _cachedBiometricDeviceId;
+  bool _cachedBiometricEnabled = false;
 
   String? get accessToken => _cachedAccessToken;
   String? get refreshToken => _cachedRefreshToken;
   Map<String, dynamic>? get user => _cachedUser;
+
+  String? get biometricDeviceId => _cachedBiometricDeviceId;
+  bool get biometricEnabled => _cachedBiometricEnabled;
+
+  /// Включён ли биометрический вход на этом устройстве.
+  bool get hasBiometricLogin =>
+      _cachedBiometricEnabled &&
+      _cachedBiometricDeviceId != null &&
+      _cachedBiometricDeviceId!.isNotEmpty;
+
+  Future<void> saveBiometric(String deviceId) async {
+    _cachedBiometricDeviceId = deviceId;
+    _cachedBiometricEnabled = true;
+    await _storage.write(key: _kBiometricDeviceId, value: deviceId);
+    await _storage.write(key: _kBiometricEnabled, value: 'true');
+  }
+
+  Future<void> clearBiometric() async {
+    _cachedBiometricDeviceId = null;
+    _cachedBiometricEnabled = false;
+    await _storage.delete(key: _kBiometricDeviceId);
+    await _storage.delete(key: _kBiometricEnabled);
+  }
 
   /// Сохранённый пользователем адрес бэкенда (переопределяет значение сборки).
   String? get apiBaseUrl => _cachedApiBaseUrl;
@@ -56,6 +83,9 @@ class TokenStorage {
       }
     }
     _cachedApiBaseUrl = await _storage.read(key: _kApiBaseUrl);
+    _cachedBiometricDeviceId = await _storage.read(key: _kBiometricDeviceId);
+    _cachedBiometricEnabled =
+        (await _storage.read(key: _kBiometricEnabled)) == 'true';
   }
 
   /// Сохранить адрес бэкенда (переопределяет значение сборки).

@@ -6,9 +6,56 @@ import pytest
 from unittest.mock import MagicMock
 from uuid import uuid4
 
-from src.services.media_service import MediaService
+from src.services.media_service import (
+    ALLOWED_IMAGE_MIME,
+    MediaService,
+    detect_image_mime,
+    validate_image_bytes,
+)
 from src.api.v1.inspections import _answer_to_dict, _photo_to_dict
 from src.api.deps import ensure_inspection_access
+
+
+JPEG_BYTES = b"\xff\xd8\xff\xe0" + b"\x00" * 64
+PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+WEBP_BYTES = b"RIFF" + (100).to_bytes(4, "little") + b"WEBP" + b"\x00" * 64
+SVG_BYTES = b'<svg xmlns="http://www.w3.org/2000/svg"></svg>'
+
+
+class TestImageValidation:
+    """Тип определяется по магическим байтам, SVG запрещён."""
+
+    def test_detects_jpeg(self):
+        assert detect_image_mime(JPEG_BYTES) == "image/jpeg"
+        assert validate_image_bytes(JPEG_BYTES, 1024) == "image/jpeg"
+
+    def test_detects_png(self):
+        assert detect_image_mime(PNG_BYTES) == "image/png"
+
+    def test_detects_webp(self):
+        assert detect_image_mime(WEBP_BYTES) == "image/webp"
+
+    def test_rejects_svg(self):
+        assert detect_image_mime(SVG_BYTES) is None
+        with pytest.raises(ValueError):
+            validate_image_bytes(SVG_BYTES, 1024)
+
+    def test_rejects_spoofed_content_type(self):
+        # Заявлен JPEG, но байты — SVG: проверка по магическим байтам не пропускает.
+        assert detect_image_mime(SVG_BYTES) is None
+        with pytest.raises(ValueError):
+            validate_image_bytes(SVG_BYTES, 1024)
+
+    def test_rejects_empty(self):
+        with pytest.raises(ValueError):
+            validate_image_bytes(b"", 1024)
+
+    def test_rejects_oversized(self):
+        with pytest.raises(ValueError):
+            validate_image_bytes(JPEG_BYTES, len(JPEG_BYTES) - 1)
+
+    def test_allowed_formats_are_limited(self):
+        assert set(ALLOWED_IMAGE_MIME) == {"image/jpeg", "image/png", "image/webp"}
 
 
 def _make_photo(**overrides):

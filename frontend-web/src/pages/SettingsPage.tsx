@@ -8,10 +8,8 @@ import {
   TextField,
   Button,
   Divider,
-  Grid,
   Alert,
   CircularProgress,
-  Chip,
 } from '@mui/material';
 import {
   Settings as SettingsIcon,
@@ -40,7 +38,7 @@ const SETTINGS_SECTIONS = [
     icon: <MobileIcon fontSize="small" />,
     keys: ['mobile_sync_batch_size', 'mobile_sync_interval_minutes', 'mobile_sync_max_retries'],
   },
-] as const;
+];
 
 const SECTION_LABELS: Record<string, string> = {
   web_inspection_creation: 'Создавать инспекции из веба',
@@ -305,7 +303,7 @@ export default function SettingsPage() {
           title={section.title}
           icon={section.icon}
           settingsByKey={settingsByKey}
-          keys={section.keys as string[]}
+          keys={section.keys}
           values={draftValues}
           onChange={handleChange}
         />

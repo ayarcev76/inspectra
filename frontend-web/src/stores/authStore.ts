@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { User, AuthTokens, LoginCredentials, LoginResponse } from '@/types/user';
+import { User, LoginCredentials } from '@/types/user';
 import { login as loginApi, logout as logoutApi } from '@/api/auth';
 import { queryClient } from '@/lib/queryClient';
 
@@ -50,10 +50,11 @@ function loadFromStorage() {
     if (!raw) return INITIAL_STATE;
     const parsed = JSON.parse(raw);
     if (parsed.isAuthenticated && parsed.accessToken && parsed.user) {
-      // Check access token TTL — JWT has "exp" claim (seconds since epoch)
+      // Проверяем TTL access-токена. Если он истёк, но refresh-токен есть,
+      // сессию не сбрасываем: первый же 401 обновит пару токенов через interceptor.
       const payload = decodeJwtPayload(parsed.accessToken);
-      if (payload?.exp && payload.exp < Date.now() / 1000) {
-        // Token expired — clear session
+      const accessExpired = !!(payload?.exp && payload.exp < Date.now() / 1000);
+      if (accessExpired && !parsed.refreshToken) {
         localStorage.removeItem(STORAGE_KEY);
         return INITIAL_STATE;
       }

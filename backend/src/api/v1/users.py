@@ -1,3 +1,6 @@
+import secrets
+import string
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
@@ -142,6 +145,11 @@ async def change_my_password(
         raise HTTPException(status_code=401, detail="Неверный текущий пароль")
 
     user.password_hash = hash_password(new_password)
+    # Смена пароля отзывает и биометрические устройства пользователя.
+    from sqlalchemy import delete
+    from ...models.biometric import BiometricDevice
+
+    await db.execute(delete(BiometricDevice).where(BiometricDevice.user_id == user.id))
     await db.commit()
 
     return {"message": "Пароль успешно изменён"}
@@ -253,6 +261,44 @@ async def update_user(
         raise HTTPException(status_code=404, detail="Пользователь не найден")
 
     return _user_dict(updated_user)
+
+
+@router.post("/{user_id}/reset-password", response_model=dict)
+async def reset_user_password(
+    user_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    admin_data=Depends(get_admin_user),
+):
+    """Сбросить пароль пользователя (только админ).
+
+    Генерирует временный пароль, соответствующий политике, и возвращает его
+    один раз. Все существующие сессии пользователя инвалидируются, потому что
+    claim ``pv`` зависит от хеша пароля.
+    """
+    user = await db.get(User, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="Пользователь не найден")
+
+    alphabet = string.ascii_letters + string.digits
+    while True:
+        new_password = "".join(secrets.choice(alphabet) for _ in range(14))
+        try:
+            validate_password_strength(new_password)
+            break
+        except ValueError:
+            continue
+
+    user.password_hash = hash_password(new_password)
+    from sqlalchemy import delete
+    from ...models.biometric import BiometricDevice
+
+    await db.execute(delete(BiometricDevice).where(BiometricDevice.user_id == user.id))
+    await db.flush()
+    return {
+        "user_id": str(user.id),
+        "email": user.email,
+        "new_password": new_password,
+    }
 
 
 @router.delete("/{user_id}", status_code=204)

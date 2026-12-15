@@ -228,9 +228,90 @@ class TestAuthPolicy:
         assert response.status_code == 429
         assert "Retry-After" in response.headers
 
-    async def test_biometric_login_disabled(self, test_client):
+    async def test_biometric_login_disabled(self, test_client, monkeypatch):
+        from src.config import settings
+
+        monkeypatch.setattr(settings, "BIOMETRIC_ENABLED", False)
         response = await test_client.post(
-            "/api/v1/auth/biometric/login",
-            json={"device_id": "device-1", "timestamp": 0},
+            "/api/v1/auth/biometric/challenge",
+            json={"device_id": "device-1"},
         )
         assert response.status_code == 404
+
+
+class TestAdminPasswordReset:
+    async def test_reset_revokes_sessions_and_sets_new_password(
+        self, test_client, auth_token
+    ):
+        admin_headers = {"Authorization": f"Bearer {auth_token['access_token']}"}
+
+        created = await test_client.post(
+            "/api/v1/users/",
+            headers=admin_headers,
+            json={
+                "email": "reset-me@test.com",
+                "full_name": "Reset Me",
+                "password": "OldPass123",
+                "roles": [{"role": "inspector", "scope_level": "department"}],
+            },
+        )
+        assert created.status_code == 201, created.text
+        user_id = created.json()["id"]
+
+        old_login = await test_client.post(
+            "/api/v1/auth/login",
+            json={"email": "reset-me@test.com", "password": "OldPass123"},
+        )
+        assert old_login.status_code == 200
+        old_access = old_login.json()["access_token"]
+
+        reset = await test_client.post(
+            f"/api/v1/users/{user_id}/reset-password",
+            headers=admin_headers,
+        )
+        assert reset.status_code == 200, reset.text
+        new_password = reset.json()["new_password"]
+        assert len(new_password) >= 8
+
+        revoked = await test_client.get(
+            "/api/v1/users/me",
+            headers={"Authorization": f"Bearer {old_access}"},
+        )
+        assert revoked.status_code == 401
+
+        old_fails = await test_client.post(
+            "/api/v1/auth/login",
+            json={"email": "reset-me@test.com", "password": "OldPass123"},
+        )
+        assert old_fails.status_code == 401
+
+        new_works = await test_client.post(
+            "/api/v1/auth/login",
+            json={"email": "reset-me@test.com", "password": new_password},
+        )
+        assert new_works.status_code == 200
+
+    async def test_reset_requires_admin(self, test_client, auth_token):
+        admin_headers = {"Authorization": f"Bearer {auth_token['access_token']}"}
+        created = await test_client.post(
+            "/api/v1/users/",
+            headers=admin_headers,
+            json={
+                "email": "not-admin@test.com",
+                "full_name": "Not Admin",
+                "password": "OldPass123",
+                "roles": [{"role": "inspector", "scope_level": "department"}],
+            },
+        )
+        assert created.status_code == 201, created.text
+        user_id = created.json()["id"]
+
+        login = await test_client.post(
+            "/api/v1/auth/login",
+            json={"email": "not-admin@test.com", "password": "OldPass123"},
+        )
+        headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+        response = await test_client.post(
+            f"/api/v1/users/{user_id}/reset-password", headers=headers
+        )
+        assert response.status_code == 403

@@ -54,8 +54,16 @@ import {
   updateDepartment,
   deleteDepartment,
 } from '@/api/organizations';
-import type { Organization, OrganizationCreate, OrganizationUpdate } from '@/types/organization';
+import type { Organization, OrganizationCreate, OrganizationUpdate, OrganizationTreeItem, EnterpriseTreeItem, DepartmentTreeItem } from '@/types/organization';
 import type { EnterpriseItem, DepartmentItem } from '@/api/organizations';
+
+type TreeSelection =
+  | Organization
+  | EnterpriseItem
+  | DepartmentItem
+  | OrganizationTreeItem
+  | EnterpriseTreeItem
+  | DepartmentTreeItem;
 
 // ── Dialog для создания/редактирования организации ──────────────────
 
@@ -214,7 +222,7 @@ export default function OrganizationsPage() {
   const [entityEditing, setEntityEditing] = useState<EnterpriseItem | DepartmentItem | null>(null);
   const [moreAnchor, setMoreAnchor] = useState<HTMLElement | null>(null);
   const [moreType, setMoreType] = useState<'org' | 'ent' | 'dept' | null>(null);
-  const [moreItem, setMoreItem] = useState<Organization | EnterpriseItem | DepartmentItem | null>(null);
+  const [moreItem, setMoreItem] = useState<TreeSelection | null>(null);
 
   // Expanded nodes in the tree
   const [expandedNodes, setExpandedNodes] = useState<Set<string>>(new Set());
@@ -398,7 +406,7 @@ export default function OrganizationsPage() {
     setMoreAnchor(null);
   }, []);
 
-  const handleMoreClick = useCallback((event: React.MouseEvent<HTMLElement>, type: 'org' | 'ent' | 'dept', item: Organization | EnterpriseItem | DepartmentItem) => {
+  const handleMoreClick = useCallback((event: React.MouseEvent<HTMLElement>, type: 'org' | 'ent' | 'dept', item: TreeSelection) => {
     event.stopPropagation();
     setMoreType(type);
     setMoreItem(item);
@@ -411,35 +419,7 @@ export default function OrganizationsPage() {
     setMoreItem(null);
   }, []);
 
-  // Flatten tree for table view
-  type FlatItem = {
-    id: string;
-    name: string;
-    enterprise?: string;
-    department?: string;
-    is_active: boolean;
-    type: 'organization' | 'enterprise' | 'department';
-  };
-
-  const flattenTree = (items: typeof tree): FlatItem[] => {
-    if (!items) return [];
-    const result: FlatItem[] = [];
-    for (const org of items) {
-      result.push({ id: org.id, name: org.name, is_active: org.is_active, type: 'organization' });
-      for (const ent of org.enterprises) {
-        result.push({ id: ent.id, name: ent.name, enterprise: org.name, is_active: ent.is_active, type: 'enterprise' });
-        for (const dept of ent.departments) {
-          result.push({ id: dept.id, name: dept.name, enterprise: org.name, department: ent.name, is_active: dept.is_active, type: 'department' });
-          for (const child of dept.children ?? []) {
-            result.push({ id: child.id, name: child.name, enterprise: org.name, department: ent.name, is_active: child.is_active, type: 'department' });
-          }
-        }
-      }
-    }
-    return result;
-  };
-
-  const flatData = flattenTree(tree);
+  // Flatten tree for table view removed: таблица не используется
 
   // ── Детали выбранного элемента ────────────────────────────────────
 

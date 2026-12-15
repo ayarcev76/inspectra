@@ -23,7 +23,7 @@ import {
   Tooltip,
 } from '@mui/material';
 import { Search as SearchIcon, Visibility as VisibilityIcon, Edit as EditIcon, Add as AddIcon } from '@mui/icons-material';
-import { getChecklists, deleteChecklist } from '@/api/checklists';
+import { getChecklists } from '@/api/checklists';
 import type { Checklist } from '@/types/checklist';
 import SafetyRulesPage from './SafetyRulesPage';
 import ChecklistTypesPage from './ChecklistTypesPage'; // v1.9

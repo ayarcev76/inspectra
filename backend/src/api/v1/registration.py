@@ -240,10 +240,11 @@ async def approve_registration_request(
     db.add(role_entry)
     await db.flush()
 
-    # Обновляем заявку
+    # Обновляем заявку и очищаем хеш пароля: после одобрения он хранится только у пользователя.
     req.status = "approved"
     req.approved_by_id = admin_user.id
     req.approved_at = datetime.utcnow()
+    req.password_hash = ""
 
     await db.commit()
 
@@ -303,6 +304,7 @@ async def reject_registration_request(
         raise APIError("REG_REQUEST_BAD_STATUS", f"Заявку нельзя отклонить в статусе '{req.status}'", http_status=400)
 
     req.status = "rejected"
+    req.password_hash = ""
     req.rejected_reason = body.reason
 
     await db.commit()

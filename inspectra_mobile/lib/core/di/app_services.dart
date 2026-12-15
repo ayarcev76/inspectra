@@ -37,6 +37,7 @@ class AppServices {
     client: apiClient,
     storage: tokenStorage,
     api: authApi,
+    db: database,
   );
 
   late final OrganizationsRepository organizationsRepository =

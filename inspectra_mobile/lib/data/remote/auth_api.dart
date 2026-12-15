@@ -32,10 +32,18 @@ class AuthApi {
 
   // ── Биометрия ──────────────────────────────────────────────────────
 
-  Future<void> biometricRegister(String deviceId, {String deviceType = 'android'}) async {
+  Future<void> biometricRegister(
+    String deviceId,
+    String publicKey, {
+    String deviceType = 'android',
+  }) async {
     await _client.dio.post(
       '/auth/biometric/register',
-      data: {'device_id': deviceId, 'device_type': deviceType},
+      data: {
+        'device_id': deviceId,
+        'device_type': deviceType,
+        'public_key': publicKey,
+      },
     );
   }
 
@@ -47,11 +55,23 @@ class AuthApi {
     return Map<String, dynamic>.from(response.data);
   }
 
-  Future<TokenPair> biometricLogin(String deviceId, int timestamp) async {
+  Future<TokenPair> biometricLogin(
+    String deviceId,
+    String challenge,
+    String signature,
+  ) async {
     final response = await _client.dio.post(
       '/auth/biometric/login',
-      data: {'device_id': deviceId, 'timestamp': timestamp},
+      data: {
+        'device_id': deviceId,
+        'challenge': challenge,
+        'signature': signature,
+      },
     );
     return TokenPair.fromJson(Map<String, dynamic>.from(response.data));
+  }
+
+  Future<void> biometricRevoke(String deviceId) async {
+    await _client.dio.delete('/auth/biometric/devices/$deviceId');
   }
 }

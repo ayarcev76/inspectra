@@ -1,5 +1,113 @@
 package com.inspectra.inspectra_mobile
 
+import android.os.Build
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+import java.security.KeyPairGenerator
+import java.security.KeyStore
+import java.security.PrivateKey
+import java.security.Signature
+import java.security.spec.ECGenParameterSpec
 
-class MainActivity : FlutterActivity()
+class MainActivity : FlutterActivity() {
+    private val channelName = "com.inspectra.inspectra_mobile/biometric"
+    private val keyAlias = "inspectra_biometric_key"
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
+            .setMethodCallHandler { call, result ->
+                try {
+                    when (call.method) {
+                        "isSupported" -> result.success(
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                        )
+
+                        "getOrCreateKey" -> {
+                            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+                                result.error(
+                                    "UNSUPPORTED",
+                                    "Android Keystore требует Android 6.0+",
+                                    null
+                                )
+                                return@setMethodCallHandler
+                            }
+                            val keyStore = loadKeyStore()
+                            if (!keyStore.containsAlias(keyAlias)) {
+                                generateKeyPair()
+                            }
+                            val certificate = keyStore.getCertificate(keyAlias)
+                                ?: throw IllegalStateException("Ключ устройства не создан")
+                            result.success(
+                                Base64.encodeToString(
+                                    certificate.publicKey.encoded,
+                                    Base64.NO_WRAP
+                                )
+                            )
+                        }
+
+                        "sign" -> {
+                            val payload = call.argument<String>("payload")
+                                ?: throw IllegalArgumentException("Не передан payload")
+                            val keyStore = loadKeyStore()
+                            val privateKey = keyStore.getKey(keyAlias, null) as? PrivateKey
+                                ?: throw IllegalStateException("Ключ устройства не найден")
+                            val signer = Signature.getInstance("SHA256withECDSA")
+                            signer.initSign(privateKey)
+                            signer.update(payload.toByteArray(Charsets.UTF_8))
+                            result.success(
+                                Base64.encodeToString(signer.sign(), Base64.NO_WRAP)
+                            )
+                        }
+
+                        "deleteKey" -> {
+                            val keyStore = loadKeyStore()
+                            if (keyStore.containsAlias(keyAlias)) {
+                                keyStore.deleteEntry(keyAlias)
+                            }
+                            result.success(null)
+                        }
+
+                        else -> result.notImplemented()
+                    }
+                } catch (e: Exception) {
+                    result.error("BIOMETRIC_KEY_ERROR", e.message, null)
+                }
+            }
+    }
+
+    private fun loadKeyStore(): KeyStore {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore")
+        keyStore.load(null)
+        return keyStore
+    }
+
+    private fun generateKeyPair() {
+        val generator = KeyPairGenerator.getInstance(
+            KeyProperties.KEY_ALGORITHM_EC,
+            "AndroidKeyStore"
+        )
+        val builder = KeyGenParameterSpec.Builder(
+            keyAlias,
+            KeyProperties.PURPOSE_SIGN
+        )
+            .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
+            .setDigests(KeyProperties.DIGEST_SHA256)
+            .setUserAuthenticationRequired(true)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            builder.setUserAuthenticationParameters(
+                30,
+                KeyProperties.AUTH_BIOMETRIC_STRONG
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            builder.setUserAuthenticationValidityDurationSeconds(30)
+        }
+        generator.initialize(builder.build())
+        generator.generateKeyPair()
+    }
+}

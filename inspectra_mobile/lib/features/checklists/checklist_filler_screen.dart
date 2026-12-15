@@ -1,8 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../../core/di/app_services.dart';
+import '../../core/photo_rules.dart';
+import '../../core/scoring.dart';
 import '../../data/local/app_database.dart';
 import '../../data/models/checklist_question.dart';
 import '../../data/repositories/inspections_repository.dart';
@@ -10,6 +14,10 @@ import '../photos/photo_section.dart';
 import 'answer_tile.dart';
 
 /// Экран заполнения чек-листа (повторяет ChecklistFiller веб-интерфейса).
+///
+/// Офлайн-первый: сначала показываем кэш вопросов (с признаком «из кэша»),
+/// затем обновляем в фоне. Ответы сохраняются локально и ставятся в очередь
+/// синхронизации; сеть используется только для фоновой отправки.
 class ChecklistFillerScreen extends StatefulWidget {
   const ChecklistFillerScreen({
     super.key,
@@ -31,15 +39,22 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
   ChecklistQuestions? _data;
   bool _loading = true;
   bool _saving = false;
+  bool _fromCache = false;
+  DateTime? _cacheUpdatedAt;
   String? _error;
   String? _lastError;
   String? _inspectionStatus;
+  List<SyncQueueData> _conflicts = const [];
 
   final Map<String, AnswerState> _answers = {};
   final Map<String, TextEditingController> _controllers = {};
   final Set<String> _expanded = {};
   final Set<String> _commentTouched = {};
   Timer? _debounce;
+
+  /// Последовательная запись локальных изменений в БД (не теряем при
+  /// быстром переключении ответов).
+  Future<void> _writeChain = Future.value();
 
   /// Редактирование разрешено только для инспекции «В работе».
   bool get _readOnly =>
@@ -79,6 +94,10 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
         changed = true;
       }
     }
+    final conflicts = await _db.conflictQueue();
+    if (!mounted) return;
+    if (conflicts.length != _conflicts.length) changed = true;
+    _conflicts = conflicts;
     if (changed && mounted) setState(() {});
   }
 
@@ -96,35 +115,36 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
         final cached = await _db.getInspection(widget.inspectionId);
         status = cached?.status;
       }
-      final data = await _repo.getQuestions(
-        widget.inspectionId,
-        widget.checklistId,
-        forceRefresh: true,
-      );
-      for (final section in data.sections) {
-        for (final q in section.questions) {
-          if (q.answer != null) {
-            _answers[q.itemId] = AnswerState(
-              status: q.answer!.status,
-              naSubtype: q.answer!.naSubtype,
-              comment: q.answer!.comment,
-              serverAnswerId: q.answer!.id,
-            );
-            // Создаём контроллер один раз для переиспользования.
-            _controllers[q.itemId] =
-                TextEditingController(text: q.answer!.comment);
-          }
-        }
+
+      final cached = await _repo.getCachedQuestions(widget.checklistId);
+      if (cached != null) {
+        final updatedAt =
+            await _repo.getCachedQuestionsUpdatedAt(widget.checklistId);
+        await _applyQuestions(
+          cached,
+          fromCache: true,
+          cacheUpdatedAt: updatedAt,
+          status: status,
+        );
+        // Кэш показан сразу — обновляем вопросы в фоне.
+        unawaited(_refreshInBackground(status));
+        return;
       }
-      if (!mounted) return;
-      setState(() {
-        _data = data;
-        _inspectionStatus = status;
-        _loading = false;
-        if (data.sections.isNotEmpty) {
-          _expanded.add(data.sections.first.sectionId);
-        }
-      });
+
+      try {
+        final fresh = await _repo.refreshQuestions(
+          widget.inspectionId,
+          widget.checklistId,
+        );
+        await _applyQuestions(fresh, fromCache: false, status: status);
+      } catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _error = 'Нет соединения с сервером и нет сохранённых данных. '
+              'Проверьте сеть и повторите попытку.\n$e';
+          _loading = false;
+        });
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -132,6 +152,115 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
         _loading = false;
       });
     }
+  }
+
+  Future<void> _refreshInBackground([String? status]) async {
+    try {
+      final fresh = await _repo.refreshQuestions(
+        widget.inspectionId,
+        widget.checklistId,
+      );
+      if (!mounted) return;
+      await _applyQuestions(
+        fresh,
+        fromCache: false,
+        status: status ?? _inspectionStatus,
+      );
+    } catch (_) {
+      // Нет сети — остаёмся на кэше, признак «из кэша» остаётся.
+    }
+  }
+
+  /// Применить вопросы (с сервера или из кэша), наложив локальные ответы.
+  Future<void> _applyQuestions(
+    ChecklistQuestions data, {
+    required bool fromCache,
+    DateTime? cacheUpdatedAt,
+    String? status,
+    bool keepScreenState = false,
+  }) async {
+    // Ждём завершения локальных записей, чтобы не перетереть свежие правки.
+    await _writeChain;
+    final answers = <String, AnswerState>{};
+    for (final section in data.sections) {
+      for (final q in section.questions) {
+        final local = await _db.getAnswerForItem(widget.checklistId, q.itemId);
+        if (local != null && local.dirty) {
+          answers[q.itemId] = AnswerState(
+            status: local.status,
+            naSubtype: local.naSubtype,
+            comment: local.comment,
+            serverAnswerId: local.serverAnswerId,
+          );
+          continue;
+        }
+        if (q.answer != null) {
+          if (local == null || local.dirty == false) {
+            await _db.applyServerAnswer(
+              localId: _localId(q.itemId),
+              inspectionChecklistId: widget.checklistId,
+              checklistItemId: q.itemId,
+              status: q.answer!.status,
+              naSubtype: q.answer!.naSubtype,
+              comment: q.answer!.comment,
+              serverAnswerId: q.answer!.id,
+              serverUpdatedAt: q.answer!.updatedAt,
+              serverAnsweredAt: q.answer!.answeredAt?.toIso8601String(),
+            );
+          }
+          answers[q.itemId] = AnswerState(
+            status: q.answer!.status,
+            naSubtype: q.answer!.naSubtype,
+            comment: q.answer!.comment,
+            serverAnswerId: q.answer!.id,
+          );
+        } else if (local != null) {
+          answers[q.itemId] = AnswerState(
+            status: local.status,
+            naSubtype: local.naSubtype,
+            comment: local.comment,
+            serverAnswerId: local.serverAnswerId,
+          );
+        }
+      }
+    }
+
+    // Синхронизируем контроллеры комментариев с новым состоянием.
+    for (final entry in answers.entries) {
+      final comment = entry.value.comment ?? '';
+      final existing = _controllers[entry.key];
+      if (entry.value.answered && existing == null) {
+        _controllers[entry.key] = TextEditingController(text: comment);
+      } else if (existing != null &&
+          existing.text != comment &&
+          !keepScreenState) {
+        existing.text = comment;
+      }
+    }
+    for (final itemId in _answers.keys) {
+      if (!answers.containsKey(itemId)) {
+        _controllers.remove(itemId)?.dispose();
+        _commentTouched.remove(itemId);
+      }
+    }
+
+    final conflicts = await _db.conflictQueue();
+    if (!mounted) return;
+    setState(() {
+      _data = data;
+      _answers
+        ..clear()
+        ..addAll(answers);
+      _inspectionStatus = status;
+      _fromCache = fromCache;
+      _cacheUpdatedAt = cacheUpdatedAt;
+      _loading = false;
+      _error = null;
+      _conflicts = conflicts;
+      if (data.sections.isNotEmpty) {
+        _expanded.add(data.sections.first.sectionId);
+      }
+    });
   }
 
   void _onAnswerChanged() {
@@ -146,64 +275,177 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
   void _update(String itemId, void Function(AnswerState s) mutate) {
     if (_readOnly) return;
     final state = _answers.putIfAbsent(itemId, () => AnswerState());
+    final wasAnswered = state.answered;
+    final previousServerId = state.serverAnswerId;
     mutate(state);
-    // Офлайн-первый: сразу сохраняем ответ локально как «грязный».
-    if (state.answered) {
-      _db.upsertLocalAnswer(
-        localId: _localId(itemId),
-        inspectionChecklistId: widget.checklistId,
-        checklistItemId: itemId,
-        status: state.status!,
-        naSubtype: state.naSubtype,
-        comment: state.comment,
-        // Не затираем уже синхронизированный ID ответа.
-        serverAnswerId: state.serverAnswerId,
-        dirty: true,
-      );
+    // Создаём контроллер при первом выборе статуса — к этому моменту
+    // setState уже вызван, и TextField появится в следующем кадре.
+    if (!wasAnswered && state.answered && _controllers[itemId] == null) {
+      _controllers[itemId] = TextEditingController(text: state.comment);
     }
-    _onAnswerChanged();
-    // Синхронизируем контроллер ПОСЛЕ перестройки дерева, чтобы избежать
-    // '_elements.contains(element)' при условном рендеринге TextField.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final ctrl = _controllers[itemId];
-      final s = _answers[itemId];
-      if (ctrl != null && s != null && ctrl.text != s.comment) {
-        ctrl.text = s.comment ?? '';
+
+    // Снимок состояния на момент правки (дальнейшие правки создадут
+    // следующую запись в цепочке и перезапишут итоговое состояние).
+    final localId = _localId(itemId);
+    final answered = state.answered;
+    final status = state.status;
+    final naSubtype = state.naSubtype;
+    final comment = state.comment;
+    final serverAnswerId = state.serverAnswerId;
+
+    _writeChain = _writeChain.then((_) async {
+      if (answered && status != null) {
+        // Офлайн-первый: сразу сохраняем ответ локально как «грязный».
+        await _db.upsertLocalAnswer(
+          localId: localId,
+          inspectionChecklistId: widget.checklistId,
+          checklistItemId: itemId,
+          status: status,
+          naSubtype: naSubtype,
+          comment: comment,
+          // Не затираем уже синхронизированный ID ответа.
+          serverAnswerId: serverAnswerId,
+          dirty: true,
+        );
+        await _db.enqueueAnswerUpsert(localId);
+      } else {
+        // Отмена ответа: удаляем локально и (если был на сервере) в очереди.
+        final existing = await _db.getAnswerByLocalId(localId);
+        final serverId = previousServerId ?? existing?.serverAnswerId;
+        await _db.deleteLocalAnswer(localId);
+        if (serverId != null && serverId.isNotEmpty) {
+          await _db.enqueueAnswerDelete(
+            localId: localId,
+            checklistId: widget.checklistId,
+            checklistItemId: itemId,
+          );
+        } else {
+          await _db.markQueueDoneByEntity('answer', localId);
+        }
       }
     });
+    _onAnswerChanged();
   }
 
   Future<void> _save() async {
-    final data = _data;
-    if (data == null || _saving) return;
-    final payload = <Map<String, dynamic>>[];
-    _answers.forEach((itemId, state) {
-      if (state.answered) payload.add(state.toApiJson(itemId));
-    });
+    if (!mounted) return;
+    await _writeChain;
+    if (!mounted || _saving) return;
     setState(() {
       _saving = true;
       _lastError = null;
     });
     try {
-      final response = await _repo.saveAnswers(widget.checklistId, payload);
-      for (final entry in response.answerIds.entries) {
-        _answers.putIfAbsent(entry.key, () => AnswerState()).serverAnswerId =
-            entry.value;
-        await _db.markAnswerSynced(_localId(entry.key), entry.value);
+      final result = await AppServices.instance.syncService.runOnce();
+      if (!mounted) return;
+      if (result.conflictAnswers > 0) {
+        await _showConflicts();
+      }
+      if (result.failedAnswers > 0) {
+        setState(() {
+          _lastError = 'Часть изменений сохранена локально и будет отправлена '
+              'позже (нет связи или ошибка сервера).';
+        });
       }
     } catch (e) {
-      _lastError = e.toString();
+      if (mounted) setState(() => _lastError = e.toString());
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  Future<void> _showConflicts() async {
+    final conflicts = await _db.conflictQueue();
+    if (!mounted || conflicts.isEmpty) return;
+    for (final item in conflicts) {
+      if (!mounted) return;
+      Map<String, dynamic> data = {};
+      try {
+        final decoded = item.payloadJson;
+        if (decoded.isNotEmpty && decoded != '{}') {
+          data = Map<String, dynamic>.from(jsonDecode(decoded) as Map);
+        }
+      } catch (_) {
+        // Некорректный payload — предложим принять серверное состояние.
+      }
+      final server = data['server'] is Map
+          ? Map<String, dynamic>.from(data['server'] as Map)
+          : null;
+      final client = data['client'] is Map
+          ? Map<String, dynamic>.from(data['client'] as Map)
+          : null;
+      final choice = await showDialog<String>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Конфликт версий ответа'),
+          content: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Этот ответ был изменён на сервере, пока вы работали '
+                  'офлайн. Выберите, что оставить:',
+                ),
+                const SizedBox(height: 12),
+                Text('На сервере: ${_describeState(server)}'),
+                const SizedBox(height: 6),
+                Text('На устройстве: ${_describeState(client)}'),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, 'server'),
+              child: const Text('Принять серверное'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, 'local'),
+              child: const Text('Оставить локальное'),
+            ),
+          ],
+        ),
+      );
+      if (choice == null) continue;
+      await AppServices.instance.syncService.resolveConflict(item.id, choice);
+      if (choice == 'local') {
+        await AppServices.instance.syncService.runOnce();
+      }
+    }
+    if (!mounted) return;
+    final data = _data;
+    if (data != null) {
+      await _applyQuestions(
+        data,
+        fromCache: _fromCache,
+        cacheUpdatedAt: _cacheUpdatedAt,
+        status: _inspectionStatus,
+        keepScreenState: true,
+      );
+    }
+  }
+
+  String _describeState(Map<String, dynamic>? state) {
+    if (state == null) return '—';
+    final status = state['status']?.toString() ?? '—';
+    final comment = state['comment']?.toString() ?? '';
+    final na = state['na_subtype']?.toString() ?? '';
+    final parts = <String>[status];
+    if (na.isNotEmpty) parts.add('Н/П: $na');
+    if (comment.isNotEmpty) parts.add('«$comment»');
+    return parts.join(', ');
   }
 
   Widget? _buildPhotoSection(ChecklistQuestion question) {
     final state = _answers[question.itemId];
     if (state == null || !state.answered) return null;
     final flags = question.flags;
-    final required = state.status == 'fail' ||
-        ((flags?.photoRequiredYes ?? false) && state.status == 'pass');
+    final required = isPhotoRequiredForAnswer(
+      status: state.status,
+      photoRequiredYes: flags?.photoRequiredYes ?? false,
+      photoRequiredNo: flags?.photoRequiredNo ?? false,
+    );
     return PhotoSection(
       answerId: state.serverAnswerId,
       localAnswerId: _localId(question.itemId),
@@ -220,8 +462,7 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
       0;
   int get _score {
     final passed = _answers.values.where((a) => a.status == 'pass').length;
-    final scored = passed + _violations;
-    return scored > 0 ? ((passed / scored) * 100).round() : 0;
+    return calculateScore(passed, _violations);
   }
 
   @override
@@ -256,13 +497,16 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
     if (_loading) return const Center(child: CircularProgressIndicator());
     if (_error != null) {
       return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(_error!),
-            const SizedBox(height: 12),
-            OutlinedButton(onPressed: _load, child: const Text('Повторить')),
-          ],
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(_error!, textAlign: TextAlign.center),
+              const SizedBox(height: 12),
+              OutlinedButton(onPressed: _load, child: const Text('Повторить')),
+            ],
+          ),
         ),
       );
     }
@@ -293,6 +537,51 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 120),
       children: [
+        if (_fromCache)
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.tertiaryContainer,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.cloud_off_outlined, size: 18),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _cacheUpdatedAt == null
+                        ? 'Показаны сохранённые данные (обновление в фоне)'
+                        : 'Данные из кэша · обновлено '
+                            '${DateFormat('dd.MM.yyyy HH:mm').format(_cacheUpdatedAt!.toLocal())}',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (_conflicts.isNotEmpty)
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.errorContainer,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Конфликты синхронизации: ${_conflicts.length}',
+                  ),
+                ),
+                TextButton(
+                  onPressed: _showConflicts,
+                  child: const Text('Разрешить'),
+                ),
+              ],
+            ),
+          ),
         if (_readOnly)
           Container(
             margin: const EdgeInsets.only(bottom: 12),
@@ -346,7 +635,7 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
               subtitle: Text('${section.questions.length} пунктов'),
               childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
               children: section.questions
-                   .map((q) => AnswerTile(
+                  .map((q) => AnswerTile(
                         question: q,
                         state: _answers[q.itemId] ?? AnswerState(),
                         controller: _controllers[q.itemId],
@@ -354,11 +643,23 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
                         commentTouched: _commentTouched.contains(q.itemId),
                         onStatusChanged: (status) =>
                             _update(q.itemId, (s) => s.status = status),
-                        onUndo: () => _update(q.itemId, (s) {
-                          s.status = null;
-                          s.naSubtype = null;
-                          s.comment = null;
-                        }),
+                        onUndo: () {
+                          _update(q.itemId, (s) {
+                            s.status = null;
+                            s.naSubtype = null;
+                            s.comment = null;
+                            s.serverAnswerId = null;
+                          });
+                          _commentTouched.remove(q.itemId);
+                          // Очищаем контроллер после перестройки, чтобы
+                          // при повторном выборе поля были пустыми.
+                          final ctrl = _controllers[q.itemId];
+                          if (ctrl != null) {
+                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                              if (ctrl.text != '') ctrl.text = '';
+                            });
+                          }
+                        },
                         onCommentChanged: (comment) {
                           _commentTouched.add(q.itemId);
                           _update(q.itemId, (s) => s.comment = comment);
@@ -403,4 +704,3 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
     );
   }
 }
-

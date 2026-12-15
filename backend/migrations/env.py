@@ -23,6 +23,7 @@ from src.models.checklist_type import ChecklistType
 from src.models.checklist import Checklist, ChecklistSection, ChecklistItem, ChecklistNormativeRef, ChecklistItemFlags, ChecklistItemTimeEstimate, GlobalSafetyRule
 from src.models.inspection import Inspection, InspectionChecklist, InspectionItemAnswer, InspectionPhoto, Enterprise, SubDepartment
 from src.models.system_setting import SystemSetting
+from src.models.biometric import BiometricDevice
 
 target_metadata = Base.metadata
 

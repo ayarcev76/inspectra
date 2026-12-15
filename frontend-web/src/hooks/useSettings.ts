@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { settingsApi, type SystemSetting } from '@/api/settings';
+import { settingsApi } from '@/api/settings';
 
 const settingsKeys = {
   all: ['settings'] as const,

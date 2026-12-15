@@ -11,7 +11,6 @@ from .core.health import router as health_router
 from .api.v1.router import router as api_router
 from .core.errors import APIError
 from .core.token_blacklist import periodic_cleanup
-from .services.auth_service import get_biometric_store
 from .config import settings
 
 
@@ -21,13 +20,6 @@ async def lifespan(app: FastAPI):
     # Startup
     asyncio.create_task(periodic_cleanup(interval_seconds=300))
 
-    async def biometric_cleanup():
-        store = get_biometric_store()
-        while True:
-            await asyncio.sleep(300)
-            store.cleanup_expired()
-
-    asyncio.create_task(biometric_cleanup())
     yield
     # Shutdown
     from .core.dependencies import engine

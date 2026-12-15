@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getInspections, getInspectionById, createInspection, updateInspection, deleteInspection } from '@/api/inspections';
-import type { Inspection, InspectionCreate, InspectionStatus } from '@/types/inspection';
+import type { InspectionCreate, InspectionStatus } from '@/types/inspection';
 import { authStore } from '@/stores/authStore';
 
 export function useIsAdmin(): boolean {
@@ -23,6 +23,10 @@ export function useInspections(filters?: { status?: InspectionStatus; search?: s
   return useQuery({
     queryKey: inspectionsKeys.list(filters),
     queryFn: () => getInspections({ limit: 100, ...(filters?.status ? { status: filters.status } : {}) }),
+    // Список инспекций должен быть актуальным при каждом переходе на страницу
+    // (например, после завершения инспекции), даже если кэш ещё «свежий».
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
   });
 }
 

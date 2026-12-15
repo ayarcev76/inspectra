@@ -40,6 +40,8 @@ class PhotoSection extends StatefulWidget {
 
 class _PhotoSectionState extends State<PhotoSection> {
   static const _uuid = Uuid();
+  static const int maxPhotosPerAnswer = 10;
+  static const int maxPhotoSizeBytes = 10 * 1024 * 1024;
 
   late final MediaRepository _media;
   late final AppDatabase _db;
@@ -85,8 +87,12 @@ class _PhotoSectionState extends State<PhotoSection> {
 
   Future<void> _load() async {
     setState(() => _loading = true);
+    // Сначала показываем локальные фото (работает и без сети).
+    final local = await _db.photosOfAnswer(widget.localAnswerId);
+    if (mounted) {
+      setState(() => _localPhotos = local);
+    }
     try {
-      final local = await _db.photosOfAnswer(widget.localAnswerId);
       List<InspectionPhoto> server = [];
       final answerId = widget.answerId;
       if (answerId != null && answerId.isNotEmpty) {
@@ -118,7 +124,8 @@ class _PhotoSectionState extends State<PhotoSection> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        // Офлайн: локальные фото остаются видимыми, показываем предупреждение.
+        _error = local.isEmpty ? null : 'Серверные фото недоступны без сети';
         _loading = false;
       });
     }
@@ -171,9 +178,30 @@ class _PhotoSectionState extends State<PhotoSection> {
         return;
       }
 
+      final size = await captured.file.length();
+      final currentCount = _serverPhotos.length +
+          _localPhotos.where((p) => !p.uploaded).length;
+      if (size > maxPhotoSizeBytes) {
+        if (mounted) {
+          setState(() {
+            _error = 'Фото больше 10 МБ — уменьшите снимок';
+            _busy = false;
+          });
+        }
+        return;
+      }
+      if (currentCount >= maxPhotosPerAnswer) {
+        if (mounted) {
+          setState(() {
+            _error = 'Не больше $maxPhotosPerAnswer фото на один ответ';
+            _busy = false;
+          });
+        }
+        return;
+      }
+
       // 1. Сразу сохраняем локально (офлайн-первый): фото не потеряется.
       final localId = _uuid.v4();
-      final size = await captured.file.length();
       await _db.insertLocalPhoto(
         localId: localId,
         answerLocalId: widget.localAnswerId,
@@ -183,6 +211,7 @@ class _PhotoSectionState extends State<PhotoSection> {
         latitude: captured.latitude,
         longitude: captured.longitude,
       );
+      await _db.enqueuePhotoUpload(localId);
 
       // 2. Пытаемся сразу отправить, если ответ уже синхронизирован.
       final answerId = widget.answerId;
@@ -198,6 +227,7 @@ class _PhotoSectionState extends State<PhotoSection> {
             longitude: captured.longitude,
           );
           await _db.markPhotoUploaded(localId, photo.id);
+          await _db.markQueueDoneByEntity('photo', localId);
           if (mounted) {
             setState(() => _serverPhotos = [..._serverPhotos, photo]);
           }
@@ -256,6 +286,7 @@ class _PhotoSectionState extends State<PhotoSection> {
       // Файл мог быть уже удалён — не критично.
     }
     await _db.deleteLocalPhoto(photo.localId);
+    await _db.markQueueDoneByEntity('photo', photo.localId);
     if (!mounted) return;
     setState(() =>
         _localPhotos = _localPhotos.where((p) => p.localId != photo.localId).toList());

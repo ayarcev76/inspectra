@@ -85,6 +85,7 @@ export default function AnswerRow({
   const hasGrossViolation = question.flags?.gross_violation ?? false;
   const allowNa = question.flags?.allow_na ?? false;
   const photoRequiredYes = question.flags?.photo_required_yes ?? false;
+  const photoRequiredNo = question.flags?.photo_required_no ?? false;
 
   // Track if user is actively editing to prevent auto-save on undo
   const [isEditing, setIsEditing] = useState(false);
@@ -352,14 +353,14 @@ export default function AnswerRow({
         )
       )}
 
-      {/* Photos: обязательны при «Нет», либо по флагам пункта */}
+      {/* Photos: обязательны только по флагам пункта для «Да» или «Нет» */}
       {answerValue.status && (
         <PhotoUploader
           answerId={answerId}
           readOnly={isLocked}
           required={
-            answerValue.status === 'fail' ||
-            (photoRequiredYes && answerValue.status === 'pass')
+            (photoRequiredYes && answerValue.status === 'pass') ||
+            (photoRequiredNo && answerValue.status === 'fail')
           }
         />
       )}

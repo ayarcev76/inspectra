@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import {
   Paper,
   Typography,
@@ -8,12 +8,6 @@ import {
   CardContent,
   Divider,
   Chip,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
   Accordion,
   AccordionSummary,
   AccordionDetails,
@@ -21,8 +15,6 @@ import {
   Button,
   Alert,
   CircularProgress,
-  Tabs,
-  Tab,
 } from '@mui/material';
 import {
   ExpandMore as ExpandMoreIcon,
@@ -32,8 +24,10 @@ import {
   Visibility as VisibilityIcon,
 } from '@mui/icons-material';
 import { useNavigate, useParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { getInspectionById, completeInspection, updateInspection, startInspection } from '@/api/inspections';
 import { getInspections } from '@/api/inspections';
+import { getApiErrorMessage } from '@/api/client';
 import type { Inspection, InspectionChecklist } from '@/types/inspection';
 import type { AnswerSaveResponse } from '@/types/inspection';
 import StatusBadge from '@/components/StatusBadge';
@@ -50,6 +44,7 @@ const inspectionStatusMap: Record<string, { label: string }> = {
 
 export default function InspectionDetailPage() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { id } = useParams<{ id: string }>();
   const [inspection, setInspection] = useState<Inspection | null>(null);
   const [loading, setLoading] = useState(true);
@@ -63,6 +58,13 @@ export default function InspectionDetailPage() {
   const [viewOnly, setViewOnly] = useState(false);
   const [activeChecklistId, setActiveChecklistId] = useState<string | null>(null);
   const [lastSaveResponse, setLastSaveResponse] = useState<AnswerSaveResponse | null>(null);
+
+  const invalidateInspectionQueries = useCallback(async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['inspections'] }),
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
+    ]);
+  }, [queryClient]);
 
   const loadInspection = useCallback(async () => {
     if (!id) return;
@@ -113,7 +115,6 @@ export default function InspectionDetailPage() {
   }
 
   const statusInfo = inspectionStatusMap[inspection.status];
-  const inspectionsList = [inspection];
   const checklists = (inspection as any).checklists || [];
   const inspectionNo = (inspection as any).inspection_no || '';
   const inspectionDate = inspection.started_at
@@ -122,18 +123,33 @@ export default function InspectionDetailPage() {
       ? new Date(inspection.created_at).toLocaleDateString('ru-RU')
       : '—';
 
-  // Check if all checklists are fully answered
-  const allChecklistsComplete = checklists.length > 0 && checklists.every((icl: InspectionChecklist) => {
-    const answers = (icl as any).answers || [];
-    return answers.length > 0;
-  });
+  // Чек-лист заполнен, только если отвечены ВСЕ пункты шаблона.
+  const answeredCountOf = (icl: InspectionChecklist) =>
+    icl.answered_count ?? icl.answers?.length ?? 0;
 
-  // Compute incomplete checklists
-  const incompleteChecklists = checklists.filter(
-    (icl: InspectionChecklist) => {
-      const answers = (icl as any).answers || [];
-      return answers.length === 0;
+  const isChecklistComplete = (icl: InspectionChecklist) => {
+    const total = icl.total_items;
+    if (typeof total === 'number') {
+      return total > 0 && answeredCountOf(icl) >= total;
     }
+    return (icl.answers?.length || 0) > 0;
+  };
+
+  const allChecklistsComplete =
+    checklists.length > 0 && checklists.every(isChecklistComplete);
+
+  const incompleteChecklists = checklists.filter(
+    (icl: InspectionChecklist) => !isChecklistComplete(icl)
+  );
+
+  const unansweredCount = incompleteChecklists.reduce(
+    (sum: number, icl: InspectionChecklist) => {
+      const total = icl.total_items;
+      return typeof total === 'number'
+        ? sum + Math.max(total - answeredCountOf(icl), 0)
+        : sum;
+    },
+    0
   );
 
   // Реальные нарушения: каждый ответ «Нет» — это нарушение.
@@ -179,6 +195,7 @@ export default function InspectionDetailPage() {
       await updateInspection(inspection.id, { workplace: workplaceValue || undefined });
       setEditingWorkplace(false);
       await loadInspection();
+      await invalidateInspectionQueries();
     } catch {
       // Ignore
     } finally {
@@ -192,20 +209,41 @@ export default function InspectionDetailPage() {
 
   const handleComplete = async () => {
     if (!allChecklistsComplete) {
-      const names = incompleteChecklists
-        .map((icl: any) => icl.checklist_name || 'Неизвестный чек-лист')
+      const details = incompleteChecklists
+        .map((icl: InspectionChecklist) => {
+          const total = icl.total_items;
+          const left =
+            typeof total === 'number'
+              ? ` (не отвечено ${Math.max(total - answeredCountOf(icl), 0)})`
+              : '';
+          return `${icl.checklist_name || 'Неизвестный чек-лист'}${left}`;
+        })
         .join(', ');
-      setError(`Не заполнены чек-листы: ${names}. Заполните все чек-листы перед завершением.`);
+      setError(
+        `Не заполнены чек-листы: ${details}. Заполните все пункты перед завершением.`
+      );
       return;
     }
     if (!window.confirm('Завершить инспекцию? Это действие нельзя отменить.')) return;
     setSaveLoading(true);
     try {
       await completeInspection(inspection.id);
-      // Redirect to inspections list after successful completion
+      // Сбрасываем устаревший кэш списка/дашборда до перехода на страницу инспекций.
+      await invalidateInspectionQueries();
       navigate('/inspections');
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Ошибка завершения');
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      if (status === 409) {
+        setError(
+          getApiErrorMessage(
+            err,
+            'Инспекция уже изменена или не все условия завершения выполнены. Обновите данные.'
+          )
+        );
+        await loadInspection();
+      } else {
+        setError(getApiErrorMessage(err, 'Ошибка завершения'));
+      }
     } finally {
       setSaveLoading(false);
     }
@@ -216,8 +254,17 @@ export default function InspectionDetailPage() {
     try {
       const updated = await startInspection(inspection.id);
       setInspection(updated);
+      await invalidateInspectionQueries();
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Ошибка начала инспекции');
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      if (status === 409) {
+        setError(
+          getApiErrorMessage(err, 'Инспекция уже изменена. Обновите данные.')
+        );
+        await loadInspection();
+      } else {
+        setError(getApiErrorMessage(err, 'Ошибка начала инспекции'));
+      }
     } finally {
       setSaveLoading(false);
     }
@@ -244,6 +291,7 @@ export default function InspectionDetailPage() {
     setViewOnly(false);
     setActiveChecklistId(null);
     await loadInspection();
+    await invalidateInspectionQueries();
   };
 
   const handleExitFillMode = async () => {
@@ -256,6 +304,11 @@ export default function InspectionDetailPage() {
 
   return (
     <Box>
+      {error && (
+        <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>
+          {error}
+        </Alert>
+      )}
       {/* Header */}
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
         <Box>
@@ -266,6 +319,77 @@ export default function InspectionDetailPage() {
             <StatusBadge status={inspection.status} />
             {statusInfo && <Chip label={statusInfo.label} size="small" variant="outlined" />}
           </Box>
+          {(inspection.enterprise_name || (inspection.department_path?.length ?? 0) > 0) && (
+            <Box
+              sx={{
+                mt: 2,
+                pl: 2,
+                py: 0.5,
+                borderLeft: '2px solid',
+                borderColor: 'primary.main',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 0.75,
+              }}
+            >
+              {inspection.enterprise_name && (
+                <Box
+                  sx={{
+                    display: 'grid',
+                    gridTemplateColumns: { xs: '1fr', sm: '180px 1fr' },
+                    columnGap: 2,
+                    rowGap: 0.25,
+                    alignItems: 'baseline',
+                  }}
+                >
+                  <Typography
+                    variant="caption"
+                    sx={{
+                      color: 'text.secondary',
+                      fontWeight: 600,
+                      letterSpacing: '0.04em',
+                      textTransform: 'uppercase',
+                    }}
+                  >
+                    Предприятие
+                  </Typography>
+                  <Typography variant="body1" sx={{ fontWeight: 600, lineHeight: 1.3 }}>
+                    {inspection.enterprise_name}
+                  </Typography>
+                </Box>
+              )}
+              {(inspection.department_path || []).map((name, idx, arr) => (
+                <Box
+                  key={`${name}-${idx}`}
+                  sx={{
+                    display: 'grid',
+                    gridTemplateColumns: { xs: '1fr', sm: '180px 1fr' },
+                    columnGap: 2,
+                    rowGap: 0.25,
+                    alignItems: 'baseline',
+                  }}
+                >
+                  <Typography
+                    variant="caption"
+                    sx={{
+                      color: 'text.secondary',
+                      fontWeight: 600,
+                      letterSpacing: '0.04em',
+                      textTransform: 'uppercase',
+                    }}
+                  >
+                    {idx === 0 ? 'Подразделение' : 'Дочернее подразделение'}
+                  </Typography>
+                  <Typography
+                    variant="body1"
+                    sx={{ fontWeight: idx === arr.length - 1 ? 600 : 400, lineHeight: 1.3 }}
+                  >
+                    {name}
+                  </Typography>
+                </Box>
+              ))}
+            </Box>
+          )}
         </Box>
         <Box sx={{ display: 'flex', gap: 1 }}>
           <Button variant="outlined" onClick={async () => { await loadInspection(); navigate('/inspections'); }}>
@@ -312,6 +436,29 @@ export default function InspectionDetailPage() {
           )}
         </Box>
       </Box>
+
+      {inspection.status === 'in_progress' && !allChecklistsComplete && (
+        <Alert severity="warning" sx={{ mb: 3 }}>
+          Необходимо ответить на все вопросы:{' '}
+          {unansweredCount > 0
+            ? `не отвечено ${unansweredCount}`
+            : 'есть незаполненные чек-листы'}
+          {incompleteChecklists.length > 0 && (
+            <>
+              {' — '}
+              {incompleteChecklists
+                .map((icl: InspectionChecklist) => {
+                  const total = icl.total_items;
+                  const answered = answeredCountOf(icl);
+                  return typeof total === 'number'
+                    ? `${icl.checklist_name || 'Чек-лист'}: ${answered}/${total}`
+                    : icl.checklist_name || 'Чек-лист';
+                })
+                .join(', ')}
+            </>
+          )}
+        </Alert>
+      )}
 
       {/* Предупреждение об остановке работ / грубом нарушении */}
       {(hasStopWork || hasGrossViolation) && (
@@ -441,7 +588,7 @@ export default function InspectionDetailPage() {
                 checklistId={activeChecklistId}
                 onSaveComplete={handleSaveComplete}
                 inspectionStatus={inspection.status}
-                readOnly={viewOnly}
+                readOnly={viewOnly || inspection.status !== 'in_progress'}
               />
             ) : (
               <>
@@ -464,7 +611,9 @@ export default function InspectionDetailPage() {
                           {icl.checklist_name || `Чек-лист ${clIndex + 1}`}
                         </Typography>
                         <Typography variant="body2" color="text.secondary">
-                          {(icl.answers?.length || 0)} ответов
+                          {typeof icl.total_items === 'number'
+                            ? `${answeredCountOf(icl)}/${icl.total_items} ответов`
+                            : `${icl.answers?.length || 0} ответов`}
                         </Typography>
                       </Box>
                     </AccordionSummary>

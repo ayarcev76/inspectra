@@ -48,3 +48,4 @@ class RateLimiter:
 login_limiter = RateLimiter(max_attempts=5, window_seconds=300)
 registration_limiter = RateLimiter(max_attempts=3, window_seconds=600)
 refresh_limiter = RateLimiter(max_attempts=30, window_seconds=60)
+biometric_limiter = RateLimiter(max_attempts=10, window_seconds=300)

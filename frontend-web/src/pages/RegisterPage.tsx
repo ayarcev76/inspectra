@@ -8,10 +8,8 @@ import {
   TextField,
   Button,
   InputAdornment,
-  Alert,
   Link,
   IconButton,
-  InputAdornment as InputAdornment2,
 } from '@mui/material';
 import {
   Email as EmailIcon,

@@ -18,7 +18,7 @@ export async function createChecklist(data: ChecklistCreate) {
   return response.data;
 }
 
-export async function updateChecklist(id: string, data: Partial<ChecklistCreate>) {
+export async function updateChecklist(id: string, data: Partial<ChecklistCreate> & { type_code?: string; is_active?: boolean; sections?: any[] }) {
   const response = await api.put<Checklist>(`/checklists/${id}`, data);
   return response.data;
 }
@@ -40,12 +40,12 @@ export async function getSafetyRuleById(id: string) {
   return response.data;
 }
 
-export async function createSafetyRule(data: { name: string; code: string; description?: string }) {
+export async function createSafetyRule(data: { name: string; code: string; description?: string | null; is_active?: boolean; order_index?: number }) {
   const response = await api.post('/checklists/safety-rules', data);
   return response.data;
 }
 
-export async function updateSafetyRule(id: string, data: Partial<{ name: string; code: string; description: string; is_active: boolean; order_index: number }>) {
+export async function updateSafetyRule(id: string, data: Partial<{ name: string; code: string; description: string | null; is_active: boolean; order_index: number }>) {
   const response = await api.put(`/checklists/safety-rules/${id}`, data);
   return response.data;
 }

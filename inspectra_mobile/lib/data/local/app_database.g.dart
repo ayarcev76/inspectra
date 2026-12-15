@@ -1632,6 +1632,16 @@ class $CachedInspectionsTable extends CachedInspections
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _userIdMeta = const VerificationMeta('userId');
+  @override
+  late final GeneratedColumn<String> userId = GeneratedColumn<String>(
+    'user_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
   static const VerificationMeta _inspectionNoMeta = const VerificationMeta(
     'inspectionNo',
   );
@@ -1796,6 +1806,7 @@ class $CachedInspectionsTable extends CachedInspections
   @override
   List<GeneratedColumn> get $columns => [
     id,
+    userId,
     inspectionNo,
     enterpriseId,
     departmentId,
@@ -1828,6 +1839,12 @@ class $CachedInspectionsTable extends CachedInspections
       context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
     } else if (isInserting) {
       context.missing(_idMeta);
+    }
+    if (data.containsKey('user_id')) {
+      context.handle(
+        _userIdMeta,
+        userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta),
+      );
     }
     if (data.containsKey('inspection_no')) {
       context.handle(
@@ -1961,6 +1978,10 @@ class $CachedInspectionsTable extends CachedInspections
         DriftSqlType.string,
         data['${effectivePrefix}id'],
       )!,
+      userId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}user_id'],
+      )!,
       inspectionNo: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}inspection_no'],
@@ -2033,6 +2054,9 @@ class $CachedInspectionsTable extends CachedInspections
 class CachedInspection extends DataClass
     implements Insertable<CachedInspection> {
   final String id;
+
+  /// Владелец локальной записи (ID пользователя) — изоляция данных.
+  final String userId;
   final String? inspectionNo;
   final String enterpriseId;
   final String? departmentId;
@@ -2052,6 +2076,7 @@ class CachedInspection extends DataClass
   final DateTime updatedAt;
   const CachedInspection({
     required this.id,
+    required this.userId,
     this.inspectionNo,
     required this.enterpriseId,
     this.departmentId,
@@ -2072,6 +2097,7 @@ class CachedInspection extends DataClass
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
     map['id'] = Variable<String>(id);
+    map['user_id'] = Variable<String>(userId);
     if (!nullToAbsent || inspectionNo != null) {
       map['inspection_no'] = Variable<String>(inspectionNo);
     }
@@ -2111,6 +2137,7 @@ class CachedInspection extends DataClass
   CachedInspectionsCompanion toCompanion(bool nullToAbsent) {
     return CachedInspectionsCompanion(
       id: Value(id),
+      userId: Value(userId),
       inspectionNo: inspectionNo == null && nullToAbsent
           ? const Value.absent()
           : Value(inspectionNo),
@@ -2154,6 +2181,7 @@ class CachedInspection extends DataClass
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return CachedInspection(
       id: serializer.fromJson<String>(json['id']),
+      userId: serializer.fromJson<String>(json['userId']),
       inspectionNo: serializer.fromJson<String?>(json['inspectionNo']),
       enterpriseId: serializer.fromJson<String>(json['enterpriseId']),
       departmentId: serializer.fromJson<String?>(json['departmentId']),
@@ -2180,6 +2208,7 @@ class CachedInspection extends DataClass
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return <String, dynamic>{
       'id': serializer.toJson<String>(id),
+      'userId': serializer.toJson<String>(userId),
       'inspectionNo': serializer.toJson<String?>(inspectionNo),
       'enterpriseId': serializer.toJson<String>(enterpriseId),
       'departmentId': serializer.toJson<String?>(departmentId),
@@ -2200,6 +2229,7 @@ class CachedInspection extends DataClass
 
   CachedInspection copyWith({
     String? id,
+    String? userId,
     Value<String?> inspectionNo = const Value.absent(),
     String? enterpriseId,
     Value<String?> departmentId = const Value.absent(),
@@ -2217,6 +2247,7 @@ class CachedInspection extends DataClass
     DateTime? updatedAt,
   }) => CachedInspection(
     id: id ?? this.id,
+    userId: userId ?? this.userId,
     inspectionNo: inspectionNo.present ? inspectionNo.value : this.inspectionNo,
     enterpriseId: enterpriseId ?? this.enterpriseId,
     departmentId: departmentId.present ? departmentId.value : this.departmentId,
@@ -2238,6 +2269,7 @@ class CachedInspection extends DataClass
   CachedInspection copyWithCompanion(CachedInspectionsCompanion data) {
     return CachedInspection(
       id: data.id.present ? data.id.value : this.id,
+      userId: data.userId.present ? data.userId.value : this.userId,
       inspectionNo: data.inspectionNo.present
           ? data.inspectionNo.value
           : this.inspectionNo,
@@ -2274,6 +2306,7 @@ class CachedInspection extends DataClass
   String toString() {
     return (StringBuffer('CachedInspection(')
           ..write('id: $id, ')
+          ..write('userId: $userId, ')
           ..write('inspectionNo: $inspectionNo, ')
           ..write('enterpriseId: $enterpriseId, ')
           ..write('departmentId: $departmentId, ')
@@ -2296,6 +2329,7 @@ class CachedInspection extends DataClass
   @override
   int get hashCode => Object.hash(
     id,
+    userId,
     inspectionNo,
     enterpriseId,
     departmentId,
@@ -2317,6 +2351,7 @@ class CachedInspection extends DataClass
       identical(this, other) ||
       (other is CachedInspection &&
           other.id == this.id &&
+          other.userId == this.userId &&
           other.inspectionNo == this.inspectionNo &&
           other.enterpriseId == this.enterpriseId &&
           other.departmentId == this.departmentId &&
@@ -2336,6 +2371,7 @@ class CachedInspection extends DataClass
 
 class CachedInspectionsCompanion extends UpdateCompanion<CachedInspection> {
   final Value<String> id;
+  final Value<String> userId;
   final Value<String?> inspectionNo;
   final Value<String> enterpriseId;
   final Value<String?> departmentId;
@@ -2354,6 +2390,7 @@ class CachedInspectionsCompanion extends UpdateCompanion<CachedInspection> {
   final Value<int> rowid;
   const CachedInspectionsCompanion({
     this.id = const Value.absent(),
+    this.userId = const Value.absent(),
     this.inspectionNo = const Value.absent(),
     this.enterpriseId = const Value.absent(),
     this.departmentId = const Value.absent(),
@@ -2373,6 +2410,7 @@ class CachedInspectionsCompanion extends UpdateCompanion<CachedInspection> {
   });
   CachedInspectionsCompanion.insert({
     required String id,
+    this.userId = const Value.absent(),
     this.inspectionNo = const Value.absent(),
     required String enterpriseId,
     this.departmentId = const Value.absent(),
@@ -2396,6 +2434,7 @@ class CachedInspectionsCompanion extends UpdateCompanion<CachedInspection> {
        updatedAt = Value(updatedAt);
   static Insertable<CachedInspection> custom({
     Expression<String>? id,
+    Expression<String>? userId,
     Expression<String>? inspectionNo,
     Expression<String>? enterpriseId,
     Expression<String>? departmentId,
@@ -2415,6 +2454,7 @@ class CachedInspectionsCompanion extends UpdateCompanion<CachedInspection> {
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
+      if (userId != null) 'user_id': userId,
       if (inspectionNo != null) 'inspection_no': inspectionNo,
       if (enterpriseId != null) 'enterprise_id': enterpriseId,
       if (departmentId != null) 'department_id': departmentId,
@@ -2438,6 +2478,7 @@ class CachedInspectionsCompanion extends UpdateCompanion<CachedInspection> {
 
   CachedInspectionsCompanion copyWith({
     Value<String>? id,
+    Value<String>? userId,
     Value<String?>? inspectionNo,
     Value<String>? enterpriseId,
     Value<String?>? departmentId,
@@ -2457,6 +2498,7 @@ class CachedInspectionsCompanion extends UpdateCompanion<CachedInspection> {
   }) {
     return CachedInspectionsCompanion(
       id: id ?? this.id,
+      userId: userId ?? this.userId,
       inspectionNo: inspectionNo ?? this.inspectionNo,
       enterpriseId: enterpriseId ?? this.enterpriseId,
       departmentId: departmentId ?? this.departmentId,
@@ -2481,6 +2523,9 @@ class CachedInspectionsCompanion extends UpdateCompanion<CachedInspection> {
     final map = <String, Expression>{};
     if (id.present) {
       map['id'] = Variable<String>(id.value);
+    }
+    if (userId.present) {
+      map['user_id'] = Variable<String>(userId.value);
     }
     if (inspectionNo.present) {
       map['inspection_no'] = Variable<String>(inspectionNo.value);
@@ -2537,6 +2582,7 @@ class CachedInspectionsCompanion extends UpdateCompanion<CachedInspection> {
   String toString() {
     return (StringBuffer('CachedInspectionsCompanion(')
           ..write('id: $id, ')
+          ..write('userId: $userId, ')
           ..write('inspectionNo: $inspectionNo, ')
           ..write('enterpriseId: $enterpriseId, ')
           ..write('departmentId: $departmentId, ')
@@ -2572,6 +2618,16 @@ class $CachedChecklistsTable extends CachedChecklists
     false,
     type: DriftSqlType.string,
     requiredDuringInsert: true,
+  );
+  static const VerificationMeta _userIdMeta = const VerificationMeta('userId');
+  @override
+  late final GeneratedColumn<String> userId = GeneratedColumn<String>(
+    'user_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
   );
   static const VerificationMeta _inspectionIdMeta = const VerificationMeta(
     'inspectionId',
@@ -2630,6 +2686,7 @@ class $CachedChecklistsTable extends CachedChecklists
   @override
   List<GeneratedColumn> get $columns => [
     id,
+    userId,
     inspectionId,
     checklistTypeCode,
     checklistName,
@@ -2652,6 +2709,12 @@ class $CachedChecklistsTable extends CachedChecklists
       context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
     } else if (isInserting) {
       context.missing(_idMeta);
+    }
+    if (data.containsKey('user_id')) {
+      context.handle(
+        _userIdMeta,
+        userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta),
+      );
     }
     if (data.containsKey('inspection_id')) {
       context.handle(
@@ -2711,6 +2774,10 @@ class $CachedChecklistsTable extends CachedChecklists
         DriftSqlType.string,
         data['${effectivePrefix}id'],
       )!,
+      userId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}user_id'],
+      )!,
       inspectionId: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}inspection_id'],
@@ -2742,6 +2809,7 @@ class $CachedChecklistsTable extends CachedChecklists
 
 class CachedChecklist extends DataClass implements Insertable<CachedChecklist> {
   final String id;
+  final String userId;
   final String inspectionId;
   final String checklistTypeCode;
   final String? checklistName;
@@ -2749,6 +2817,7 @@ class CachedChecklist extends DataClass implements Insertable<CachedChecklist> {
   final DateTime updatedAt;
   const CachedChecklist({
     required this.id,
+    required this.userId,
     required this.inspectionId,
     required this.checklistTypeCode,
     this.checklistName,
@@ -2759,6 +2828,7 @@ class CachedChecklist extends DataClass implements Insertable<CachedChecklist> {
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
     map['id'] = Variable<String>(id);
+    map['user_id'] = Variable<String>(userId);
     map['inspection_id'] = Variable<String>(inspectionId);
     map['checklist_type_code'] = Variable<String>(checklistTypeCode);
     if (!nullToAbsent || checklistName != null) {
@@ -2774,6 +2844,7 @@ class CachedChecklist extends DataClass implements Insertable<CachedChecklist> {
   CachedChecklistsCompanion toCompanion(bool nullToAbsent) {
     return CachedChecklistsCompanion(
       id: Value(id),
+      userId: Value(userId),
       inspectionId: Value(inspectionId),
       checklistTypeCode: Value(checklistTypeCode),
       checklistName: checklistName == null && nullToAbsent
@@ -2793,6 +2864,7 @@ class CachedChecklist extends DataClass implements Insertable<CachedChecklist> {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return CachedChecklist(
       id: serializer.fromJson<String>(json['id']),
+      userId: serializer.fromJson<String>(json['userId']),
       inspectionId: serializer.fromJson<String>(json['inspectionId']),
       checklistTypeCode: serializer.fromJson<String>(json['checklistTypeCode']),
       checklistName: serializer.fromJson<String?>(json['checklistName']),
@@ -2805,6 +2877,7 @@ class CachedChecklist extends DataClass implements Insertable<CachedChecklist> {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return <String, dynamic>{
       'id': serializer.toJson<String>(id),
+      'userId': serializer.toJson<String>(userId),
       'inspectionId': serializer.toJson<String>(inspectionId),
       'checklistTypeCode': serializer.toJson<String>(checklistTypeCode),
       'checklistName': serializer.toJson<String?>(checklistName),
@@ -2815,6 +2888,7 @@ class CachedChecklist extends DataClass implements Insertable<CachedChecklist> {
 
   CachedChecklist copyWith({
     String? id,
+    String? userId,
     String? inspectionId,
     String? checklistTypeCode,
     Value<String?> checklistName = const Value.absent(),
@@ -2822,6 +2896,7 @@ class CachedChecklist extends DataClass implements Insertable<CachedChecklist> {
     DateTime? updatedAt,
   }) => CachedChecklist(
     id: id ?? this.id,
+    userId: userId ?? this.userId,
     inspectionId: inspectionId ?? this.inspectionId,
     checklistTypeCode: checklistTypeCode ?? this.checklistTypeCode,
     checklistName: checklistName.present
@@ -2833,6 +2908,7 @@ class CachedChecklist extends DataClass implements Insertable<CachedChecklist> {
   CachedChecklist copyWithCompanion(CachedChecklistsCompanion data) {
     return CachedChecklist(
       id: data.id.present ? data.id.value : this.id,
+      userId: data.userId.present ? data.userId.value : this.userId,
       inspectionId: data.inspectionId.present
           ? data.inspectionId.value
           : this.inspectionId,
@@ -2851,6 +2927,7 @@ class CachedChecklist extends DataClass implements Insertable<CachedChecklist> {
   String toString() {
     return (StringBuffer('CachedChecklist(')
           ..write('id: $id, ')
+          ..write('userId: $userId, ')
           ..write('inspectionId: $inspectionId, ')
           ..write('checklistTypeCode: $checklistTypeCode, ')
           ..write('checklistName: $checklistName, ')
@@ -2863,6 +2940,7 @@ class CachedChecklist extends DataClass implements Insertable<CachedChecklist> {
   @override
   int get hashCode => Object.hash(
     id,
+    userId,
     inspectionId,
     checklistTypeCode,
     checklistName,
@@ -2874,6 +2952,7 @@ class CachedChecklist extends DataClass implements Insertable<CachedChecklist> {
       identical(this, other) ||
       (other is CachedChecklist &&
           other.id == this.id &&
+          other.userId == this.userId &&
           other.inspectionId == this.inspectionId &&
           other.checklistTypeCode == this.checklistTypeCode &&
           other.checklistName == this.checklistName &&
@@ -2883,6 +2962,7 @@ class CachedChecklist extends DataClass implements Insertable<CachedChecklist> {
 
 class CachedChecklistsCompanion extends UpdateCompanion<CachedChecklist> {
   final Value<String> id;
+  final Value<String> userId;
   final Value<String> inspectionId;
   final Value<String> checklistTypeCode;
   final Value<String?> checklistName;
@@ -2891,6 +2971,7 @@ class CachedChecklistsCompanion extends UpdateCompanion<CachedChecklist> {
   final Value<int> rowid;
   const CachedChecklistsCompanion({
     this.id = const Value.absent(),
+    this.userId = const Value.absent(),
     this.inspectionId = const Value.absent(),
     this.checklistTypeCode = const Value.absent(),
     this.checklistName = const Value.absent(),
@@ -2900,6 +2981,7 @@ class CachedChecklistsCompanion extends UpdateCompanion<CachedChecklist> {
   });
   CachedChecklistsCompanion.insert({
     required String id,
+    this.userId = const Value.absent(),
     required String inspectionId,
     required String checklistTypeCode,
     this.checklistName = const Value.absent(),
@@ -2912,6 +2994,7 @@ class CachedChecklistsCompanion extends UpdateCompanion<CachedChecklist> {
        updatedAt = Value(updatedAt);
   static Insertable<CachedChecklist> custom({
     Expression<String>? id,
+    Expression<String>? userId,
     Expression<String>? inspectionId,
     Expression<String>? checklistTypeCode,
     Expression<String>? checklistName,
@@ -2921,6 +3004,7 @@ class CachedChecklistsCompanion extends UpdateCompanion<CachedChecklist> {
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
+      if (userId != null) 'user_id': userId,
       if (inspectionId != null) 'inspection_id': inspectionId,
       if (checklistTypeCode != null) 'checklist_type_code': checklistTypeCode,
       if (checklistName != null) 'checklist_name': checklistName,
@@ -2932,6 +3016,7 @@ class CachedChecklistsCompanion extends UpdateCompanion<CachedChecklist> {
 
   CachedChecklistsCompanion copyWith({
     Value<String>? id,
+    Value<String>? userId,
     Value<String>? inspectionId,
     Value<String>? checklistTypeCode,
     Value<String?>? checklistName,
@@ -2941,6 +3026,7 @@ class CachedChecklistsCompanion extends UpdateCompanion<CachedChecklist> {
   }) {
     return CachedChecklistsCompanion(
       id: id ?? this.id,
+      userId: userId ?? this.userId,
       inspectionId: inspectionId ?? this.inspectionId,
       checklistTypeCode: checklistTypeCode ?? this.checklistTypeCode,
       checklistName: checklistName ?? this.checklistName,
@@ -2955,6 +3041,9 @@ class CachedChecklistsCompanion extends UpdateCompanion<CachedChecklist> {
     final map = <String, Expression>{};
     if (id.present) {
       map['id'] = Variable<String>(id.value);
+    }
+    if (userId.present) {
+      map['user_id'] = Variable<String>(userId.value);
     }
     if (inspectionId.present) {
       map['inspection_id'] = Variable<String>(inspectionId.value);
@@ -2981,6 +3070,7 @@ class CachedChecklistsCompanion extends UpdateCompanion<CachedChecklist> {
   String toString() {
     return (StringBuffer('CachedChecklistsCompanion(')
           ..write('id: $id, ')
+          ..write('userId: $userId, ')
           ..write('inspectionId: $inspectionId, ')
           ..write('checklistTypeCode: $checklistTypeCode, ')
           ..write('checklistName: $checklistName, ')
@@ -3009,6 +3099,16 @@ class $CachedQuestionsTable extends CachedQuestions
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _userIdMeta = const VerificationMeta('userId');
+  @override
+  late final GeneratedColumn<String> userId = GeneratedColumn<String>(
+    'user_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
   static const VerificationMeta _payloadJsonMeta = const VerificationMeta(
     'payloadJson',
   );
@@ -3032,7 +3132,12 @@ class $CachedQuestionsTable extends CachedQuestions
     requiredDuringInsert: true,
   );
   @override
-  List<GeneratedColumn> get $columns => [checklistId, payloadJson, updatedAt];
+  List<GeneratedColumn> get $columns => [
+    checklistId,
+    userId,
+    payloadJson,
+    updatedAt,
+  ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -3055,6 +3160,12 @@ class $CachedQuestionsTable extends CachedQuestions
       );
     } else if (isInserting) {
       context.missing(_checklistIdMeta);
+    }
+    if (data.containsKey('user_id')) {
+      context.handle(
+        _userIdMeta,
+        userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta),
+      );
     }
     if (data.containsKey('payload_json')) {
       context.handle(
@@ -3088,6 +3199,10 @@ class $CachedQuestionsTable extends CachedQuestions
         DriftSqlType.string,
         data['${effectivePrefix}checklist_id'],
       )!,
+      userId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}user_id'],
+      )!,
       payloadJson: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}payload_json'],
@@ -3107,10 +3222,12 @@ class $CachedQuestionsTable extends CachedQuestions
 
 class CachedQuestion extends DataClass implements Insertable<CachedQuestion> {
   final String checklistId;
+  final String userId;
   final String payloadJson;
   final DateTime updatedAt;
   const CachedQuestion({
     required this.checklistId,
+    required this.userId,
     required this.payloadJson,
     required this.updatedAt,
   });
@@ -3118,6 +3235,7 @@ class CachedQuestion extends DataClass implements Insertable<CachedQuestion> {
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
     map['checklist_id'] = Variable<String>(checklistId);
+    map['user_id'] = Variable<String>(userId);
     map['payload_json'] = Variable<String>(payloadJson);
     map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
@@ -3126,6 +3244,7 @@ class CachedQuestion extends DataClass implements Insertable<CachedQuestion> {
   CachedQuestionsCompanion toCompanion(bool nullToAbsent) {
     return CachedQuestionsCompanion(
       checklistId: Value(checklistId),
+      userId: Value(userId),
       payloadJson: Value(payloadJson),
       updatedAt: Value(updatedAt),
     );
@@ -3138,6 +3257,7 @@ class CachedQuestion extends DataClass implements Insertable<CachedQuestion> {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return CachedQuestion(
       checklistId: serializer.fromJson<String>(json['checklistId']),
+      userId: serializer.fromJson<String>(json['userId']),
       payloadJson: serializer.fromJson<String>(json['payloadJson']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
@@ -3147,6 +3267,7 @@ class CachedQuestion extends DataClass implements Insertable<CachedQuestion> {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return <String, dynamic>{
       'checklistId': serializer.toJson<String>(checklistId),
+      'userId': serializer.toJson<String>(userId),
       'payloadJson': serializer.toJson<String>(payloadJson),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
@@ -3154,10 +3275,12 @@ class CachedQuestion extends DataClass implements Insertable<CachedQuestion> {
 
   CachedQuestion copyWith({
     String? checklistId,
+    String? userId,
     String? payloadJson,
     DateTime? updatedAt,
   }) => CachedQuestion(
     checklistId: checklistId ?? this.checklistId,
+    userId: userId ?? this.userId,
     payloadJson: payloadJson ?? this.payloadJson,
     updatedAt: updatedAt ?? this.updatedAt,
   );
@@ -3166,6 +3289,7 @@ class CachedQuestion extends DataClass implements Insertable<CachedQuestion> {
       checklistId: data.checklistId.present
           ? data.checklistId.value
           : this.checklistId,
+      userId: data.userId.present ? data.userId.value : this.userId,
       payloadJson: data.payloadJson.present
           ? data.payloadJson.value
           : this.payloadJson,
@@ -3177,6 +3301,7 @@ class CachedQuestion extends DataClass implements Insertable<CachedQuestion> {
   String toString() {
     return (StringBuffer('CachedQuestion(')
           ..write('checklistId: $checklistId, ')
+          ..write('userId: $userId, ')
           ..write('payloadJson: $payloadJson, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
@@ -3184,29 +3309,33 @@ class CachedQuestion extends DataClass implements Insertable<CachedQuestion> {
   }
 
   @override
-  int get hashCode => Object.hash(checklistId, payloadJson, updatedAt);
+  int get hashCode => Object.hash(checklistId, userId, payloadJson, updatedAt);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is CachedQuestion &&
           other.checklistId == this.checklistId &&
+          other.userId == this.userId &&
           other.payloadJson == this.payloadJson &&
           other.updatedAt == this.updatedAt);
 }
 
 class CachedQuestionsCompanion extends UpdateCompanion<CachedQuestion> {
   final Value<String> checklistId;
+  final Value<String> userId;
   final Value<String> payloadJson;
   final Value<DateTime> updatedAt;
   final Value<int> rowid;
   const CachedQuestionsCompanion({
     this.checklistId = const Value.absent(),
+    this.userId = const Value.absent(),
     this.payloadJson = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   CachedQuestionsCompanion.insert({
     required String checklistId,
+    this.userId = const Value.absent(),
     required String payloadJson,
     required DateTime updatedAt,
     this.rowid = const Value.absent(),
@@ -3215,12 +3344,14 @@ class CachedQuestionsCompanion extends UpdateCompanion<CachedQuestion> {
        updatedAt = Value(updatedAt);
   static Insertable<CachedQuestion> custom({
     Expression<String>? checklistId,
+    Expression<String>? userId,
     Expression<String>? payloadJson,
     Expression<DateTime>? updatedAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
       if (checklistId != null) 'checklist_id': checklistId,
+      if (userId != null) 'user_id': userId,
       if (payloadJson != null) 'payload_json': payloadJson,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (rowid != null) 'rowid': rowid,
@@ -3229,12 +3360,14 @@ class CachedQuestionsCompanion extends UpdateCompanion<CachedQuestion> {
 
   CachedQuestionsCompanion copyWith({
     Value<String>? checklistId,
+    Value<String>? userId,
     Value<String>? payloadJson,
     Value<DateTime>? updatedAt,
     Value<int>? rowid,
   }) {
     return CachedQuestionsCompanion(
       checklistId: checklistId ?? this.checklistId,
+      userId: userId ?? this.userId,
       payloadJson: payloadJson ?? this.payloadJson,
       updatedAt: updatedAt ?? this.updatedAt,
       rowid: rowid ?? this.rowid,
@@ -3246,6 +3379,9 @@ class CachedQuestionsCompanion extends UpdateCompanion<CachedQuestion> {
     final map = <String, Expression>{};
     if (checklistId.present) {
       map['checklist_id'] = Variable<String>(checklistId.value);
+    }
+    if (userId.present) {
+      map['user_id'] = Variable<String>(userId.value);
     }
     if (payloadJson.present) {
       map['payload_json'] = Variable<String>(payloadJson.value);
@@ -3263,6 +3399,7 @@ class CachedQuestionsCompanion extends UpdateCompanion<CachedQuestion> {
   String toString() {
     return (StringBuffer('CachedQuestionsCompanion(')
           ..write('checklistId: $checklistId, ')
+          ..write('userId: $userId, ')
           ..write('payloadJson: $payloadJson, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('rowid: $rowid')
@@ -3287,6 +3424,16 @@ class $LocalAnswersTable extends LocalAnswers
     false,
     type: DriftSqlType.string,
     requiredDuringInsert: true,
+  );
+  static const VerificationMeta _userIdMeta = const VerificationMeta('userId');
+  @override
+  late final GeneratedColumn<String> userId = GeneratedColumn<String>(
+    'user_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
   );
   static const VerificationMeta _inspectionChecklistIdMeta =
       const VerificationMeta('inspectionChecklistId');
@@ -3413,9 +3560,22 @@ class $LocalAnswersTable extends LocalAnswers
     type: DriftSqlType.dateTime,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _serverUpdatedAtMeta = const VerificationMeta(
+    'serverUpdatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> serverUpdatedAt =
+      GeneratedColumn<DateTime>(
+        'server_updated_at',
+        aliasedName,
+        true,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: false,
+      );
   @override
   List<GeneratedColumn> get $columns => [
     localId,
+    userId,
     inspectionChecklistId,
     checklistItemId,
     status,
@@ -3427,6 +3587,7 @@ class $LocalAnswersTable extends LocalAnswers
     syncedAt,
     dirty,
     updatedAt,
+    serverUpdatedAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -3447,6 +3608,12 @@ class $LocalAnswersTable extends LocalAnswers
       );
     } else if (isInserting) {
       context.missing(_localIdMeta);
+    }
+    if (data.containsKey('user_id')) {
+      context.handle(
+        _userIdMeta,
+        userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta),
+      );
     }
     if (data.containsKey('inspection_checklist_id')) {
       context.handle(
@@ -3531,6 +3698,15 @@ class $LocalAnswersTable extends LocalAnswers
     } else if (isInserting) {
       context.missing(_updatedAtMeta);
     }
+    if (data.containsKey('server_updated_at')) {
+      context.handle(
+        _serverUpdatedAtMeta,
+        serverUpdatedAt.isAcceptableOrUnknown(
+          data['server_updated_at']!,
+          _serverUpdatedAtMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -3543,6 +3719,10 @@ class $LocalAnswersTable extends LocalAnswers
       localId: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}local_id'],
+      )!,
+      userId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}user_id'],
       )!,
       inspectionChecklistId: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -3588,6 +3768,10 @@ class $LocalAnswersTable extends LocalAnswers
         DriftSqlType.dateTime,
         data['${effectivePrefix}updated_at'],
       )!,
+      serverUpdatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}server_updated_at'],
+      ),
     );
   }
 
@@ -3598,8 +3782,9 @@ class $LocalAnswersTable extends LocalAnswers
 }
 
 class LocalAnswer extends DataClass implements Insertable<LocalAnswer> {
-  /// Локальный идентификатор (uuid).
+  /// Локальный идентификатор (uuid). Он же `client_answer_id` для сервера.
   final String localId;
+  final String userId;
   final String inspectionChecklistId;
   final String checklistItemId;
   final String status;
@@ -3614,9 +3799,17 @@ class LocalAnswer extends DataClass implements Insertable<LocalAnswer> {
 
   /// `true` — есть несинхронизированные изменения.
   final bool dirty;
+
+  /// Время последней правки ответа на устройстве (UTC) — уходит на сервер
+  /// как `client_updated_at`.
   final DateTime updatedAt;
+
+  /// Известная версия серверного ответа (`updated_at`) — база для
+  /// оптимистической блокировки при синхронизации.
+  final DateTime? serverUpdatedAt;
   const LocalAnswer({
     required this.localId,
+    required this.userId,
     required this.inspectionChecklistId,
     required this.checklistItemId,
     required this.status,
@@ -3628,11 +3821,13 @@ class LocalAnswer extends DataClass implements Insertable<LocalAnswer> {
     this.syncedAt,
     required this.dirty,
     required this.updatedAt,
+    this.serverUpdatedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
     map['local_id'] = Variable<String>(localId);
+    map['user_id'] = Variable<String>(userId);
     map['inspection_checklist_id'] = Variable<String>(inspectionChecklistId);
     map['checklist_item_id'] = Variable<String>(checklistItemId);
     map['status'] = Variable<String>(status);
@@ -3654,12 +3849,16 @@ class LocalAnswer extends DataClass implements Insertable<LocalAnswer> {
     }
     map['dirty'] = Variable<bool>(dirty);
     map['updated_at'] = Variable<DateTime>(updatedAt);
+    if (!nullToAbsent || serverUpdatedAt != null) {
+      map['server_updated_at'] = Variable<DateTime>(serverUpdatedAt);
+    }
     return map;
   }
 
   LocalAnswersCompanion toCompanion(bool nullToAbsent) {
     return LocalAnswersCompanion(
       localId: Value(localId),
+      userId: Value(userId),
       inspectionChecklistId: Value(inspectionChecklistId),
       checklistItemId: Value(checklistItemId),
       status: Value(status),
@@ -3681,6 +3880,9 @@ class LocalAnswer extends DataClass implements Insertable<LocalAnswer> {
           : Value(syncedAt),
       dirty: Value(dirty),
       updatedAt: Value(updatedAt),
+      serverUpdatedAt: serverUpdatedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(serverUpdatedAt),
     );
   }
 
@@ -3691,6 +3893,7 @@ class LocalAnswer extends DataClass implements Insertable<LocalAnswer> {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return LocalAnswer(
       localId: serializer.fromJson<String>(json['localId']),
+      userId: serializer.fromJson<String>(json['userId']),
       inspectionChecklistId: serializer.fromJson<String>(
         json['inspectionChecklistId'],
       ),
@@ -3704,6 +3907,7 @@ class LocalAnswer extends DataClass implements Insertable<LocalAnswer> {
       syncedAt: serializer.fromJson<DateTime?>(json['syncedAt']),
       dirty: serializer.fromJson<bool>(json['dirty']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+      serverUpdatedAt: serializer.fromJson<DateTime?>(json['serverUpdatedAt']),
     );
   }
   @override
@@ -3711,6 +3915,7 @@ class LocalAnswer extends DataClass implements Insertable<LocalAnswer> {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return <String, dynamic>{
       'localId': serializer.toJson<String>(localId),
+      'userId': serializer.toJson<String>(userId),
       'inspectionChecklistId': serializer.toJson<String>(inspectionChecklistId),
       'checklistItemId': serializer.toJson<String>(checklistItemId),
       'status': serializer.toJson<String>(status),
@@ -3722,11 +3927,13 @@ class LocalAnswer extends DataClass implements Insertable<LocalAnswer> {
       'syncedAt': serializer.toJson<DateTime?>(syncedAt),
       'dirty': serializer.toJson<bool>(dirty),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
+      'serverUpdatedAt': serializer.toJson<DateTime?>(serverUpdatedAt),
     };
   }
 
   LocalAnswer copyWith({
     String? localId,
+    String? userId,
     String? inspectionChecklistId,
     String? checklistItemId,
     String? status,
@@ -3738,8 +3945,10 @@ class LocalAnswer extends DataClass implements Insertable<LocalAnswer> {
     Value<DateTime?> syncedAt = const Value.absent(),
     bool? dirty,
     DateTime? updatedAt,
+    Value<DateTime?> serverUpdatedAt = const Value.absent(),
   }) => LocalAnswer(
     localId: localId ?? this.localId,
+    userId: userId ?? this.userId,
     inspectionChecklistId: inspectionChecklistId ?? this.inspectionChecklistId,
     checklistItemId: checklistItemId ?? this.checklistItemId,
     status: status ?? this.status,
@@ -3753,10 +3962,14 @@ class LocalAnswer extends DataClass implements Insertable<LocalAnswer> {
     syncedAt: syncedAt.present ? syncedAt.value : this.syncedAt,
     dirty: dirty ?? this.dirty,
     updatedAt: updatedAt ?? this.updatedAt,
+    serverUpdatedAt: serverUpdatedAt.present
+        ? serverUpdatedAt.value
+        : this.serverUpdatedAt,
   );
   LocalAnswer copyWithCompanion(LocalAnswersCompanion data) {
     return LocalAnswer(
       localId: data.localId.present ? data.localId.value : this.localId,
+      userId: data.userId.present ? data.userId.value : this.userId,
       inspectionChecklistId: data.inspectionChecklistId.present
           ? data.inspectionChecklistId.value
           : this.inspectionChecklistId,
@@ -3776,6 +3989,9 @@ class LocalAnswer extends DataClass implements Insertable<LocalAnswer> {
       syncedAt: data.syncedAt.present ? data.syncedAt.value : this.syncedAt,
       dirty: data.dirty.present ? data.dirty.value : this.dirty,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      serverUpdatedAt: data.serverUpdatedAt.present
+          ? data.serverUpdatedAt.value
+          : this.serverUpdatedAt,
     );
   }
 
@@ -3783,6 +3999,7 @@ class LocalAnswer extends DataClass implements Insertable<LocalAnswer> {
   String toString() {
     return (StringBuffer('LocalAnswer(')
           ..write('localId: $localId, ')
+          ..write('userId: $userId, ')
           ..write('inspectionChecklistId: $inspectionChecklistId, ')
           ..write('checklistItemId: $checklistItemId, ')
           ..write('status: $status, ')
@@ -3793,7 +4010,8 @@ class LocalAnswer extends DataClass implements Insertable<LocalAnswer> {
           ..write('isOffline: $isOffline, ')
           ..write('syncedAt: $syncedAt, ')
           ..write('dirty: $dirty, ')
-          ..write('updatedAt: $updatedAt')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('serverUpdatedAt: $serverUpdatedAt')
           ..write(')'))
         .toString();
   }
@@ -3801,6 +4019,7 @@ class LocalAnswer extends DataClass implements Insertable<LocalAnswer> {
   @override
   int get hashCode => Object.hash(
     localId,
+    userId,
     inspectionChecklistId,
     checklistItemId,
     status,
@@ -3812,12 +4031,14 @@ class LocalAnswer extends DataClass implements Insertable<LocalAnswer> {
     syncedAt,
     dirty,
     updatedAt,
+    serverUpdatedAt,
   );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is LocalAnswer &&
           other.localId == this.localId &&
+          other.userId == this.userId &&
           other.inspectionChecklistId == this.inspectionChecklistId &&
           other.checklistItemId == this.checklistItemId &&
           other.status == this.status &&
@@ -3828,11 +4049,13 @@ class LocalAnswer extends DataClass implements Insertable<LocalAnswer> {
           other.isOffline == this.isOffline &&
           other.syncedAt == this.syncedAt &&
           other.dirty == this.dirty &&
-          other.updatedAt == this.updatedAt);
+          other.updatedAt == this.updatedAt &&
+          other.serverUpdatedAt == this.serverUpdatedAt);
 }
 
 class LocalAnswersCompanion extends UpdateCompanion<LocalAnswer> {
   final Value<String> localId;
+  final Value<String> userId;
   final Value<String> inspectionChecklistId;
   final Value<String> checklistItemId;
   final Value<String> status;
@@ -3844,9 +4067,11 @@ class LocalAnswersCompanion extends UpdateCompanion<LocalAnswer> {
   final Value<DateTime?> syncedAt;
   final Value<bool> dirty;
   final Value<DateTime> updatedAt;
+  final Value<DateTime?> serverUpdatedAt;
   final Value<int> rowid;
   const LocalAnswersCompanion({
     this.localId = const Value.absent(),
+    this.userId = const Value.absent(),
     this.inspectionChecklistId = const Value.absent(),
     this.checklistItemId = const Value.absent(),
     this.status = const Value.absent(),
@@ -3858,10 +4083,12 @@ class LocalAnswersCompanion extends UpdateCompanion<LocalAnswer> {
     this.syncedAt = const Value.absent(),
     this.dirty = const Value.absent(),
     this.updatedAt = const Value.absent(),
+    this.serverUpdatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   LocalAnswersCompanion.insert({
     required String localId,
+    this.userId = const Value.absent(),
     required String inspectionChecklistId,
     required String checklistItemId,
     required String status,
@@ -3873,6 +4100,7 @@ class LocalAnswersCompanion extends UpdateCompanion<LocalAnswer> {
     this.syncedAt = const Value.absent(),
     this.dirty = const Value.absent(),
     required DateTime updatedAt,
+    this.serverUpdatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : localId = Value(localId),
        inspectionChecklistId = Value(inspectionChecklistId),
@@ -3881,6 +4109,7 @@ class LocalAnswersCompanion extends UpdateCompanion<LocalAnswer> {
        updatedAt = Value(updatedAt);
   static Insertable<LocalAnswer> custom({
     Expression<String>? localId,
+    Expression<String>? userId,
     Expression<String>? inspectionChecklistId,
     Expression<String>? checklistItemId,
     Expression<String>? status,
@@ -3892,10 +4121,12 @@ class LocalAnswersCompanion extends UpdateCompanion<LocalAnswer> {
     Expression<DateTime>? syncedAt,
     Expression<bool>? dirty,
     Expression<DateTime>? updatedAt,
+    Expression<DateTime>? serverUpdatedAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
       if (localId != null) 'local_id': localId,
+      if (userId != null) 'user_id': userId,
       if (inspectionChecklistId != null)
         'inspection_checklist_id': inspectionChecklistId,
       if (checklistItemId != null) 'checklist_item_id': checklistItemId,
@@ -3908,12 +4139,14 @@ class LocalAnswersCompanion extends UpdateCompanion<LocalAnswer> {
       if (syncedAt != null) 'synced_at': syncedAt,
       if (dirty != null) 'dirty': dirty,
       if (updatedAt != null) 'updated_at': updatedAt,
+      if (serverUpdatedAt != null) 'server_updated_at': serverUpdatedAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
 
   LocalAnswersCompanion copyWith({
     Value<String>? localId,
+    Value<String>? userId,
     Value<String>? inspectionChecklistId,
     Value<String>? checklistItemId,
     Value<String>? status,
@@ -3925,10 +4158,12 @@ class LocalAnswersCompanion extends UpdateCompanion<LocalAnswer> {
     Value<DateTime?>? syncedAt,
     Value<bool>? dirty,
     Value<DateTime>? updatedAt,
+    Value<DateTime?>? serverUpdatedAt,
     Value<int>? rowid,
   }) {
     return LocalAnswersCompanion(
       localId: localId ?? this.localId,
+      userId: userId ?? this.userId,
       inspectionChecklistId:
           inspectionChecklistId ?? this.inspectionChecklistId,
       checklistItemId: checklistItemId ?? this.checklistItemId,
@@ -3941,6 +4176,7 @@ class LocalAnswersCompanion extends UpdateCompanion<LocalAnswer> {
       syncedAt: syncedAt ?? this.syncedAt,
       dirty: dirty ?? this.dirty,
       updatedAt: updatedAt ?? this.updatedAt,
+      serverUpdatedAt: serverUpdatedAt ?? this.serverUpdatedAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -3950,6 +4186,9 @@ class LocalAnswersCompanion extends UpdateCompanion<LocalAnswer> {
     final map = <String, Expression>{};
     if (localId.present) {
       map['local_id'] = Variable<String>(localId.value);
+    }
+    if (userId.present) {
+      map['user_id'] = Variable<String>(userId.value);
     }
     if (inspectionChecklistId.present) {
       map['inspection_checklist_id'] = Variable<String>(
@@ -3986,6 +4225,9 @@ class LocalAnswersCompanion extends UpdateCompanion<LocalAnswer> {
     if (updatedAt.present) {
       map['updated_at'] = Variable<DateTime>(updatedAt.value);
     }
+    if (serverUpdatedAt.present) {
+      map['server_updated_at'] = Variable<DateTime>(serverUpdatedAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -3996,6 +4238,7 @@ class LocalAnswersCompanion extends UpdateCompanion<LocalAnswer> {
   String toString() {
     return (StringBuffer('LocalAnswersCompanion(')
           ..write('localId: $localId, ')
+          ..write('userId: $userId, ')
           ..write('inspectionChecklistId: $inspectionChecklistId, ')
           ..write('checklistItemId: $checklistItemId, ')
           ..write('status: $status, ')
@@ -4007,6 +4250,7 @@ class LocalAnswersCompanion extends UpdateCompanion<LocalAnswer> {
           ..write('syncedAt: $syncedAt, ')
           ..write('dirty: $dirty, ')
           ..write('updatedAt: $updatedAt, ')
+          ..write('serverUpdatedAt: $serverUpdatedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -4029,6 +4273,16 @@ class $LocalPhotosTable extends LocalPhotos
     false,
     type: DriftSqlType.string,
     requiredDuringInsert: true,
+  );
+  static const VerificationMeta _userIdMeta = const VerificationMeta('userId');
+  @override
+  late final GeneratedColumn<String> userId = GeneratedColumn<String>(
+    'user_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
   );
   static const VerificationMeta _answerLocalIdMeta = const VerificationMeta(
     'answerLocalId',
@@ -4136,6 +4390,7 @@ class $LocalPhotosTable extends LocalPhotos
   @override
   List<GeneratedColumn> get $columns => [
     localId,
+    userId,
     answerLocalId,
     localPath,
     mimeType,
@@ -4165,6 +4420,12 @@ class $LocalPhotosTable extends LocalPhotos
       );
     } else if (isInserting) {
       context.missing(_localIdMeta);
+    }
+    if (data.containsKey('user_id')) {
+      context.handle(
+        _userIdMeta,
+        userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta),
+      );
     }
     if (data.containsKey('answer_local_id')) {
       context.handle(
@@ -4245,6 +4506,10 @@ class $LocalPhotosTable extends LocalPhotos
         DriftSqlType.string,
         data['${effectivePrefix}local_id'],
       )!,
+      userId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}user_id'],
+      )!,
       answerLocalId: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}answer_local_id'],
@@ -4292,6 +4557,7 @@ class $LocalPhotosTable extends LocalPhotos
 
 class LocalPhoto extends DataClass implements Insertable<LocalPhoto> {
   final String localId;
+  final String userId;
 
   /// Локальный ID ответа (LocalAnswers.localId).
   final String answerLocalId;
@@ -4305,6 +4571,7 @@ class LocalPhoto extends DataClass implements Insertable<LocalPhoto> {
   final DateTime createdAt;
   const LocalPhoto({
     required this.localId,
+    required this.userId,
     required this.answerLocalId,
     required this.localPath,
     this.mimeType,
@@ -4319,6 +4586,7 @@ class LocalPhoto extends DataClass implements Insertable<LocalPhoto> {
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
     map['local_id'] = Variable<String>(localId);
+    map['user_id'] = Variable<String>(userId);
     map['answer_local_id'] = Variable<String>(answerLocalId);
     map['local_path'] = Variable<String>(localPath);
     if (!nullToAbsent || mimeType != null) {
@@ -4344,6 +4612,7 @@ class LocalPhoto extends DataClass implements Insertable<LocalPhoto> {
   LocalPhotosCompanion toCompanion(bool nullToAbsent) {
     return LocalPhotosCompanion(
       localId: Value(localId),
+      userId: Value(userId),
       answerLocalId: Value(answerLocalId),
       localPath: Value(localPath),
       mimeType: mimeType == null && nullToAbsent
@@ -4373,6 +4642,7 @@ class LocalPhoto extends DataClass implements Insertable<LocalPhoto> {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return LocalPhoto(
       localId: serializer.fromJson<String>(json['localId']),
+      userId: serializer.fromJson<String>(json['userId']),
       answerLocalId: serializer.fromJson<String>(json['answerLocalId']),
       localPath: serializer.fromJson<String>(json['localPath']),
       mimeType: serializer.fromJson<String?>(json['mimeType']),
@@ -4389,6 +4659,7 @@ class LocalPhoto extends DataClass implements Insertable<LocalPhoto> {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return <String, dynamic>{
       'localId': serializer.toJson<String>(localId),
+      'userId': serializer.toJson<String>(userId),
       'answerLocalId': serializer.toJson<String>(answerLocalId),
       'localPath': serializer.toJson<String>(localPath),
       'mimeType': serializer.toJson<String?>(mimeType),
@@ -4403,6 +4674,7 @@ class LocalPhoto extends DataClass implements Insertable<LocalPhoto> {
 
   LocalPhoto copyWith({
     String? localId,
+    String? userId,
     String? answerLocalId,
     String? localPath,
     Value<String?> mimeType = const Value.absent(),
@@ -4414,6 +4686,7 @@ class LocalPhoto extends DataClass implements Insertable<LocalPhoto> {
     DateTime? createdAt,
   }) => LocalPhoto(
     localId: localId ?? this.localId,
+    userId: userId ?? this.userId,
     answerLocalId: answerLocalId ?? this.answerLocalId,
     localPath: localPath ?? this.localPath,
     mimeType: mimeType.present ? mimeType.value : this.mimeType,
@@ -4429,6 +4702,7 @@ class LocalPhoto extends DataClass implements Insertable<LocalPhoto> {
   LocalPhoto copyWithCompanion(LocalPhotosCompanion data) {
     return LocalPhoto(
       localId: data.localId.present ? data.localId.value : this.localId,
+      userId: data.userId.present ? data.userId.value : this.userId,
       answerLocalId: data.answerLocalId.present
           ? data.answerLocalId.value
           : this.answerLocalId,
@@ -4449,6 +4723,7 @@ class LocalPhoto extends DataClass implements Insertable<LocalPhoto> {
   String toString() {
     return (StringBuffer('LocalPhoto(')
           ..write('localId: $localId, ')
+          ..write('userId: $userId, ')
           ..write('answerLocalId: $answerLocalId, ')
           ..write('localPath: $localPath, ')
           ..write('mimeType: $mimeType, ')
@@ -4465,6 +4740,7 @@ class LocalPhoto extends DataClass implements Insertable<LocalPhoto> {
   @override
   int get hashCode => Object.hash(
     localId,
+    userId,
     answerLocalId,
     localPath,
     mimeType,
@@ -4480,6 +4756,7 @@ class LocalPhoto extends DataClass implements Insertable<LocalPhoto> {
       identical(this, other) ||
       (other is LocalPhoto &&
           other.localId == this.localId &&
+          other.userId == this.userId &&
           other.answerLocalId == this.answerLocalId &&
           other.localPath == this.localPath &&
           other.mimeType == this.mimeType &&
@@ -4493,6 +4770,7 @@ class LocalPhoto extends DataClass implements Insertable<LocalPhoto> {
 
 class LocalPhotosCompanion extends UpdateCompanion<LocalPhoto> {
   final Value<String> localId;
+  final Value<String> userId;
   final Value<String> answerLocalId;
   final Value<String> localPath;
   final Value<String?> mimeType;
@@ -4505,6 +4783,7 @@ class LocalPhotosCompanion extends UpdateCompanion<LocalPhoto> {
   final Value<int> rowid;
   const LocalPhotosCompanion({
     this.localId = const Value.absent(),
+    this.userId = const Value.absent(),
     this.answerLocalId = const Value.absent(),
     this.localPath = const Value.absent(),
     this.mimeType = const Value.absent(),
@@ -4518,6 +4797,7 @@ class LocalPhotosCompanion extends UpdateCompanion<LocalPhoto> {
   });
   LocalPhotosCompanion.insert({
     required String localId,
+    this.userId = const Value.absent(),
     required String answerLocalId,
     required String localPath,
     this.mimeType = const Value.absent(),
@@ -4534,6 +4814,7 @@ class LocalPhotosCompanion extends UpdateCompanion<LocalPhoto> {
        createdAt = Value(createdAt);
   static Insertable<LocalPhoto> custom({
     Expression<String>? localId,
+    Expression<String>? userId,
     Expression<String>? answerLocalId,
     Expression<String>? localPath,
     Expression<String>? mimeType,
@@ -4547,6 +4828,7 @@ class LocalPhotosCompanion extends UpdateCompanion<LocalPhoto> {
   }) {
     return RawValuesInsertable({
       if (localId != null) 'local_id': localId,
+      if (userId != null) 'user_id': userId,
       if (answerLocalId != null) 'answer_local_id': answerLocalId,
       if (localPath != null) 'local_path': localPath,
       if (mimeType != null) 'mime_type': mimeType,
@@ -4562,6 +4844,7 @@ class LocalPhotosCompanion extends UpdateCompanion<LocalPhoto> {
 
   LocalPhotosCompanion copyWith({
     Value<String>? localId,
+    Value<String>? userId,
     Value<String>? answerLocalId,
     Value<String>? localPath,
     Value<String?>? mimeType,
@@ -4575,6 +4858,7 @@ class LocalPhotosCompanion extends UpdateCompanion<LocalPhoto> {
   }) {
     return LocalPhotosCompanion(
       localId: localId ?? this.localId,
+      userId: userId ?? this.userId,
       answerLocalId: answerLocalId ?? this.answerLocalId,
       localPath: localPath ?? this.localPath,
       mimeType: mimeType ?? this.mimeType,
@@ -4593,6 +4877,9 @@ class LocalPhotosCompanion extends UpdateCompanion<LocalPhoto> {
     final map = <String, Expression>{};
     if (localId.present) {
       map['local_id'] = Variable<String>(localId.value);
+    }
+    if (userId.present) {
+      map['user_id'] = Variable<String>(userId.value);
     }
     if (answerLocalId.present) {
       map['answer_local_id'] = Variable<String>(answerLocalId.value);
@@ -4631,6 +4918,7 @@ class LocalPhotosCompanion extends UpdateCompanion<LocalPhoto> {
   String toString() {
     return (StringBuffer('LocalPhotosCompanion(')
           ..write('localId: $localId, ')
+          ..write('userId: $userId, ')
           ..write('answerLocalId: $answerLocalId, ')
           ..write('localPath: $localPath, ')
           ..write('mimeType: $mimeType, ')
@@ -4664,6 +4952,16 @@ class $SyncQueueTable extends SyncQueue
     defaultConstraints: GeneratedColumn.constraintIsAlways(
       'PRIMARY KEY AUTOINCREMENT',
     ),
+  );
+  static const VerificationMeta _userIdMeta = const VerificationMeta('userId');
+  @override
+  late final GeneratedColumn<String> userId = GeneratedColumn<String>(
+    'user_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
   );
   static const VerificationMeta _entityTypeMeta = const VerificationMeta(
     'entityType',
@@ -4769,6 +5067,7 @@ class $SyncQueueTable extends SyncQueue
   @override
   List<GeneratedColumn> get $columns => [
     id,
+    userId,
     entityType,
     entityId,
     operation,
@@ -4793,6 +5092,12 @@ class $SyncQueueTable extends SyncQueue
     final data = instance.toColumns(true);
     if (data.containsKey('id')) {
       context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('user_id')) {
+      context.handle(
+        _userIdMeta,
+        userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta),
+      );
     }
     if (data.containsKey('entity_type')) {
       context.handle(
@@ -4875,6 +5180,10 @@ class $SyncQueueTable extends SyncQueue
         DriftSqlType.int,
         data['${effectivePrefix}id'],
       )!,
+      userId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}user_id'],
+      )!,
       entityType: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}entity_type'],
@@ -4922,8 +5231,9 @@ class $SyncQueueTable extends SyncQueue
 
 class SyncQueueData extends DataClass implements Insertable<SyncQueueData> {
   final int id;
+  final String userId;
 
-  /// Тип сущности: `inspection`, `answers`, `photo`.
+  /// Тип сущности: `answer`, `photo`, `inspection`.
   final String entityType;
 
   /// Идентификатор сущности (локальный или серверный).
@@ -4935,7 +5245,7 @@ class SyncQueueData extends DataClass implements Insertable<SyncQueueData> {
   /// Сериализованные данные для отправки.
   final String payloadJson;
 
-  /// `pending` | `in_progress` | `done` | `failed`.
+  /// `pending` | `in_progress` | `done` | `failed` | `conflict`.
   final String status;
   final int retryCount;
   final DateTime? nextAttemptAt;
@@ -4943,6 +5253,7 @@ class SyncQueueData extends DataClass implements Insertable<SyncQueueData> {
   final DateTime createdAt;
   const SyncQueueData({
     required this.id,
+    required this.userId,
     required this.entityType,
     required this.entityId,
     required this.operation,
@@ -4957,6 +5268,7 @@ class SyncQueueData extends DataClass implements Insertable<SyncQueueData> {
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
     map['id'] = Variable<int>(id);
+    map['user_id'] = Variable<String>(userId);
     map['entity_type'] = Variable<String>(entityType);
     map['entity_id'] = Variable<String>(entityId);
     map['operation'] = Variable<String>(operation);
@@ -4976,6 +5288,7 @@ class SyncQueueData extends DataClass implements Insertable<SyncQueueData> {
   SyncQueueCompanion toCompanion(bool nullToAbsent) {
     return SyncQueueCompanion(
       id: Value(id),
+      userId: Value(userId),
       entityType: Value(entityType),
       entityId: Value(entityId),
       operation: Value(operation),
@@ -4999,6 +5312,7 @@ class SyncQueueData extends DataClass implements Insertable<SyncQueueData> {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return SyncQueueData(
       id: serializer.fromJson<int>(json['id']),
+      userId: serializer.fromJson<String>(json['userId']),
       entityType: serializer.fromJson<String>(json['entityType']),
       entityId: serializer.fromJson<String>(json['entityId']),
       operation: serializer.fromJson<String>(json['operation']),
@@ -5015,6 +5329,7 @@ class SyncQueueData extends DataClass implements Insertable<SyncQueueData> {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return <String, dynamic>{
       'id': serializer.toJson<int>(id),
+      'userId': serializer.toJson<String>(userId),
       'entityType': serializer.toJson<String>(entityType),
       'entityId': serializer.toJson<String>(entityId),
       'operation': serializer.toJson<String>(operation),
@@ -5029,6 +5344,7 @@ class SyncQueueData extends DataClass implements Insertable<SyncQueueData> {
 
   SyncQueueData copyWith({
     int? id,
+    String? userId,
     String? entityType,
     String? entityId,
     String? operation,
@@ -5040,6 +5356,7 @@ class SyncQueueData extends DataClass implements Insertable<SyncQueueData> {
     DateTime? createdAt,
   }) => SyncQueueData(
     id: id ?? this.id,
+    userId: userId ?? this.userId,
     entityType: entityType ?? this.entityType,
     entityId: entityId ?? this.entityId,
     operation: operation ?? this.operation,
@@ -5055,6 +5372,7 @@ class SyncQueueData extends DataClass implements Insertable<SyncQueueData> {
   SyncQueueData copyWithCompanion(SyncQueueCompanion data) {
     return SyncQueueData(
       id: data.id.present ? data.id.value : this.id,
+      userId: data.userId.present ? data.userId.value : this.userId,
       entityType: data.entityType.present
           ? data.entityType.value
           : this.entityType,
@@ -5079,6 +5397,7 @@ class SyncQueueData extends DataClass implements Insertable<SyncQueueData> {
   String toString() {
     return (StringBuffer('SyncQueueData(')
           ..write('id: $id, ')
+          ..write('userId: $userId, ')
           ..write('entityType: $entityType, ')
           ..write('entityId: $entityId, ')
           ..write('operation: $operation, ')
@@ -5095,6 +5414,7 @@ class SyncQueueData extends DataClass implements Insertable<SyncQueueData> {
   @override
   int get hashCode => Object.hash(
     id,
+    userId,
     entityType,
     entityId,
     operation,
@@ -5110,6 +5430,7 @@ class SyncQueueData extends DataClass implements Insertable<SyncQueueData> {
       identical(this, other) ||
       (other is SyncQueueData &&
           other.id == this.id &&
+          other.userId == this.userId &&
           other.entityType == this.entityType &&
           other.entityId == this.entityId &&
           other.operation == this.operation &&
@@ -5123,6 +5444,7 @@ class SyncQueueData extends DataClass implements Insertable<SyncQueueData> {
 
 class SyncQueueCompanion extends UpdateCompanion<SyncQueueData> {
   final Value<int> id;
+  final Value<String> userId;
   final Value<String> entityType;
   final Value<String> entityId;
   final Value<String> operation;
@@ -5134,6 +5456,7 @@ class SyncQueueCompanion extends UpdateCompanion<SyncQueueData> {
   final Value<DateTime> createdAt;
   const SyncQueueCompanion({
     this.id = const Value.absent(),
+    this.userId = const Value.absent(),
     this.entityType = const Value.absent(),
     this.entityId = const Value.absent(),
     this.operation = const Value.absent(),
@@ -5146,6 +5469,7 @@ class SyncQueueCompanion extends UpdateCompanion<SyncQueueData> {
   });
   SyncQueueCompanion.insert({
     this.id = const Value.absent(),
+    this.userId = const Value.absent(),
     required String entityType,
     required String entityId,
     required String operation,
@@ -5161,6 +5485,7 @@ class SyncQueueCompanion extends UpdateCompanion<SyncQueueData> {
        createdAt = Value(createdAt);
   static Insertable<SyncQueueData> custom({
     Expression<int>? id,
+    Expression<String>? userId,
     Expression<String>? entityType,
     Expression<String>? entityId,
     Expression<String>? operation,
@@ -5173,6 +5498,7 @@ class SyncQueueCompanion extends UpdateCompanion<SyncQueueData> {
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
+      if (userId != null) 'user_id': userId,
       if (entityType != null) 'entity_type': entityType,
       if (entityId != null) 'entity_id': entityId,
       if (operation != null) 'operation': operation,
@@ -5187,6 +5513,7 @@ class SyncQueueCompanion extends UpdateCompanion<SyncQueueData> {
 
   SyncQueueCompanion copyWith({
     Value<int>? id,
+    Value<String>? userId,
     Value<String>? entityType,
     Value<String>? entityId,
     Value<String>? operation,
@@ -5199,6 +5526,7 @@ class SyncQueueCompanion extends UpdateCompanion<SyncQueueData> {
   }) {
     return SyncQueueCompanion(
       id: id ?? this.id,
+      userId: userId ?? this.userId,
       entityType: entityType ?? this.entityType,
       entityId: entityId ?? this.entityId,
       operation: operation ?? this.operation,
@@ -5216,6 +5544,9 @@ class SyncQueueCompanion extends UpdateCompanion<SyncQueueData> {
     final map = <String, Expression>{};
     if (id.present) {
       map['id'] = Variable<int>(id.value);
+    }
+    if (userId.present) {
+      map['user_id'] = Variable<String>(userId.value);
     }
     if (entityType.present) {
       map['entity_type'] = Variable<String>(entityType.value);
@@ -5251,6 +5582,7 @@ class SyncQueueCompanion extends UpdateCompanion<SyncQueueData> {
   String toString() {
     return (StringBuffer('SyncQueueCompanion(')
           ..write('id: $id, ')
+          ..write('userId: $userId, ')
           ..write('entityType: $entityType, ')
           ..write('entityId: $entityId, ')
           ..write('operation: $operation, ')
@@ -6271,6 +6603,7 @@ typedef $$CachedChecklistTypesTableProcessedTableManager =
 typedef $$CachedInspectionsTableCreateCompanionBuilder =
     CachedInspectionsCompanion Function({
       required String id,
+      Value<String> userId,
       Value<String?> inspectionNo,
       required String enterpriseId,
       Value<String?> departmentId,
@@ -6291,6 +6624,7 @@ typedef $$CachedInspectionsTableCreateCompanionBuilder =
 typedef $$CachedInspectionsTableUpdateCompanionBuilder =
     CachedInspectionsCompanion Function({
       Value<String> id,
+      Value<String> userId,
       Value<String?> inspectionNo,
       Value<String> enterpriseId,
       Value<String?> departmentId,
@@ -6320,6 +6654,11 @@ class $$CachedInspectionsTableFilterComposer
   });
   ColumnFilters<String> get id => $composableBuilder(
     column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get userId => $composableBuilder(
+    column: $table.userId,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -6413,6 +6752,11 @@ class $$CachedInspectionsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get inspectionNo => $composableBuilder(
     column: $table.inspectionNo,
     builder: (column) => ColumnOrderings(column),
@@ -6500,6 +6844,9 @@ class $$CachedInspectionsTableAnnotationComposer
   });
   GeneratedColumn<String> get id =>
       $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get userId =>
+      $composableBuilder(column: $table.userId, builder: (column) => column);
 
   GeneratedColumn<String> get inspectionNo => $composableBuilder(
     column: $table.inspectionNo,
@@ -6602,6 +6949,7 @@ class $$CachedInspectionsTableTableManager
           updateCompanionCallback:
               ({
                 Value<String> id = const Value.absent(),
+                Value<String> userId = const Value.absent(),
                 Value<String?> inspectionNo = const Value.absent(),
                 Value<String> enterpriseId = const Value.absent(),
                 Value<String?> departmentId = const Value.absent(),
@@ -6620,6 +6968,7 @@ class $$CachedInspectionsTableTableManager
                 Value<int> rowid = const Value.absent(),
               }) => CachedInspectionsCompanion(
                 id: id,
+                userId: userId,
                 inspectionNo: inspectionNo,
                 enterpriseId: enterpriseId,
                 departmentId: departmentId,
@@ -6640,6 +6989,7 @@ class $$CachedInspectionsTableTableManager
           createCompanionCallback:
               ({
                 required String id,
+                Value<String> userId = const Value.absent(),
                 Value<String?> inspectionNo = const Value.absent(),
                 required String enterpriseId,
                 Value<String?> departmentId = const Value.absent(),
@@ -6658,6 +7008,7 @@ class $$CachedInspectionsTableTableManager
                 Value<int> rowid = const Value.absent(),
               }) => CachedInspectionsCompanion.insert(
                 id: id,
+                userId: userId,
                 inspectionNo: inspectionNo,
                 enterpriseId: enterpriseId,
                 departmentId: departmentId,
@@ -6716,6 +7067,7 @@ typedef $$CachedInspectionsTableProcessedTableManager =
 typedef $$CachedChecklistsTableCreateCompanionBuilder =
     CachedChecklistsCompanion Function({
       required String id,
+      Value<String> userId,
       required String inspectionId,
       required String checklistTypeCode,
       Value<String?> checklistName,
@@ -6726,6 +7078,7 @@ typedef $$CachedChecklistsTableCreateCompanionBuilder =
 typedef $$CachedChecklistsTableUpdateCompanionBuilder =
     CachedChecklistsCompanion Function({
       Value<String> id,
+      Value<String> userId,
       Value<String> inspectionId,
       Value<String> checklistTypeCode,
       Value<String?> checklistName,
@@ -6745,6 +7098,11 @@ class $$CachedChecklistsTableFilterComposer
   });
   ColumnFilters<String> get id => $composableBuilder(
     column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get userId => $composableBuilder(
+    column: $table.userId,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -6788,6 +7146,11 @@ class $$CachedChecklistsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get inspectionId => $composableBuilder(
     column: $table.inspectionId,
     builder: (column) => ColumnOrderings(column),
@@ -6825,6 +7188,9 @@ class $$CachedChecklistsTableAnnotationComposer
   });
   GeneratedColumn<String> get id =>
       $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get userId =>
+      $composableBuilder(column: $table.userId, builder: (column) => column);
 
   GeneratedColumn<String> get inspectionId => $composableBuilder(
     column: $table.inspectionId,
@@ -6886,6 +7252,7 @@ class $$CachedChecklistsTableTableManager
           updateCompanionCallback:
               ({
                 Value<String> id = const Value.absent(),
+                Value<String> userId = const Value.absent(),
                 Value<String> inspectionId = const Value.absent(),
                 Value<String> checklistTypeCode = const Value.absent(),
                 Value<String?> checklistName = const Value.absent(),
@@ -6894,6 +7261,7 @@ class $$CachedChecklistsTableTableManager
                 Value<int> rowid = const Value.absent(),
               }) => CachedChecklistsCompanion(
                 id: id,
+                userId: userId,
                 inspectionId: inspectionId,
                 checklistTypeCode: checklistTypeCode,
                 checklistName: checklistName,
@@ -6904,6 +7272,7 @@ class $$CachedChecklistsTableTableManager
           createCompanionCallback:
               ({
                 required String id,
+                Value<String> userId = const Value.absent(),
                 required String inspectionId,
                 required String checklistTypeCode,
                 Value<String?> checklistName = const Value.absent(),
@@ -6912,6 +7281,7 @@ class $$CachedChecklistsTableTableManager
                 Value<int> rowid = const Value.absent(),
               }) => CachedChecklistsCompanion.insert(
                 id: id,
+                userId: userId,
                 inspectionId: inspectionId,
                 checklistTypeCode: checklistTypeCode,
                 checklistName: checklistName,
@@ -6956,6 +7326,7 @@ typedef $$CachedChecklistsTableProcessedTableManager =
 typedef $$CachedQuestionsTableCreateCompanionBuilder =
     CachedQuestionsCompanion Function({
       required String checklistId,
+      Value<String> userId,
       required String payloadJson,
       required DateTime updatedAt,
       Value<int> rowid,
@@ -6963,6 +7334,7 @@ typedef $$CachedQuestionsTableCreateCompanionBuilder =
 typedef $$CachedQuestionsTableUpdateCompanionBuilder =
     CachedQuestionsCompanion Function({
       Value<String> checklistId,
+      Value<String> userId,
       Value<String> payloadJson,
       Value<DateTime> updatedAt,
       Value<int> rowid,
@@ -6979,6 +7351,11 @@ class $$CachedQuestionsTableFilterComposer
   });
   ColumnFilters<String> get checklistId => $composableBuilder(
     column: $table.checklistId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get userId => $composableBuilder(
+    column: $table.userId,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -7007,6 +7384,11 @@ class $$CachedQuestionsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get payloadJson => $composableBuilder(
     column: $table.payloadJson,
     builder: (column) => ColumnOrderings(column),
@@ -7031,6 +7413,9 @@ class $$CachedQuestionsTableAnnotationComposer
     column: $table.checklistId,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get userId =>
+      $composableBuilder(column: $table.userId, builder: (column) => column);
 
   GeneratedColumn<String> get payloadJson => $composableBuilder(
     column: $table.payloadJson,
@@ -7079,11 +7464,13 @@ class $$CachedQuestionsTableTableManager
           updateCompanionCallback:
               ({
                 Value<String> checklistId = const Value.absent(),
+                Value<String> userId = const Value.absent(),
                 Value<String> payloadJson = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => CachedQuestionsCompanion(
                 checklistId: checklistId,
+                userId: userId,
                 payloadJson: payloadJson,
                 updatedAt: updatedAt,
                 rowid: rowid,
@@ -7091,11 +7478,13 @@ class $$CachedQuestionsTableTableManager
           createCompanionCallback:
               ({
                 required String checklistId,
+                Value<String> userId = const Value.absent(),
                 required String payloadJson,
                 required DateTime updatedAt,
                 Value<int> rowid = const Value.absent(),
               }) => CachedQuestionsCompanion.insert(
                 checklistId: checklistId,
+                userId: userId,
                 payloadJson: payloadJson,
                 updatedAt: updatedAt,
                 rowid: rowid,
@@ -7137,6 +7526,7 @@ typedef $$CachedQuestionsTableProcessedTableManager =
 typedef $$LocalAnswersTableCreateCompanionBuilder =
     LocalAnswersCompanion Function({
       required String localId,
+      Value<String> userId,
       required String inspectionChecklistId,
       required String checklistItemId,
       required String status,
@@ -7148,11 +7538,13 @@ typedef $$LocalAnswersTableCreateCompanionBuilder =
       Value<DateTime?> syncedAt,
       Value<bool> dirty,
       required DateTime updatedAt,
+      Value<DateTime?> serverUpdatedAt,
       Value<int> rowid,
     });
 typedef $$LocalAnswersTableUpdateCompanionBuilder =
     LocalAnswersCompanion Function({
       Value<String> localId,
+      Value<String> userId,
       Value<String> inspectionChecklistId,
       Value<String> checklistItemId,
       Value<String> status,
@@ -7164,6 +7556,7 @@ typedef $$LocalAnswersTableUpdateCompanionBuilder =
       Value<DateTime?> syncedAt,
       Value<bool> dirty,
       Value<DateTime> updatedAt,
+      Value<DateTime?> serverUpdatedAt,
       Value<int> rowid,
     });
 
@@ -7178,6 +7571,11 @@ class $$LocalAnswersTableFilterComposer
   });
   ColumnFilters<String> get localId => $composableBuilder(
     column: $table.localId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get userId => $composableBuilder(
+    column: $table.userId,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -7235,6 +7633,11 @@ class $$LocalAnswersTableFilterComposer
     column: $table.updatedAt,
     builder: (column) => ColumnFilters(column),
   );
+
+  ColumnFilters<DateTime> get serverUpdatedAt => $composableBuilder(
+    column: $table.serverUpdatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
 }
 
 class $$LocalAnswersTableOrderingComposer
@@ -7248,6 +7651,11 @@ class $$LocalAnswersTableOrderingComposer
   });
   ColumnOrderings<String> get localId => $composableBuilder(
     column: $table.localId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get userId => $composableBuilder(
+    column: $table.userId,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -7305,6 +7713,11 @@ class $$LocalAnswersTableOrderingComposer
     column: $table.updatedAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<DateTime> get serverUpdatedAt => $composableBuilder(
+    column: $table.serverUpdatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$LocalAnswersTableAnnotationComposer
@@ -7318,6 +7731,9 @@ class $$LocalAnswersTableAnnotationComposer
   });
   GeneratedColumn<String> get localId =>
       $composableBuilder(column: $table.localId, builder: (column) => column);
+
+  GeneratedColumn<String> get userId =>
+      $composableBuilder(column: $table.userId, builder: (column) => column);
 
   GeneratedColumn<String> get inspectionChecklistId => $composableBuilder(
     column: $table.inspectionChecklistId,
@@ -7359,6 +7775,11 @@ class $$LocalAnswersTableAnnotationComposer
 
   GeneratedColumn<DateTime> get updatedAt =>
       $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get serverUpdatedAt => $composableBuilder(
+    column: $table.serverUpdatedAt,
+    builder: (column) => column,
+  );
 }
 
 class $$LocalAnswersTableTableManager
@@ -7393,6 +7814,7 @@ class $$LocalAnswersTableTableManager
           updateCompanionCallback:
               ({
                 Value<String> localId = const Value.absent(),
+                Value<String> userId = const Value.absent(),
                 Value<String> inspectionChecklistId = const Value.absent(),
                 Value<String> checklistItemId = const Value.absent(),
                 Value<String> status = const Value.absent(),
@@ -7404,9 +7826,11 @@ class $$LocalAnswersTableTableManager
                 Value<DateTime?> syncedAt = const Value.absent(),
                 Value<bool> dirty = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
+                Value<DateTime?> serverUpdatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => LocalAnswersCompanion(
                 localId: localId,
+                userId: userId,
                 inspectionChecklistId: inspectionChecklistId,
                 checklistItemId: checklistItemId,
                 status: status,
@@ -7418,11 +7842,13 @@ class $$LocalAnswersTableTableManager
                 syncedAt: syncedAt,
                 dirty: dirty,
                 updatedAt: updatedAt,
+                serverUpdatedAt: serverUpdatedAt,
                 rowid: rowid,
               ),
           createCompanionCallback:
               ({
                 required String localId,
+                Value<String> userId = const Value.absent(),
                 required String inspectionChecklistId,
                 required String checklistItemId,
                 required String status,
@@ -7434,9 +7860,11 @@ class $$LocalAnswersTableTableManager
                 Value<DateTime?> syncedAt = const Value.absent(),
                 Value<bool> dirty = const Value.absent(),
                 required DateTime updatedAt,
+                Value<DateTime?> serverUpdatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => LocalAnswersCompanion.insert(
                 localId: localId,
+                userId: userId,
                 inspectionChecklistId: inspectionChecklistId,
                 checklistItemId: checklistItemId,
                 status: status,
@@ -7448,6 +7876,7 @@ class $$LocalAnswersTableTableManager
                 syncedAt: syncedAt,
                 dirty: dirty,
                 updatedAt: updatedAt,
+                serverUpdatedAt: serverUpdatedAt,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -7487,6 +7916,7 @@ typedef $$LocalAnswersTableProcessedTableManager =
 typedef $$LocalPhotosTableCreateCompanionBuilder =
     LocalPhotosCompanion Function({
       required String localId,
+      Value<String> userId,
       required String answerLocalId,
       required String localPath,
       Value<String?> mimeType,
@@ -7501,6 +7931,7 @@ typedef $$LocalPhotosTableCreateCompanionBuilder =
 typedef $$LocalPhotosTableUpdateCompanionBuilder =
     LocalPhotosCompanion Function({
       Value<String> localId,
+      Value<String> userId,
       Value<String> answerLocalId,
       Value<String> localPath,
       Value<String?> mimeType,
@@ -7524,6 +7955,11 @@ class $$LocalPhotosTableFilterComposer
   });
   ColumnFilters<String> get localId => $composableBuilder(
     column: $table.localId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get userId => $composableBuilder(
+    column: $table.userId,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -7587,6 +8023,11 @@ class $$LocalPhotosTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get answerLocalId => $composableBuilder(
     column: $table.answerLocalId,
     builder: (column) => ColumnOrderings(column),
@@ -7644,6 +8085,9 @@ class $$LocalPhotosTableAnnotationComposer
   });
   GeneratedColumn<String> get localId =>
       $composableBuilder(column: $table.localId, builder: (column) => column);
+
+  GeneratedColumn<String> get userId =>
+      $composableBuilder(column: $table.userId, builder: (column) => column);
 
   GeneratedColumn<String> get answerLocalId => $composableBuilder(
     column: $table.answerLocalId,
@@ -7709,6 +8153,7 @@ class $$LocalPhotosTableTableManager
           updateCompanionCallback:
               ({
                 Value<String> localId = const Value.absent(),
+                Value<String> userId = const Value.absent(),
                 Value<String> answerLocalId = const Value.absent(),
                 Value<String> localPath = const Value.absent(),
                 Value<String?> mimeType = const Value.absent(),
@@ -7721,6 +8166,7 @@ class $$LocalPhotosTableTableManager
                 Value<int> rowid = const Value.absent(),
               }) => LocalPhotosCompanion(
                 localId: localId,
+                userId: userId,
                 answerLocalId: answerLocalId,
                 localPath: localPath,
                 mimeType: mimeType,
@@ -7735,6 +8181,7 @@ class $$LocalPhotosTableTableManager
           createCompanionCallback:
               ({
                 required String localId,
+                Value<String> userId = const Value.absent(),
                 required String answerLocalId,
                 required String localPath,
                 Value<String?> mimeType = const Value.absent(),
@@ -7747,6 +8194,7 @@ class $$LocalPhotosTableTableManager
                 Value<int> rowid = const Value.absent(),
               }) => LocalPhotosCompanion.insert(
                 localId: localId,
+                userId: userId,
                 answerLocalId: answerLocalId,
                 localPath: localPath,
                 mimeType: mimeType,
@@ -7795,6 +8243,7 @@ typedef $$LocalPhotosTableProcessedTableManager =
 typedef $$SyncQueueTableCreateCompanionBuilder =
     SyncQueueCompanion Function({
       Value<int> id,
+      Value<String> userId,
       required String entityType,
       required String entityId,
       required String operation,
@@ -7808,6 +8257,7 @@ typedef $$SyncQueueTableCreateCompanionBuilder =
 typedef $$SyncQueueTableUpdateCompanionBuilder =
     SyncQueueCompanion Function({
       Value<int> id,
+      Value<String> userId,
       Value<String> entityType,
       Value<String> entityId,
       Value<String> operation,
@@ -7830,6 +8280,11 @@ class $$SyncQueueTableFilterComposer
   });
   ColumnFilters<int> get id => $composableBuilder(
     column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get userId => $composableBuilder(
+    column: $table.userId,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -7893,6 +8348,11 @@ class $$SyncQueueTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get entityType => $composableBuilder(
     column: $table.entityType,
     builder: (column) => ColumnOrderings(column),
@@ -7950,6 +8410,9 @@ class $$SyncQueueTableAnnotationComposer
   });
   GeneratedColumn<int> get id =>
       $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get userId =>
+      $composableBuilder(column: $table.userId, builder: (column) => column);
 
   GeneratedColumn<String> get entityType => $composableBuilder(
     column: $table.entityType,
@@ -8019,6 +8482,7 @@ class $$SyncQueueTableTableManager
           updateCompanionCallback:
               ({
                 Value<int> id = const Value.absent(),
+                Value<String> userId = const Value.absent(),
                 Value<String> entityType = const Value.absent(),
                 Value<String> entityId = const Value.absent(),
                 Value<String> operation = const Value.absent(),
@@ -8030,6 +8494,7 @@ class $$SyncQueueTableTableManager
                 Value<DateTime> createdAt = const Value.absent(),
               }) => SyncQueueCompanion(
                 id: id,
+                userId: userId,
                 entityType: entityType,
                 entityId: entityId,
                 operation: operation,
@@ -8043,6 +8508,7 @@ class $$SyncQueueTableTableManager
           createCompanionCallback:
               ({
                 Value<int> id = const Value.absent(),
+                Value<String> userId = const Value.absent(),
                 required String entityType,
                 required String entityId,
                 required String operation,
@@ -8054,6 +8520,7 @@ class $$SyncQueueTableTableManager
                 required DateTime createdAt,
               }) => SyncQueueCompanion.insert(
                 id: id,
+                userId: userId,
                 entityType: entityType,
                 entityId: entityId,
                 operation: operation,

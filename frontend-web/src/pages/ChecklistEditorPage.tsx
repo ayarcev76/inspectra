@@ -203,7 +203,7 @@ export default function ChecklistEditorPage() {
           setIsActive(cl.is_active);
           setEnterpriseId(cl.enterprise_id || '');
           if (cl.sections && cl.sections.length > 0) {
-            const loadedSections: SectionData[] = cl.sections.map((s: ChecklistSection, idx: number) => ({
+            const loadedSections: SectionData[] = cl.sections.map((s: ChecklistSection) => ({
               name: s.name,
               order_index: s.order_index,
               description: s.description || '',
@@ -458,9 +458,8 @@ export default function ChecklistEditorPage() {
     setLoading(true);
 
     try {
-      const payload: ChecklistCreate & { sections?: any[] } = {
+      const payload = {
         name: name.trim(),
-        type: type as ChecklistCreate['type'],
         enterprise_id: enterpriseId || undefined,
         sections: sections.map((s) => ({
           name: s.name.trim(),
@@ -500,15 +499,15 @@ export default function ChecklistEditorPage() {
       };
 
       if (isEdit && id) {
-        await updateChecklist(id, payload);
+        await updateChecklist(id, { ...payload, type_code: type, is_active: isActive });
         setSuccess('Шаблон обновлён');
       } else {
-        await createChecklist(payload);
+        await createChecklist({ ...payload, type: type as ChecklistCreate['type'] });
         setSuccess('Шаблон создан');
       }
 
       // Reload the list immediately after save
-      const data = await getChecklists({ limit: 100, is_active: true });
+      await getChecklists({ limit: 100, is_active: true });
       // Navigate after listing is updated
       setTimeout(() => navigate('/checklists'), 500);
     } catch (err: unknown) {

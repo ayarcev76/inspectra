@@ -12,7 +12,6 @@ import {
   TableRow,
   Chip,
   IconButton,
-  Divider,
   CircularProgress,
   Alert,
   Button,
@@ -52,6 +51,8 @@ interface GlobalSafetyRuleCreate {
   name: string;
   code: string;
   description?: string | null;
+  is_active?: boolean;
+  order_index?: number;
 }
 
 interface GlobalSafetyRuleUpdate {

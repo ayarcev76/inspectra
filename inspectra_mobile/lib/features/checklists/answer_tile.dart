@@ -113,9 +113,11 @@ class AnswerTile extends StatelessWidget {
               )
             else
               Column(
+                key: ValueKey('comment_${question.itemId}'),
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   TextField(
+                    key: ValueKey('tf_${question.itemId}'),
                     controller: controller,
                     maxLines: 2,
                     decoration: const InputDecoration(

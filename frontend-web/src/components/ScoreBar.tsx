@@ -8,7 +8,6 @@ import {
   Chip,
 } from '@mui/material';
 import { CheckCircle as CheckCircleIcon } from '@mui/icons-material';
-import type { AnswerSaveResponse } from '@/types/inspection';
 
 interface ScoreBarProps {
   answeredCount: number;
@@ -118,7 +117,9 @@ export default function ScoreBar({
             }}
           />
           <Typography variant="body2" color="text.secondary">
-            {allAnswered ? 'Все вопросы отвечены' : 'Есть неотвеченные вопросы'}
+            {allAnswered
+              ? 'Все вопросы отвечены'
+              : `Неотвеченных вопросов: ${Math.max(totalCount - answeredCount, 0)}`}
           </Typography>
         </Box>
         {readOnly ? (

@@ -1,13 +1,11 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { getChecklists, createChecklist, updateChecklist, deleteChecklist } from '@/api/checklists';
-import type { Checklist, ChecklistCreate } from '@/types/checklist';
+import { getChecklists, getSafetyRules, deleteChecklist } from '@/api/checklists';
 
 // Safety rules queries
 export function useSafetyRules(is_active?: boolean) {
   return useQuery({
     queryKey: ['safety-rules', { is_active }],
     queryFn: async () => {
-      const { getSafetyRules } = await import('@/api/checklists');
       const data = await getSafetyRules({ is_active: is_active ?? true });
       return data;
     },

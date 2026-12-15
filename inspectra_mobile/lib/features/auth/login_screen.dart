@@ -245,6 +245,16 @@ class _LoginScreenState extends State<LoginScreen> {
                                 : const Icon(Icons.login),
                             label: Text(auth.busy ? 'Вход…' : 'Войти'),
                           ),
+                          if (auth.hasBiometricLogin) ...[
+                            const SizedBox(height: 12),
+                            OutlinedButton.icon(
+                              onPressed: auth.busy
+                                  ? null
+                                  : () => auth.loginWithBiometrics(),
+                              icon: const Icon(Icons.fingerprint),
+                              label: const Text('Войти по биометрии'),
+                            ),
+                          ],
                         ],
                       ),
                     ),

@@ -54,6 +54,8 @@ class CachedChecklistTypes extends Table {
 /// Инспекции (кэш + локально созданные офлайн).
 class CachedInspections extends Table {
   TextColumn get id => text()();
+  /// Владелец локальной записи (ID пользователя) — изоляция данных.
+  TextColumn get userId => text().withDefault(const Constant(''))();
   TextColumn get inspectionNo => text().nullable()();
   TextColumn get enterpriseId => text()();
   TextColumn get departmentId => text().nullable()();
@@ -79,6 +81,7 @@ class CachedInspections extends Table {
 /// Чек-листы внутри инспекции (кэш).
 class CachedChecklists extends Table {
   TextColumn get id => text()();
+  TextColumn get userId => text().withDefault(const Constant(''))();
   TextColumn get inspectionId => text()();
   TextColumn get checklistTypeCode => text()();
   TextColumn get checklistName => text().nullable()();
@@ -92,6 +95,7 @@ class CachedChecklists extends Table {
 /// Вопросы чек-листа (кэш — сырой JSON ответа API).
 class CachedQuestions extends Table {
   TextColumn get checklistId => text()();
+  TextColumn get userId => text().withDefault(const Constant(''))();
   TextColumn get payloadJson => text()();
   DateTimeColumn get updatedAt => dateTime()();
 
@@ -101,8 +105,9 @@ class CachedQuestions extends Table {
 
 /// Локальные ответы на пункты (источник истины офлайн-режима).
 class LocalAnswers extends Table {
-  /// Локальный идентификатор (uuid).
+  /// Локальный идентификатор (uuid). Он же `client_answer_id` для сервера.
   TextColumn get localId => text()();
+  TextColumn get userId => text().withDefault(const Constant(''))();
   TextColumn get inspectionChecklistId => text()();
   TextColumn get checklistItemId => text()();
   TextColumn get status => text()();
@@ -117,7 +122,14 @@ class LocalAnswers extends Table {
 
   /// `true` — есть несинхронизированные изменения.
   BoolColumn get dirty => boolean().withDefault(const Constant(true))();
+
+  /// Время последней правки ответа на устройстве (UTC) — уходит на сервер
+  /// как `client_updated_at`.
   DateTimeColumn get updatedAt => dateTime()();
+
+  /// Известная версия серверного ответа (`updated_at`) — база для
+  /// оптимистической блокировки при синхронизации.
+  DateTimeColumn get serverUpdatedAt => dateTime().nullable()();
 
   @override
   Set<Column> get primaryKey => {localId};
@@ -126,6 +138,7 @@ class LocalAnswers extends Table {
 /// Локальные фото, привязанные к локальному ответу.
 class LocalPhotos extends Table {
   TextColumn get localId => text()();
+  TextColumn get userId => text().withDefault(const Constant(''))();
 
   /// Локальный ID ответа (LocalAnswers.localId).
   TextColumn get answerLocalId => text()();
@@ -145,8 +158,9 @@ class LocalPhotos extends Table {
 /// Очередь офлайн-синхронизации (с экспоненциальной задержкой и ретраями).
 class SyncQueue extends Table {
   IntColumn get id => integer().autoIncrement()();
+  TextColumn get userId => text().withDefault(const Constant(''))();
 
-  /// Тип сущности: `inspection`, `answers`, `photo`.
+  /// Тип сущности: `answer`, `photo`, `inspection`.
   TextColumn get entityType => text()();
 
   /// Идентификатор сущности (локальный или серверный).
@@ -158,7 +172,7 @@ class SyncQueue extends Table {
   /// Сериализованные данные для отправки.
   TextColumn get payloadJson => text().withDefault(const Constant('{}'))();
 
-  /// `pending` | `in_progress` | `done` | `failed`.
+  /// `pending` | `in_progress` | `done` | `failed` | `conflict`.
   TextColumn get status => text().withDefault(const Constant('pending'))();
   IntColumn get retryCount => integer().withDefault(const Constant(0))();
   DateTimeColumn get nextAttemptAt => dateTime().nullable()();

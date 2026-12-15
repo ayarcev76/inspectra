@@ -24,7 +24,6 @@ import {
   Grid,
   Card,
   CardContent,
-  Stack,
   FormControl,
   InputLabel,
   Select,
@@ -234,7 +233,7 @@ export default function RequestsPage() {
           <TextField
             placeholder="Поиск по имени или email..."
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
             size="small"
             sx={{ flex: 1, minWidth: 250 }}
             InputProps={{
@@ -461,7 +460,7 @@ export default function RequestsPage() {
             multiline
             rows={3}
             value={rejectReason}
-            onChange={(e) => setRejectReason(e.target.value)}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setRejectReason(e.target.value)}
             placeholder="Укажите причину, по которой заявка была отклонена..."
           />
         </DialogContent>

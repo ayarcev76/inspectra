@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import {
   Box,
   Paper,
@@ -30,8 +30,6 @@ import {
   CheckCircle as CheckCircleIcon,
   Badge as BadgeIcon,
   Email as EmailIcon,
-  Phone as PhoneIcon,
-  Business as BusinessIcon,
   Security as SecurityIcon,
   History as HistoryIcon,
 } from '@mui/icons-material';
@@ -78,13 +76,32 @@ export default function ProfilePage() {
   const [showPassword, setShowPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
 
-  // Основные данные
+  // Основные данные (только поля, которые принимает backend)
   const [formData, setFormData] = useState({
     full_name: user?.full_name || '',
     email: user?.email || '',
-    phone: user?.phone || '',
-    department: user?.department || '',
+    manager_email: user?.manager_email || '',
   });
+
+  useEffect(() => {
+    let cancelled = false;
+    getMyProfile()
+      .then((profile) => {
+        if (cancelled) return;
+        setUser(profile);
+        setFormData({
+          full_name: profile.full_name || '',
+          email: profile.email || '',
+          manager_email: profile.manager_email || '',
+        });
+      })
+      .catch(() => {
+        // Оставляем данные из сессии, если профиль не запросился
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [setUser]);
 
   // Смена пароля
   const [passwordData, setPasswordData] = useState({
@@ -119,10 +136,9 @@ export default function ProfilePage() {
       const updated = await updateMyProfile({
         full_name: formData.full_name,
         email: formData.email,
-        phone: formData.phone,
-        manager_email: formData.department,
+        manager_email: formData.manager_email || undefined,
       });
-      authStore.getState().setUser({ ...user!, ...updated });
+      setUser({ ...user!, ...updated });
       setIsEditing(false);
       setSaveSuccess(true);
       setSaveError(null);
@@ -310,31 +326,15 @@ export default function ProfilePage() {
             <Grid item xs={12} sm={6}>
               <TextField
                 fullWidth
-                label="Телефон"
-                value={formData.phone}
-                onChange={handleInputChange('phone')}
+                label="Email руководителя"
+                value={formData.manager_email}
+                onChange={handleInputChange('manager_email')}
                 disabled={!isEditing}
-                placeholder="+7 (___) ___-__-__"
+                type="email"
                 InputProps={{
                   startAdornment: (
                     <InputAdornment position="start">
-                      <PhoneIcon sx={{ fontSize: 18, color: 'text.disabled' }} />
-                    </InputAdornment>
-                  ),
-                }}
-              />
-            </Grid>
-            <Grid item xs={12} sm={6}>
-              <TextField
-                fullWidth
-                label="Подразделение"
-                value={formData.department}
-                onChange={handleInputChange('department')}
-                disabled={!isEditing}
-                InputProps={{
-                  startAdornment: (
-                    <InputAdornment position="start">
-                      <BusinessIcon sx={{ fontSize: 18, color: 'text.disabled' }} />
+                      <EmailIcon sx={{ fontSize: 18, color: 'text.disabled' }} />
                     </InputAdornment>
                   ),
                 }}

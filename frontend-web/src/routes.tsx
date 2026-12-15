@@ -1,8 +1,6 @@
-import { Suspense } from 'react';
 import { Routes as RouterRoutes, Route, Navigate, Outlet } from 'react-router-dom';
 import AppLayout from './components/AppLayout';
 import RouteGuard from './components/RouteGuard';
-import LoadingScreen from './components/LoadingScreen';
 
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';

@@ -20,16 +20,15 @@ app.conf.update(
     worker_concurrency=4,
 )
 
-# Autodiscover tasks
-app.autodiscover_tasks(["src.workers"])
-
+# Регистрация задач: пакет src.workers импортирует report_gen и notification.
+# celery.schedules.crontab: 0/7 — воскресенье, 1 — понедельник, ..., 4 — четверг.
 app.conf.beat_schedule = {
     "weekly-presentation": {
         "task": "workers.report_gen.generate_weekly_presentation",
-        "schedule": crontab(hour=9, minute=0, day_of_week=3),  # четверг 9:00
+        "schedule": crontab(hour=9, minute=0, day_of_week=4),  # четверг 09:00 Europe/Moscow
     },
     "monthly-inspector-report": {
         "task": "workers.report_gen.generate_monthly_inspector_reports",
-        "schedule": crontab(hour=0, minute=5, day_of_month=1),  # 1-го числа 00:05
+        "schedule": crontab(hour=0, minute=5, day_of_month=1),  # 1-го числа 00:05 Europe/Moscow
     },
 }

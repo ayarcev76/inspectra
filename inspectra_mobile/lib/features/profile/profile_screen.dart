@@ -89,6 +89,7 @@ class ProfileScreen extends StatelessWidget {
                         trailing: const Icon(Icons.chevron_right),
                         onTap: () => _syncNow(context),
                       ),
+                      const _BiometricSettingTile(),
                     ],
                   ),
                 ),
@@ -189,14 +190,24 @@ class ProfileScreen extends StatelessWidget {
     messenger.showSnackBar(
       const SnackBar(content: Text('Синхронизация…')),
     );
+    // Ручной повтор ранее проваленных операций.
+    final failedItems = await services.database.failedQueue();
+    for (final item in failedItems) {
+      await services.database.retryQueueItem(item.id);
+    }
     final result = await services.syncService.runOnce();
+    final parts = <String>[
+      'Отправлено ответов: ${result.pushedAnswers}',
+      'фото: ${result.uploadedPhotos}',
+    ];
+    if (result.failedAnswers > 0) {
+      parts.add('ошибок: ${result.failedAnswers}');
+    }
+    if (result.conflictAnswers > 0) {
+      parts.add('конфликтов: ${result.conflictAnswers}');
+    }
     messenger.showSnackBar(
-      SnackBar(
-        content: Text(
-          'Отправлено ответов: ${result.pushedAnswers}, '
-          'фото: ${result.uploadedPhotos}',
-        ),
-      ),
+      SnackBar(content: Text(parts.join(', '))),
     );
   }
 
@@ -205,5 +216,63 @@ class ProfileScreen extends StatelessWidget {
     if (parts.isEmpty || parts.first.isEmpty) return '?';
     if (parts.length == 1) return parts.first[0].toUpperCase();
     return (parts.first[0] + parts.last[0]).toUpperCase();
+  }
+}
+
+class _BiometricSettingTile extends StatefulWidget {
+  const _BiometricSettingTile();
+
+  @override
+  State<_BiometricSettingTile> createState() => _BiometricSettingTileState();
+}
+
+class _BiometricSettingTileState extends State<_BiometricSettingTile> {
+  bool? _supported;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_supported == null) {
+      final auth = context.read<AuthProvider>();
+      auth.isBiometricSupported().then((value) {
+        if (mounted) setState(() => _supported = value);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = context.watch<AuthProvider>();
+    if (_supported != true) return const SizedBox.shrink();
+    final enabled = auth.hasBiometricLogin;
+    return SwitchListTile(
+      secondary: const Icon(Icons.fingerprint),
+      title: const Text('Вход по биометрии'),
+      subtitle: Text(
+        enabled
+            ? 'Включён на этом устройстве'
+            : 'Включите, чтобы входить без пароля',
+      ),
+      value: enabled,
+      onChanged: auth.busy
+          ? null
+          : (value) async {
+              final ok = value
+                  ? await auth.enableBiometric()
+                  : await auth.disableBiometric();
+              if (!context.mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    ok
+                        ? (value
+                            ? 'Биометрический вход включён'
+                            : 'Биометрический вход отключён')
+                        : (auth.error ?? 'Не удалось изменить настройку'),
+                  ),
+                ),
+              );
+            },
+    );
   }
 }

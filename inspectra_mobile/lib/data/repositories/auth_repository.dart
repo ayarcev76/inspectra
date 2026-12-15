@@ -1,6 +1,10 @@
+import 'package:uuid/uuid.dart';
+
+import '../../core/auth/biometric_service.dart';
 import '../../core/auth/token_storage.dart';
 import '../../core/config/app_config.dart';
 import '../../core/network/api_client.dart';
+import '../local/app_database.dart';
 import '../models/user.dart';
 import '../remote/auth_api.dart';
 
@@ -10,9 +14,13 @@ class AuthRepository {
     required ApiClient client,
     required TokenStorage storage,
     required AuthApi api,
+    AppDatabase? db,
+    BiometricService? biometric,
   })  : _client = client,
         _storage = storage,
-        _api = api {
+        _api = api,
+        _db = db,
+        _biometric = biometric ?? BiometricService() {
     _client.onRefreshToken = refreshSession;
     _client.onAuthFailed = () => onSessionExpired?.call();
   }
@@ -20,6 +28,9 @@ class AuthRepository {
   final ApiClient _client;
   final TokenStorage _storage;
   final AuthApi _api;
+  final AppDatabase? _db;
+  final BiometricService _biometric;
+  static const _uuid = Uuid();
 
   /// Вызывается при истечении сессии (нужен возврат на экран входа).
   void Function()? onSessionExpired;
@@ -46,7 +57,11 @@ class AuthRepository {
       final ok = await refreshSession();
       if (!ok) return null;
     }
-    return currentUser;
+    final user = currentUser;
+    if (user != null && user.id.isNotEmpty) {
+      await _db?.switchUser(user.id);
+    }
+    return user;
   }
 
   Future<User> login(String email, String password) async {
@@ -56,7 +71,11 @@ class AuthRepository {
       refreshToken: pair.refreshToken,
       user: pair.user?.toJson(),
     );
-    return pair.user ?? User(id: '', email: email, fullName: email);
+    final user = pair.user ?? User(id: '', email: email, fullName: email);
+    if (user.id.isNotEmpty) {
+      await _db?.switchUser(user.id);
+    }
+    return user;
   }
 
   /// Обновить access-токен. Возвращает true при успехе.
@@ -86,27 +105,75 @@ class AuthRepository {
         // Игнорируем — главное очистить локальную сессию.
       }
     }
+    // При выходе очищаем локальные данные пользователя (ответы, фото, кэш).
+    await _db?.clearCurrentUser();
     await _storage.clear();
   }
 
   // ── Биометрия ──────────────────────────────────────────────────────
 
-  Future<void> registerBiometric(String deviceId) =>
-      _api.biometricRegister(deviceId);
+  /// Доступен ли биометрический вход с подписью challenge.
+  bool get hasBiometricLogin => _storage.hasBiometricLogin;
 
-  Future<TokenPairResult> biometricLogin(String deviceId) async {
-    final challenge = await _api.biometricChallenge(deviceId);
-    final timestamp = (challenge['timestamp'] as num?)?.toInt() ??
-        DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    final pair = await _api.biometricLogin(deviceId, timestamp);
+  /// Поддерживает ли устройство биометрию и аппаратный ключ.
+  Future<bool> isBiometricSupported() => _biometric.isAvailable();
+
+  /// Включить биометрический вход: создать аппаратный ключ и зарегистрировать
+  /// публичный ключ на сервере. Требует активной сессии.
+  Future<void> enableBiometric() async {
+    if (!await _biometric.isAvailable()) {
+      throw StateError(
+        'Биометрия недоступна на устройстве или не настроена в системе',
+      );
+    }
+    final deviceId = _storage.biometricDeviceId ?? _uuid.v4();
+    final publicKey = await _biometric.getOrCreatePublicKey();
+    await _api.biometricRegister(deviceId, publicKey);
+    await _storage.saveBiometric(deviceId);
+  }
+
+  /// Отключить биометрический вход: отозвать устройство на сервере и удалить ключ.
+  Future<void> disableBiometric() async {
+    final deviceId = _storage.biometricDeviceId;
+    if (deviceId != null && deviceId.isNotEmpty) {
+      try {
+        await _api.biometricRevoke(deviceId);
+      } catch (_) {
+        // Даже если сервер недоступен, локально отключаем вход.
+      }
+    }
+    await _biometric.deleteKey();
+    await _storage.clearBiometric();
+  }
+
+  /// Вход по биометрии: challenge сервера → подпись ключом устройства → токены.
+  Future<TokenPairResult?> biometricLogin() async {
+    final deviceId = _storage.biometricDeviceId;
+    if (!_storage.hasBiometricLogin ||
+        deviceId == null ||
+        deviceId.isEmpty) {
+      throw StateError('Биометрический вход не настроен');
+    }
+    final challengeResponse = await _api.biometricChallenge(deviceId);
+    final challenge = challengeResponse['challenge']?.toString();
+    if (challenge == null || challenge.isEmpty) {
+      throw StateError('Сервер не выдал challenge');
+    }
+    final signature = await _biometric.authenticateAndSign(challenge);
+    if (signature == null || signature.isEmpty) {
+      throw StateError('Биометрическая аутентификация отменена');
+    }
+    final pair = await _api.biometricLogin(deviceId, challenge, signature);
     await _storage.saveTokens(
       accessToken: pair.accessToken,
       refreshToken: pair.refreshToken,
       user: pair.user?.toJson(),
     );
-    return TokenPairResult(
-      user: pair.user ?? User(id: '', email: '', fullName: ''),
-    );
+    final user = pair.user ?? User(id: '', email: '', fullName: '');
+    if (user.id.isNotEmpty) {
+      await _db?.switchUser(user.id);
+    }
+    return TokenPairResult(user: user);
   }
 }
 

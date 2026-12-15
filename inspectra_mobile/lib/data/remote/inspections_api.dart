@@ -95,4 +95,11 @@ class InspectionsApi {
       Map<String, dynamic>.from(response.data),
     );
   }
+
+  /// Удалить (отменить) ответ на пункт чек-листа.
+  Future<void> deleteAnswer(String inspectionChecklistId, String itemId) async {
+    await _client.dio.delete(
+      '/inspections/checklists/$inspectionChecklistId/answers/$itemId',
+    );
+  }
 }

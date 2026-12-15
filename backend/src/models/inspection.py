@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, DateTime, Boolean, Text, ForeignKey, ARRAY, Integer, Float
+from sqlalchemy import Column, String, DateTime, Boolean, Text, ForeignKey, ARRAY, Integer, Float, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship, Mapped, mapped_column
 import uuid
@@ -52,6 +52,13 @@ class InspectionChecklist(Base, UUIDMixin, TimestampMixin):
 
 class InspectionItemAnswer(Base, UUIDMixin, TimestampMixin):
     __tablename__ = "inspection_item_answers"
+    __table_args__ = (
+        UniqueConstraint(
+            "inspection_checklist_id",
+            "client_answer_id",
+            name="uq_inspection_item_answers_ic_client_answer",
+        ),
+    )
     
     inspection_checklist_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("inspection_checklists.id"), nullable=False)
     checklist_item_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
@@ -61,6 +68,7 @@ class InspectionItemAnswer(Base, UUIDMixin, TimestampMixin):
     answered_at: Mapped[DateTime | None] = mapped_column(DateTime, nullable=True)
     is_offline: Mapped[bool] = mapped_column(Boolean, default=False)
     synced_at: Mapped[DateTime | None] = mapped_column(DateTime, nullable=True)
+    client_answer_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     
     inspection_checklist: Mapped["InspectionChecklist"] = relationship(
         "InspectionChecklist", back_populates="answers"
@@ -71,13 +79,17 @@ class InspectionItemAnswer(Base, UUIDMixin, TimestampMixin):
 
 class InspectionPhoto(Base, UUIDMixin, TimestampMixin):
     __tablename__ = "inspection_photos"
-    
+    __table_args__ = (
+        UniqueConstraint("answer_id", "checksum", name="uq_inspection_photos_answer_checksum"),
+    )
+
     answer_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("inspection_item_answers.id"), nullable=False)
     file_url: Mapped[str] = mapped_column(String(1000), nullable=False)
     file_size: Mapped[int] = mapped_column(Integer, nullable=True)
     mime_type: Mapped[str] = mapped_column(String(50), nullable=True)
     latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
     longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    checksum: Mapped[str | None] = mapped_column(String(64), nullable=True)
     
     answer: Mapped["InspectionItemAnswer"] = relationship("InspectionItemAnswer", back_populates="photos")
 

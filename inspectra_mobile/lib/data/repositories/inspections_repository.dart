@@ -21,20 +21,37 @@ class InspectionsRepository {
     if (!forceRefresh) {
       final cached = await _db.allInspections();
       if (cached.isNotEmpty) {
-        return cached.map(_cachedToInspection).toList();
+        return Future.wait(cached.map(_cachedToInspection));
       }
     }
-    final items = await _api.getInspections();
-    for (final item in items) {
-      await _db.upsertInspection(item);
+    try {
+      final items = await _api.getInspections();
+      for (final item in items) {
+        await _db.upsertInspection(item);
+      }
+      return items;
+    } catch (_) {
+      final cached = await _db.allInspections();
+      if (cached.isNotEmpty) {
+        return Future.wait(cached.map(_cachedToInspection));
+      }
+      rethrow;
     }
-    return items;
   }
 
   Future<Inspection> getInspection(String id, {bool forceRefresh = false}) async {
-    final item = await _api.getInspection(id);
-    await _db.upsertInspection(item);
-    return item;
+    final cached = await _db.getInspection(id);
+    if (!forceRefresh && cached != null) {
+      return _cachedToInspection(cached);
+    }
+    try {
+      final item = await _api.getInspection(id);
+      await _db.upsertInspection(item);
+      return item;
+    } catch (_) {
+      if (cached != null) return _cachedToInspection(cached);
+      rethrow;
+    }
   }
 
   Future<Inspection> createInspection({
@@ -65,25 +82,44 @@ class InspectionsRepository {
     return item;
   }
 
-  Future<ChecklistQuestions> getQuestions(
+  /// Вопросы из локального кэша (без сети). Возвращает null, если кэша нет.
+  Future<ChecklistQuestions?> getCachedQuestions(String checklistId) async {
+    final row = await _db.getCachedQuestion(checklistId);
+    if (row == null) return null;
+    return ChecklistQuestions.fromJson(
+      Map<String, dynamic>.from(jsonDecode(row.payloadJson) as Map),
+    );
+  }
+
+  /// Время последнего обновления кэша вопросов.
+  Future<DateTime?> getCachedQuestionsUpdatedAt(String checklistId) async {
+    final row = await _db.getCachedQuestion(checklistId);
+    return row?.updatedAt;
+  }
+
+  /// Загрузить вопросы с сервера и обновить кэш.
+  Future<ChecklistQuestions> refreshQuestions(
     String inspectionId,
     String checklistId,
-    {bool forceRefresh = false}
   ) async {
-    if (!forceRefresh) {
-      final cached = await _db.getCachedQuestions(checklistId);
-      if (cached != null) {
-        return ChecklistQuestions.fromJson(
-          Map<String, dynamic>.from(jsonDecode(cached) as Map),
-        );
-      }
-    }
     final questions = await _api.getQuestions(inspectionId, checklistId);
     await _db.cacheQuestions(
       checklistId,
       jsonEncode(_questionsToJson(questions)),
     );
     return questions;
+  }
+
+  Future<ChecklistQuestions> getQuestions(
+    String inspectionId,
+    String checklistId,
+    {bool forceRefresh = false}
+  ) async {
+    if (!forceRefresh) {
+      final cached = await getCachedQuestions(checklistId);
+      if (cached != null) return cached;
+    }
+    return refreshQuestions(inspectionId, checklistId);
   }
 
   Future<AnswerSaveResponse> saveAnswers(
@@ -93,22 +129,38 @@ class InspectionsRepository {
     return _api.saveAnswers(inspectionChecklistId, answers);
   }
 
-  Inspection _cachedToInspection(CachedInspection c) => Inspection(
-        id: c.id,
-        inspectionNo: c.inspectionNo,
-        enterpriseId: c.enterpriseId,
-        departmentId: c.departmentId,
-        primaryInspectorId: c.primaryInspectorId,
-        checklistTypes: decodeChecklistTypes(c.checklistTypesJson),
-        status: c.status,
-        startedAt: c.startedAt,
-        completedAt: c.completedAt,
-        createdAt: c.createdAt,
-        score: c.score,
-        violationsCount: c.violationsCount,
-        source: c.source,
-        workplace: c.workplace,
-      );
+  Future<void> deleteAnswer(String inspectionChecklistId, String itemId) {
+    return _api.deleteAnswer(inspectionChecklistId, itemId);
+  }
+
+  Future<Inspection> _cachedToInspection(CachedInspection c) async {
+    final checklists = await _db.checklistsOf(c.id);
+    return Inspection(
+      id: c.id,
+      inspectionNo: c.inspectionNo,
+      enterpriseId: c.enterpriseId,
+      departmentId: c.departmentId,
+      primaryInspectorId: c.primaryInspectorId,
+      checklistTypes: decodeChecklistTypes(c.checklistTypesJson),
+      status: c.status,
+      startedAt: c.startedAt,
+      completedAt: c.completedAt,
+      createdAt: c.createdAt,
+      score: c.score,
+      violationsCount: c.violationsCount,
+      source: c.source,
+      workplace: c.workplace,
+      checklists: checklists
+          .map((cl) => InspectionChecklist(
+                id: cl.id,
+                inspectionId: cl.inspectionId,
+                checklistTypeCode: cl.checklistTypeCode,
+                status: cl.status ?? '',
+                checklistName: cl.checklistName,
+              ))
+          .toList(),
+    );
+  }
 
   Map<String, dynamic> _questionsToJson(ChecklistQuestions q) => {
         'checklist_id': q.checklistId,
@@ -164,6 +216,14 @@ class InspectionsRepository {
                                     'na_subtype': item.answer!.naSubtype,
                                     'comment': item.answer!.comment,
                                     'is_offline': item.answer!.isOffline,
+                                    'synced_at': item.answer!.syncedAt
+                                        ?.toUtc()
+                                        .toIso8601String(),
+                                    'updated_at': item.answer!.updatedAt
+                                        ?.toUtc()
+                                        .toIso8601String(),
+                                    'client_answer_id':
+                                        item.answer!.clientAnswerId,
                                   },
                           })
                       .toList(),

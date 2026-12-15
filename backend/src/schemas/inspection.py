@@ -15,6 +15,16 @@ class InspectionItemAnswerCreate(BaseModel):
     comment: Optional[str] = None
     # true, если ответ был сохранён на устройстве без сети (офлайн-синхронизация)
     is_offline: bool = False
+    # Идемпотентный ключ локального ответа на устройстве (повторная отправка
+    # той же записи не создаёт дубликат и не считается конфликтом).
+    client_answer_id: Optional[str] = None
+    # Время последней правки ответа на устройстве (UTC).
+    client_updated_at: Optional[datetime] = None
+    # Версия серверного ответа, с которой работал клиент (оптимистическая
+    # блокировка). Если сервер новее — возвращается 409 с состоянием сервера.
+    base_updated_at: Optional[datetime] = None
+    # Клиент выбрал «оставить локальное» при разрешении конфликта.
+    force: bool = False
 
 
 class InspectionItemAnswerBulkCreate(BaseModel):
@@ -34,6 +44,8 @@ class InspectionItemAnswerOut(BaseModel):
     answered_at: Optional[datetime] = None
     is_offline: bool
     synced_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+    client_answer_id: Optional[str] = None
     photos: List[Any] = []
 
     model_config = {"from_attributes": True}

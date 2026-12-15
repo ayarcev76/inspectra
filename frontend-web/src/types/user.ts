@@ -1,4 +1,4 @@
-import { BaseEntity, UserRole, Status, UserRoleEntry, UserScopeLevel } from './common';
+import { BaseEntity, UserRole, UserRoleEntry, UserScopeLevel } from './common';
 
 export interface User extends BaseEntity {
   email: string;

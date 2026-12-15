@@ -14,15 +14,11 @@ import {
   Divider,
   useMediaQuery,
   useTheme,
-  Avatar,
   Badge,
   Menu,
   MenuItem,
-  ListItemButtonProps,
-  Stack,
   Tooltip,
   alpha,
-  Paper,
 } from '@mui/material';
 import {
   Menu as MenuIcon,
@@ -33,7 +29,6 @@ import {
   People as PeopleIcon,
   ExitToApp as LogoutIcon,
   ChevronLeft as ChevronLeftIcon,
-  ChevronRight as ChevronRightIcon,
   Notifications as NotificationsIcon,
   Person as PersonIcon,
   Schedule as ScheduleIcon,
@@ -94,7 +89,7 @@ const adminNavItems: NavItem[] = [
   { label: 'Настройки', icon: <SettingsIcon />, path: '/settings' },
 ];
 
-function getVisibleNavItems(userRoles: string[]): NavItem[] {
+export function getVisibleNavItems(userRoles: string[]): NavItem[] {
   const visible = navItems;
   // Админские разделы — только для администраторов
   if (userRoles.includes('admin')) {
@@ -107,17 +102,6 @@ function isActive(currentPath: string, itemPath: string): boolean {
   if (itemPath === '/') return currentPath === '/';
   return currentPath.startsWith(itemPath);
 }
-
-const pageTitleMap: Record<string, string> = {
-  '/': 'Дашборд',
-  '/inspections': 'Инспекции',
-  '/checklists': 'Шаблоны чек-листов',
-  '/organizations': 'Организация',
-  '/mobile-app': 'Мобильное приложение',
-  '/users': 'Пользователи',
-  '/settings': 'Настройки',
-  '/profile': 'Личный кабинет',
-};
 
 interface AppLayoutProps {
   children: ReactNode;
@@ -178,10 +162,6 @@ export default function AppLayout({ children }: AppLayoutProps) {
       uiStore.getState().setSidebarCollapsed(true);
     }
   }, [navigate, isMobile]);
-
-  // Заголовок текущей страницы
-  const currentPath = location.pathname.split('/')[1] || '/';
-  const currentPageTitle = pageTitleMap[`/${currentPath}`] || pageTitleMap[location.pathname] || 'Инспектра';
 
   const handleProfileToggle = (event: React.MouseEvent<HTMLElement>) => {
     event.stopPropagation();
@@ -479,7 +459,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
                     <Box
                       component="img"
                       src={(user as any).photo}
-                      alt={user.full_name}
+                      alt={user?.full_name ?? ''}
                       sx={{
                         width: '100%',
                         height: '100%',

@@ -20,6 +20,15 @@ import type {
 import AnswerRow from './AnswerRow';
 import ScoreBar from './ScoreBar';
 import { calculateScore } from '@/utils/score';
+import { getApiErrorMessage } from '@/api/client';
+
+function isConflictError(err: unknown): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    (err as { response?: { status?: number } }).response?.status === 409
+  );
+}
 
 interface ChecklistFillerProps {
   inspectionId: string;
@@ -84,7 +93,6 @@ export default function ChecklistFiller({
         const questions = await getChecklistQuestions(inspectionId, checklistId);
         if (cancelled) return;
         setData(questions);
-        console.log('CHECKLIST_QUESTIONS:', JSON.stringify(questions.sections?.[0]?.questions?.[0], null, 2));
 
         // Initialize answers from existing data
         const initAnswers: Record<string, typeof answers[string]> = {};
@@ -117,13 +125,17 @@ export default function ChecklistFiller({
     return () => { cancelled = true; };
   }, [inspectionId, checklistId]);
 
+  // Отвечать можно только у инспекции «В работе».
+  const effectiveReadOnly =
+    readOnly || (inspectionStatus !== undefined && inspectionStatus !== 'in_progress');
+
   // Auto-save on debounced change
   useEffect(() => {
-    if (readOnly) return;
+    if (effectiveReadOnly) return;
     if (debouncedAnswers !== lastSavedRef.current && Object.keys(answers).length > 0) {
       handleAutoSave();
     }
-  }, [debouncedAnswers, readOnly]);
+  }, [debouncedAnswers, effectiveReadOnly]);
 
   const handleAutoSave = useCallback(async () => {
     if (!data || savingRef.current) return;
@@ -144,8 +156,11 @@ export default function ChecklistFiller({
         setAnswerIds((prev) => ({ ...prev, ...response.answer_ids }));
       }
       lastSavedRef.current = JSON.stringify(currentAnswers);
-    } catch {
-      // Auto-save failure - silent for now
+    } catch (err: unknown) {
+      // Конфликт версий/статуса показываем сразу, сетевые ошибки — тихо.
+      if (isConflictError(err)) {
+        setError(getApiErrorMessage(err, 'Инспекция уже изменена'));
+      }
     } finally {
       setSaving(false);
     }
@@ -171,8 +186,15 @@ export default function ChecklistFiller({
       }
       lastSavedRef.current = JSON.stringify(currentAnswers);
       onSaveComplete?.(response);
-    } catch {
-      setError('Ошибка сохранения');
+    } catch (err: unknown) {
+      setError(
+        isConflictError(err)
+          ? getApiErrorMessage(
+              err,
+              'Инспекция уже изменена. Обновите страницу и заполните чек-лист заново.'
+            )
+          : getApiErrorMessage(err, 'Ошибка сохранения')
+      );
     } finally {
       setSaving(false);
     }
@@ -268,9 +290,9 @@ export default function ChecklistFiller({
                   question={q}
                   answerValue={answerValue}
                   onChange={(field, value) => handleAnswerChange(q.item_id, field, value)}
-                  isDirty={!readOnly && JSON.stringify(answers) !== lastSavedRef.current}
+                  isDirty={!effectiveReadOnly && JSON.stringify(answers) !== lastSavedRef.current}
                   inspectionStatus={inspectionStatus}
-                  readOnly={readOnly}
+                  readOnly={effectiveReadOnly}
                   answerId={answerIds[q.item_id] || q.answer?.id || null}
                 />
               );
@@ -291,7 +313,7 @@ export default function ChecklistFiller({
         onSave={handleManualSave}
         onComplete={onAllComplete}
         saving={saving}
-        readOnly={readOnly}
+        readOnly={effectiveReadOnly}
       />
     </Box>
   );
