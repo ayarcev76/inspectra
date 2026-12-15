@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import {
   Box,
   Typography,
@@ -26,6 +26,7 @@ import { getDepartments, type EnterpriseItem, type DepartmentItem } from '@/api/
 import { getChecklistTypes } from '@/api/checklistTypes';
 import type { ChecklistTypeEntity } from '@/types/checklist';
 import { authStore } from '@/stores/authStore';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 
 const CHECKLIST_TYPE_LABELS: Record<string, string> = {
   repair: 'Ремонтное',
@@ -69,43 +70,45 @@ export default function InspectionCreatePage() {
   const [workplace, setWorkplace] = useState('');
 
   // Load data
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
+  const loadLookups = useCallback(async (showLoading = true) => {
+    try {
+      if (showLoading) {
         setLoading(true);
         setError(null);
-
-        // Load enterprises
-        try {
-          const resp = await fetch('/api/v1/enterprises/', {
-            headers: { Authorization: `Bearer ${authStore.getState().accessToken}` },
-          });
-          if (resp.ok) {
-            const data = await resp.json();
-            if (!cancelled) setEnterprises(Array.isArray(data) ? data : (data.items || []));
-          }
-        } catch {
-          // Ignore
-        }
-
-        // Load checklist types
-        try {
-          const types = await getChecklistTypes();
-          if (!cancelled) setChecklistTypes(types);
-        } catch {
-          // Ignore
-        }
-      } catch (err: unknown) {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Ошибка загрузки данных');
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
       }
-    })();
-    return () => { cancelled = true; };
+
+      // Load enterprises
+      try {
+        const resp = await fetch('/api/v1/enterprises/', {
+          headers: { Authorization: `Bearer ${authStore.getState().accessToken}` },
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          setEnterprises(Array.isArray(data) ? data : (data.items || []));
+        }
+      } catch {
+        // Ignore
+      }
+
+      // Load checklist types
+      try {
+        const types = await getChecklistTypes();
+        setChecklistTypes(types);
+      } catch {
+        // Ignore
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Ошибка загрузки данных');
+    } finally {
+      if (showLoading) setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void loadLookups();
+  }, [loadLookups]);
+
+  useRefreshOnFocus(() => loadLookups(false));
 
   // Load departments when enterprise changes
   useEffect(() => {
@@ -144,17 +147,16 @@ export default function InspectionCreatePage() {
       setError('Выберите предприятие');
       return;
     }
-    if (selectedChecklistTypes.length === 0) {
-      setError('Выберите хотя бы один тип чек-листа');
-      return;
-    }
 
     setSubmitting(true);
     try {
       const data = await createInspection({
         enterprise_id: enterpriseId,
         department_id: departmentId || undefined,
-        checklist_types: selectedChecklistTypes,
+        checklist_types:
+          selectedChecklistTypes.length > 0
+            ? selectedChecklistTypes
+            : ['workspace'],
         workplace: workplace || undefined,
       });
       setSuccess(true);
@@ -281,7 +283,8 @@ export default function InspectionCreatePage() {
                 Работы повышенной опасности
               </Typography>
               <FormHelperText sx={{ mb: 1, fontSize: '0.8rem' }}>
-                Отметьте виды работ, которые будут проводиться. На их основе автоматически сформируются чек-листы.
+                Отметьте виды работ, которые будут проводиться. Если ничего не выбрано,
+                будет создан один чек-лист «Рабочее место».
               </FormHelperText>
               <Box
                 sx={{

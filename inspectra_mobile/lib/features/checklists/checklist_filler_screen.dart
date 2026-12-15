@@ -4,8 +4,10 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/checklist_dependencies.dart';
 import '../../core/di/app_services.dart';
 import '../../core/photo_rules.dart';
+import '../../core/router/route_observer.dart';
 import '../../core/scoring.dart';
 import '../../data/local/app_database.dart';
 import '../../data/models/checklist_question.dart';
@@ -32,7 +34,8 @@ class ChecklistFillerScreen extends StatefulWidget {
   State<ChecklistFillerScreen> createState() => _ChecklistFillerScreenState();
 }
 
-class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
+class _ChecklistFillerScreenState extends State<ChecklistFillerScreen>
+    with RefreshOnShowMixin<ChecklistFillerScreen> {
   late final InspectionsRepository _repo;
   late final AppDatabase _db;
 
@@ -75,6 +78,43 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
       controller.dispose();
     }
     super.dispose();
+  }
+
+  @override
+  void onScreenShown() {
+    _refreshSilently();
+    _syncAndRefresh();
+  }
+
+  Future<void> _syncAndRefresh() async {
+    try {
+      await AppServices.instance.syncService.requestSync();
+    } catch (_) {
+      // Нет сети/ошибка — остаёмся на локальных данных.
+    }
+    if (mounted) await _refreshSilently();
+  }
+
+  Future<void> _refreshSilently() async {
+    try {
+      final fresh = await _repo.getLocalQuestions(
+        widget.inspectionId,
+        widget.checklistId,
+      );
+      if (fresh == null || !mounted) return;
+      final updatedAt =
+          await _repo.getCachedQuestionsUpdatedAt(widget.checklistId);
+      final cached = await _db.getInspection(widget.inspectionId);
+      await _applyQuestions(
+        fresh,
+        fromCache: true,
+        cacheUpdatedAt: updatedAt,
+        status: cached?.status ?? _inspectionStatus,
+        keepScreenState: true,
+      );
+    } catch (_) {
+      // Не удалось перечитать — остаёмся на текущем состоянии экрана.
+    }
   }
 
   /// Фоновая синхронизация завершилась — подтягиваем серверные `answer_id`,
@@ -192,6 +232,7 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
             naSubtype: local.naSubtype,
             comment: local.comment,
             serverAnswerId: local.serverAnswerId,
+            isAuto: local.isAuto,
           );
           continue;
         }
@@ -207,6 +248,7 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
               serverAnswerId: q.answer!.id,
               serverUpdatedAt: q.answer!.updatedAt,
               serverAnsweredAt: q.answer!.answeredAt?.toIso8601String(),
+              isAuto: q.answer!.isAuto,
             );
           }
           answers[q.itemId] = AnswerState(
@@ -214,6 +256,7 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
             naSubtype: q.answer!.naSubtype,
             comment: q.answer!.comment,
             serverAnswerId: q.answer!.id,
+            isAuto: q.answer!.isAuto,
           );
         } else if (local != null) {
           answers[q.itemId] = AnswerState(
@@ -221,6 +264,7 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
             naSubtype: local.naSubtype,
             comment: local.comment,
             serverAnswerId: local.serverAnswerId,
+            isAuto: local.isAuto,
           );
         }
       }
@@ -262,6 +306,8 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
         _expanded.add(data.sections.first.sectionId);
       }
     });
+    _applyDependencyRules(dependencies: data.dependencies);
+    _onAnswerChanged();
   }
 
   void _onAnswerChanged() {
@@ -276,23 +322,31 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
   void _update(String itemId, void Function(AnswerState s) mutate) {
     if (_readOnly) return;
     final state = _answers.putIfAbsent(itemId, () => AnswerState());
+    // Автоответ жёстко зафиксирован, пока активен триггер.
+    if (state.isAuto) return;
     final wasAnswered = state.answered;
     final previousServerId = state.serverAnswerId;
     mutate(state);
     // Создаём контроллер при первом выборе статуса — к этому моменту
     // setState уже вызван, и TextField появится в следующем кадре.
     if (!wasAnswered && state.answered && _controllers[itemId] == null) {
-      _controllers[itemId] = TextEditingController(text: state.comment);
+      _controllers[itemId] = TextEditingController(text: state.comment ?? '');
     }
+    _persistState(itemId, previousServerId: previousServerId);
+    _applyDependencyRules();
+    _onAnswerChanged();
+  }
 
-    // Снимок состояния на момент правки (дальнейшие правки создадут
-    // следующую запись в цепочке и перезапишут итоговое состояние).
+  /// Сохранить текущее состояние ответа в локальную БД и очередь синка.
+  void _persistState(String itemId, {required String? previousServerId}) {
+    final state = _answers[itemId] ?? AnswerState();
     final localId = _localId(itemId);
     final answered = state.answered;
     final status = state.status;
     final naSubtype = state.naSubtype;
     final comment = state.comment;
     final serverAnswerId = state.serverAnswerId;
+    final isAuto = state.isAuto;
 
     _writeChain = _writeChain.then((_) async {
       if (answered && status != null) {
@@ -307,6 +361,7 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
           // Не затираем уже синхронизированный ID ответа.
           serverAnswerId: serverAnswerId,
           dirty: true,
+          isAuto: isAuto,
         );
         await _db.enqueueAnswerUpsert(localId);
       } else {
@@ -325,7 +380,69 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
         }
       }
     });
-    _onAnswerChanged();
+  }
+
+  /// Пересчитать автоответы зависимостей и применить изменения к ответам.
+  void _applyDependencyRules({
+    List<ChecklistDependency>? dependencies,
+  }) {
+    final deps = dependencies ?? _data?.dependencies ?? const <ChecklistDependency>[];
+    if (deps.isEmpty) return;
+    final input = <String, DependencyAnswerValue>{};
+    _answers.forEach((itemId, state) {
+      if (state.status != null) {
+        input[itemId] = DependencyAnswerValue(
+          status: state.status!,
+          naSubtype: state.naSubtype,
+          comment: state.comment,
+          isAuto: state.isAuto,
+        );
+      }
+    });
+    final target = computeAutoAnswers(deps, input);
+    final itemIds = <String>{..._answers.keys, ...target.keys};
+    for (final itemId in itemIds) {
+      final current = _answers[itemId];
+      final desired = target[itemId];
+      final currentAuto = current?.isAuto == true;
+      final desiredAuto = desired?.isAuto == true;
+
+      if (currentAuto && !desiredAuto) {
+        final previousServerId = current?.serverAnswerId;
+        final state = _answers[itemId];
+        if (state != null) {
+          state.status = null;
+          state.naSubtype = null;
+          state.comment = null;
+          state.isAuto = false;
+          state.serverAnswerId = null;
+        }
+        _commentTouched.remove(itemId);
+        final ctrl = _controllers[itemId];
+        if (ctrl != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (ctrl.text != '') ctrl.clear();
+          });
+        }
+        _persistState(itemId, previousServerId: previousServerId);
+      } else if (desiredAuto && desired != null) {
+        final needsUpdate = !currentAuto ||
+            current?.status != desired.status ||
+            current?.naSubtype != desired.naSubtype ||
+            (current?.comment ?? '') != '';
+        if (needsUpdate) {
+          final state = _answers.putIfAbsent(itemId, () => AnswerState());
+          final previousServerId = state.serverAnswerId;
+          state.status = desired.status;
+          state.naSubtype = desired.naSubtype;
+          state.comment = null;
+          state.isAuto = true;
+          _commentTouched.remove(itemId);
+          _controllers[itemId]?.text = '';
+          _persistState(itemId, previousServerId: previousServerId);
+        }
+      }
+    }
   }
 
   /// Кнопка «Сохранить» в чек-листе сохраняет изменения только локально.
@@ -453,8 +570,8 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
       key: ValueKey('photo_${question.itemId}'),
       answerId: state.serverAnswerId,
       localAnswerId: _localId(question.itemId),
-      required: required,
-      readOnly: _readOnly,
+      required: required && !state.isAuto,
+      readOnly: _readOnly || state.isAuto,
     );
   }
 
@@ -635,7 +752,7 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
           return Card(
             margin: const EdgeInsets.only(bottom: 8),
             child: ExpansionTile(
-              key: PageStorageKey(section.sectionId),
+              key: ValueKey(section.sectionId),
               initiallyExpanded: isExpanded,
               onExpansionChanged: (v) => setState(() {
                 if (v) {

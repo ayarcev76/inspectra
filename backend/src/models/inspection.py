@@ -71,6 +71,7 @@ class InspectionItemAnswer(Base, UUIDMixin, TimestampMixin):
     is_offline: Mapped[bool] = mapped_column(Boolean, default=False)
     synced_at: Mapped[DateTime | None] = mapped_column(DateTime, nullable=True)
     client_answer_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    is_auto: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     
     inspection_checklist: Mapped["InspectionChecklist"] = relationship(
         "InspectionChecklist", back_populates="answers"

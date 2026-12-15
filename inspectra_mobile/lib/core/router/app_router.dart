@@ -9,11 +9,13 @@ import '../../features/inspections/inspection_detail_screen.dart';
 import '../../features/inspections/inspections_list_screen.dart';
 import '../../features/profile/profile_screen.dart';
 import '../../features/splash/splash_screen.dart';
+import 'route_observer.dart';
 
 /// Построить конфигурацию маршрутов с защитой по состоянию аутентификации.
 GoRouter buildRouter(AuthProvider auth) {
   return GoRouter(
     initialLocation: '/',
+    observers: [appRouteObserver],
     refreshListenable: auth,
     redirect: (context, state) {
       final location = state.matchedLocation;

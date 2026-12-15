@@ -33,6 +33,7 @@ import type { AnswerSaveResponse } from '@/types/inspection';
 import StatusBadge from '@/components/StatusBadge';
 import ChecklistFiller from '@/components/ChecklistFiller';
 import PhotoUploader from '@/components/PhotoUploader';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 
 const inspectionStatusMap: Record<string, { label: string }> = {
   draft: { label: 'Черновик' },
@@ -92,6 +93,8 @@ export default function InspectionDetailPage() {
   useEffect(() => {
     loadInspection();
   }, [loadInspection]);
+
+  useRefreshOnFocus(loadInspection);
 
   if (loading) {
     return (

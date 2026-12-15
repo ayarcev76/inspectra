@@ -87,6 +87,23 @@ def _save(client, env, ic_id, answers):
     )
 
 
+def test_empty_checklist_types_creates_workspace_only(client, env):
+    response = client.post(
+        "/api/v1/inspections/",
+        headers=_auth(env.admin),
+        json={
+            "enterprise_id": str(env.ent.id),
+            "checklist_types": [],
+            "workplace": "Цех",
+        },
+    )
+    assert response.status_code == 201, response.text
+    data = response.json()
+    assert data["checklist_types"] == ["workspace"]
+    assert len(data["checklists"]) == 1
+    assert data["checklists"][0]["checklist_type_code"] == "workspace"
+
+
 def test_fail_requires_comment(client, env):
     ins_id, ic_id, q = _setup_inspection(
         client, env, [{"question": "Вопрос 1", "order_index": 0}]

@@ -47,6 +47,7 @@ ChecklistQuestions buildQuestionsFromTemplate({
     checklistTypeCode: checklistTypeCode ?? template.typeCode,
     checklistName: checklistName,
     sections: groups,
+    dependencies: template.dependencies,
   );
 }
 
@@ -55,6 +56,16 @@ Map<String, dynamic> checklistQuestionsToJson(ChecklistQuestions q) => {
       'checklist_id': q.checklistId,
       'checklist_type_code': q.checklistTypeCode,
       'checklist_name': q.checklistName,
+      'dependencies': q.dependencies
+          .map((d) => {
+                'id': d.id,
+                'trigger_item_id': d.triggerItemId,
+                'dependent_item_id': d.dependentItemId,
+                'trigger_status': d.triggerStatus,
+                'auto_status': d.autoStatus,
+                'auto_na_subtype': d.autoNaSubtype,
+              })
+          .toList(),
       'sections': q.sections
           .map((s) => {
                 'section_id': s.sectionId,
@@ -117,6 +128,7 @@ Map<String, dynamic> checklistQuestionsToJson(ChecklistQuestions q) => {
                                       .toIso8601String(),
                                   'client_answer_id':
                                       item.answer!.clientAnswerId,
+                                  'is_auto': item.answer!.isAuto,
                                 },
                         })
                     .toList(),

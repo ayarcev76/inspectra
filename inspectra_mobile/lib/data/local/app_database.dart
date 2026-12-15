@@ -41,6 +41,7 @@ part 'app_database.g.dart';
     CachedTemplateItemFlags,
     CachedTemplateItemRefs,
     CachedTemplateItemEstimates,
+    CachedTemplateDependencies,
     CachedPhotos,
     LocalIdMap,
     SyncMeta,
@@ -57,7 +58,7 @@ class AppDatabase extends _$AppDatabase {
   String currentUserId = '';
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -89,6 +90,10 @@ class AppDatabase extends _$AppDatabase {
             await m.createTable(cachedPhotos);
             await m.createTable(localIdMap);
             await m.createTable(syncMeta);
+          }
+          if (from < 4) {
+            await m.addColumn(localAnswers, localAnswers.isAuto);
+            await m.createTable(cachedTemplateDependencies);
           }
         },
       );
@@ -144,6 +149,9 @@ class AppDatabase extends _$AppDatabase {
             ..where((t) => t.userId.equals(userId)))
           .go();
       await (delete(cachedTemplateItemEstimates)
+            ..where((t) => t.userId.equals(userId)))
+          .go();
+      await (delete(cachedTemplateDependencies)
             ..where((t) => t.userId.equals(userId)))
           .go();
       await (delete(cachedTemplateItems)
@@ -418,6 +426,7 @@ class AppDatabase extends _$AppDatabase {
     String? serverAnswerId,
     DateTime? serverUpdatedAt,
     bool dirty = true,
+    bool isAuto = false,
   }) async {
     // `insertOnConflictUpdate` обновляет только присутствующие колонки,
     // поэтому `serverAnswerId`/`answeredAt` при null оставляем absent —
@@ -440,6 +449,7 @@ class AppDatabase extends _$AppDatabase {
             ? const Value.absent()
             : Value(serverUpdatedAt),
         dirty: Value(dirty),
+        isAuto: Value(isAuto),
         updatedAt: Value(DateTime.now().toUtc()),
       ),
     );
@@ -555,6 +565,7 @@ class AppDatabase extends _$AppDatabase {
     required String serverAnswerId,
     DateTime? serverUpdatedAt,
     String? serverAnsweredAt,
+    bool isAuto = false,
   }) async {
     await into(localAnswers).insertOnConflictUpdate(
       LocalAnswersCompanion(
@@ -572,6 +583,7 @@ class AppDatabase extends _$AppDatabase {
             : Value(DateTime.tryParse(serverAnsweredAt)),
         syncedAt: Value(DateTime.now().toUtc()),
         dirty: const Value(false),
+        isAuto: Value(isAuto),
         updatedAt: Value(serverUpdatedAt ?? DateTime.now().toUtc()),
       ),
     );
@@ -664,6 +676,11 @@ class AppDatabase extends _$AppDatabase {
                 t.userId.equals(currentUserId) & t.itemId.isIn(itemIds)))
           .go();
     }
+    await (delete(cachedTemplateDependencies)
+          ..where((t) =>
+              t.templateId.equals(templateId) &
+              t.userId.equals(currentUserId)))
+        .go();
     await (delete(cachedTemplateItems)
           ..where((t) =>
               t.templateId.equals(templateId) &
@@ -693,6 +710,9 @@ class AppDatabase extends _$AppDatabase {
     await (delete(cachedTemplateItemEstimates)
           ..where((t) => t.userId.equals(currentUserId)))
         .go();
+    await (delete(cachedTemplateDependencies)
+          ..where((t) => t.userId.equals(currentUserId)))
+        .go();
     await (delete(cachedTemplateItems)
           ..where((t) => t.userId.equals(currentUserId)))
         .go();
@@ -720,6 +740,23 @@ class AppDatabase extends _$AppDatabase {
       ),
       mode: InsertMode.insertOrReplace,
     );
+    for (final dep in t.dependencies) {
+      final depId = dep.id ??
+          '${t.id}:${dep.triggerItemId}:${dep.dependentItemId}:${dep.triggerStatus}';
+      await into(cachedTemplateDependencies).insert(
+        CachedTemplateDependenciesCompanion.insert(
+          id: depId,
+          userId: Value(currentUserId),
+          templateId: t.id,
+          triggerItemId: dep.triggerItemId,
+          dependentItemId: dep.dependentItemId,
+          triggerStatus: Value(dep.triggerStatus),
+          autoStatus: dep.autoStatus,
+          autoNaSubtype: Value(dep.autoNaSubtype),
+        ),
+        mode: InsertMode.insertOrReplace,
+      );
+    }
     for (final section in t.sections) {
       await into(cachedTemplateSections).insert(
         CachedTemplateSectionsCompanion.insert(
@@ -880,6 +917,22 @@ class AppDatabase extends _$AppDatabase {
       );
     }
 
+    final dependencyRows = await (select(cachedTemplateDependencies)
+          ..where((d) =>
+              d.templateId.equals(t.id) &
+              d.userId.equals(currentUserId)))
+        .get();
+    final dependencyModels = dependencyRows
+        .map((d) => ChecklistDependency(
+              id: d.id,
+              triggerItemId: d.triggerItemId,
+              dependentItemId: d.dependentItemId,
+              triggerStatus: d.triggerStatus,
+              autoStatus: d.autoStatus,
+              autoNaSubtype: d.autoNaSubtype,
+            ))
+        .toList();
+
     final sectionModels = sections.map((s) {
       final sectionItems = items
           .where((i) => i.sectionId == s.id)
@@ -903,6 +956,7 @@ class AppDatabase extends _$AppDatabase {
       enterpriseId: t.enterpriseId,
       serverUpdatedAt: t.serverUpdatedAt,
       sections: sectionModels,
+      dependencies: dependencyModels,
     );
   }
 
@@ -1135,6 +1189,7 @@ class AppDatabase extends _$AppDatabase {
             serverAnswerId: ans.id,
             serverUpdatedAt: ans.updatedAt,
             serverAnsweredAt: ans.answeredAt?.toIso8601String(),
+            isAuto: ans.isAuto,
           );
           serverItemIds.add(ans.checklistItemId);
         }

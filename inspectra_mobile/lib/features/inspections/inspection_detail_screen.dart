@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/di/app_services.dart';
+import '../../core/router/route_observer.dart';
 import '../../core/scoring.dart';
 import '../../data/local/app_database.dart';
 import '../../data/models/inspection.dart';
@@ -18,7 +19,8 @@ class InspectionDetailScreen extends StatefulWidget {
   State<InspectionDetailScreen> createState() => _InspectionDetailScreenState();
 }
 
-class _InspectionDetailScreenState extends State<InspectionDetailScreen> {
+class _InspectionDetailScreenState extends State<InspectionDetailScreen>
+    with RefreshOnShowMixin<InspectionDetailScreen> {
   late final InspectionsRepository _repo;
   late final AppDatabase _db;
   Inspection? _inspection;
@@ -34,6 +36,21 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen> {
     _db = AppServices.instance.database;
     AppServices.instance.syncService.addListener(_onSyncChanged);
     _load();
+  }
+
+  @override
+  void onScreenShown() {
+    _load(showLoading: false);
+    _syncAndReload();
+  }
+
+  Future<void> _syncAndReload() async {
+    try {
+      await AppServices.instance.syncService.requestSync();
+    } catch (_) {
+      // Нет сети/ошибка — показываем локальные данные.
+    }
+    if (mounted) await _load(showLoading: false);
   }
 
   @override
@@ -62,11 +79,13 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen> {
     _localAnswers = map;
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  Future<void> _load({bool showLoading = true}) async {
+    if (showLoading) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final item = await _repo.getInspection(widget.inspectionId);
       await _refreshLocalAnswers(item);
@@ -74,6 +93,7 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen> {
       setState(() {
         _inspection = item;
         _loading = false;
+        _error = null;
       });
     } catch (e) {
       if (!mounted) return;

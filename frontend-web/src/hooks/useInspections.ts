@@ -1,11 +1,25 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { getInspections, getInspectionById, createInspection, updateInspection, deleteInspection } from '@/api/inspections';
+import { getInspections, getInspectionById, createInspection, updateInspection, deleteInspection, deleteAllInspections } from '@/api/inspections';
 import type { InspectionCreate, InspectionStatus } from '@/types/inspection';
 import { authStore } from '@/stores/authStore';
 
 export function useIsAdmin(): boolean {
   const { user } = authStore();
   return user?.user_roles?.some(r => r.role === 'admin') ?? false;
+}
+
+export function useIsFullAdmin(): boolean {
+  const { user } = authStore();
+  if (!user) return false;
+  const hasFullAdminRole = user.user_roles?.some(
+    (r) => r.role === 'admin' && r.scope_level === 'admin'
+  );
+  if (hasFullAdminRole) return true;
+  return (
+    (user.roles?.includes('admin') ?? false) &&
+    user.scope_level === 'admin' &&
+    !(user.user_roles?.length)
+  );
 }
 
 // Keys
@@ -45,6 +59,17 @@ export function useDeleteInspection() {
     mutationFn: (id: string) => deleteInspection(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: inspectionsKeys.all });
+    },
+  });
+}
+
+export function useDeleteAllInspections() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => deleteAllInspections(),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: inspectionsKeys.all });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     },
   });
 }

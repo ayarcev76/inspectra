@@ -59,3 +59,10 @@ def test_inspections_dynamic_route_matches_uuid():
         _route_path("/api/v1/inspections/3f1a6d24-1f3b-4a1e-9c2d-8f0b6e5a7c11")
         == "/api/v1/inspections/{inspection_id}"
     )
+
+
+def test_inspections_delete_all_is_not_shadowed():
+    assert (
+        _route_path("/api/v1/inspections/all", "DELETE")
+        == "/api/v1/inspections/all"
+    )

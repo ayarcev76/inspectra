@@ -58,6 +58,7 @@ import {
 import { getUsers, createUser, updateUser, deleteUser } from '@/api/users';
 import { getOrganizationsTree } from '@/api/organizations';
 import type { OrganizationTreeItem, DepartmentTreeItem } from '@/types/organization';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 
 const ALL_ROLES: UserRole[] = ['admin', 'inspector', 'coordinator', 'scheduler'];
 
@@ -162,11 +163,18 @@ export default function UsersPage() {
   }, [fetchUsers]);
 
   // Загрузка дерева организаций для выбора областей видимости
-  useEffect(() => {
-    getOrganizationsTree()
-      .then((data) => setOrgTree(data || []))
-      .catch(() => setOrgTree([]));
+  const fetchOrgTree = useCallback(async () => {
+    try {
+      const data = await getOrganizationsTree();
+      setOrgTree(data || []);
+    } catch {
+      setOrgTree([]);
+    }
   }, []);
+
+  useEffect(() => {
+    fetchOrgTree();
+  }, [fetchOrgTree]);
 
   // Загрузка заявок
   const fetchRequests = useCallback(async () => {
@@ -183,6 +191,12 @@ export default function UsersPage() {
   useEffect(() => {
     fetchRequests();
   }, [fetchRequests]);
+
+  useRefreshOnFocus(() => {
+    void fetchUsers();
+    void fetchRequests();
+    void fetchOrgTree();
+  });
 
   // Tab change
   const handleTabChange = useCallback((_: React.ChangeEvent<{}>, newValue: number) => {

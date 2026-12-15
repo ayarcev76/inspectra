@@ -18,7 +18,7 @@ export async function createChecklist(data: ChecklistCreate) {
   return response.data;
 }
 
-export async function updateChecklist(id: string, data: Partial<ChecklistCreate> & { type_code?: string; is_active?: boolean; sections?: any[] }) {
+export async function updateChecklist(id: string, data: Partial<ChecklistCreate> & { type_code?: string; is_active?: boolean; sections?: any[]; dependencies?: any[] }) {
   const response = await api.put<Checklist>(`/checklists/${id}`, data);
   return response.data;
 }

@@ -28,7 +28,13 @@ import {
 } from '@mui/material';
 import { Delete as DeleteIcon, Edit as EditIcon } from '@mui/icons-material';
 import { Search as SearchIcon, Add as AddIcon } from '@mui/icons-material';
-import { useInspections, useIsAdmin, useDeleteInspection } from '@/hooks/useInspections';
+import {
+  useInspections,
+  useIsAdmin,
+  useIsFullAdmin,
+  useDeleteInspection,
+  useDeleteAllInspections,
+} from '@/hooks/useInspections';
 import { useNavigate } from 'react-router-dom';
 import { toastStore } from '@/stores/toastStore';
 import type { Inspection } from '@/types/inspection';
@@ -48,11 +54,14 @@ export default function InspectionsPage() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const isAdmin = useIsAdmin();
+  const isFullAdmin = useIsFullAdmin();
 
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deletingInspectionId, setDeletingInspectionId] = useState<string | null>(null);
+  const [deleteAllDialogOpen, setDeleteAllDialogOpen] = useState(false);
 
   const deleteMutation = useDeleteInspection();
+  const deleteAllMutation = useDeleteAllInspections();
   const { data: inspections = [], isLoading, error } = useInspections(
     statusFilter !== 'all' ? { status: statusFilter as any } : undefined
   );
@@ -86,22 +95,47 @@ export default function InspectionsPage() {
     }
   };
 
+  const handleConfirmDeleteAll = async () => {
+    try {
+      const result = await deleteAllMutation.mutateAsync();
+      setDeleteAllDialogOpen(false);
+      toastStore.getState().addToast({
+        message: `Удалено инспекций: ${result.deleted}`,
+        type: 'success',
+      });
+    } catch {
+      toastStore.getState().addToast({ message: 'Ошибка удаления инспекций', type: 'error' });
+    }
+  };
+
   return (
     <Box>
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
         <Typography variant="h5" sx={{ fontWeight: 600 }}>
           Инспекции
         </Typography>
-        <Button
-          variant="contained"
-          startIcon={<AddIcon />}
-          onClick={() => navigate('/inspections/new')}
-          sx={{
-            background: `linear-gradient(135deg, #1976d2 0%, #1565c0 100%)`,
-          }}
-        >
-          Новая инспекция
-        </Button>
+        <Box sx={{ display: 'flex', gap: 1.5 }}>
+          {isFullAdmin && (
+            <Button
+              variant="outlined"
+              color="error"
+              startIcon={<DeleteIcon />}
+              onClick={() => setDeleteAllDialogOpen(true)}
+            >
+              Удалить все
+            </Button>
+          )}
+          <Button
+            variant="contained"
+            startIcon={<AddIcon />}
+            onClick={() => navigate('/inspections/new')}
+            sx={{
+              background: `linear-gradient(135deg, #1976d2 0%, #1565c0 100%)`,
+            }}
+          >
+            Новая инспекция
+          </Button>
+        </Box>
       </Box>
 
       <Paper sx={{ borderRadius: 2, overflow: 'hidden' }}>
@@ -263,6 +297,38 @@ export default function InspectionsPage() {
           </TableContainer>
         )}
       </Paper>
+
+      {/* Delete All Dialog */}
+      <Dialog
+        open={deleteAllDialogOpen}
+        onClose={() => (deleteAllMutation.isPending ? undefined : setDeleteAllDialogOpen(false))}
+        maxWidth="sm"
+        fullWidth
+      >
+        <DialogTitle>Удалить все инспекции?</DialogTitle>
+        <DialogContent>
+          <Typography>
+            Будут удалены все инспекции со всеми ответами и фотографиями.
+            Это действие нельзя отменить.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button
+            onClick={() => setDeleteAllDialogOpen(false)}
+            disabled={deleteAllMutation.isPending}
+          >
+            Отмена
+          </Button>
+          <Button
+            onClick={handleConfirmDeleteAll}
+            variant="contained"
+            color="error"
+            disabled={deleteAllMutation.isPending}
+          >
+            {deleteAllMutation.isPending ? 'Удаление...' : 'Удалить все'}
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       {/* Delete Dialog */}
       <Dialog open={deleteDialogOpen} onClose={() => setDeleteDialogOpen(false)} maxWidth="sm" fullWidth>

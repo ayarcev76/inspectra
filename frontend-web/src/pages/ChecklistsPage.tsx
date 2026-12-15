@@ -21,10 +21,22 @@ import {
   Tab,
   Button,
   Tooltip,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
 } from '@mui/material';
-import { Search as SearchIcon, Visibility as VisibilityIcon, Edit as EditIcon, Add as AddIcon } from '@mui/icons-material';
-import { getChecklists } from '@/api/checklists';
+import {
+  Search as SearchIcon,
+  Visibility as VisibilityIcon,
+  Edit as EditIcon,
+  Add as AddIcon,
+  Delete as DeleteIcon,
+} from '@mui/icons-material';
+import { getChecklists, deleteChecklist } from '@/api/checklists';
+import { getApiErrorMessage } from '@/api/client';
 import type { Checklist } from '@/types/checklist';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import SafetyRulesPage from './SafetyRulesPage';
 import ChecklistTypesPage from './ChecklistTypesPage'; // v1.9
 
@@ -37,6 +49,8 @@ export default function ChecklistsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<Checklist | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const loadChecklists = useCallback(async () => {
     try {
@@ -55,6 +69,23 @@ export default function ChecklistsPage() {
   useEffect(() => {
     loadChecklists();
   }, [loadChecklists]);
+
+  useRefreshOnFocus(loadChecklists);
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      await deleteChecklist(deleteTarget.id);
+      setDeleteTarget(null);
+      await loadChecklists();
+    } catch (err: unknown) {
+      setError(getApiErrorMessage(err, 'Ошибка удаления шаблона'));
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const handleTabChange = (_: React.ChangeEvent<{}>, newValue: TabValue) => {
     setTab(newValue);
@@ -161,6 +192,15 @@ export default function ChecklistsPage() {
                             <EditIcon fontSize="small" />
                           </IconButton>
                         </Tooltip>
+                        <Tooltip title="Удалить">
+                          <IconButton
+                            size="small"
+                            color="error"
+                            onClick={() => setDeleteTarget(cl)}
+                          >
+                            <DeleteIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
                       </TableCell>
                     </TableRow>
                   ))}
@@ -183,6 +223,37 @@ export default function ChecklistsPage() {
       {tab === 'safety-rules' && <SafetyRulesPage />}
 
       {tab === 'types' && <ChecklistTypesPage />}
+
+      <Dialog
+        open={!!deleteTarget}
+        onClose={() => (deleting ? undefined : setDeleteTarget(null))}
+        maxWidth="sm"
+        fullWidth
+      >
+        <DialogTitle>Удалить шаблон чек-листа?</DialogTitle>
+        <DialogContent>
+          <Typography>
+            Шаблон «{deleteTarget?.name}» будет удалён целиком вместе с разделами
+            и пунктами. Это действие нельзя отменить.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button
+            onClick={() => setDeleteTarget(null)}
+            disabled={deleting}
+          >
+            Отмена
+          </Button>
+          <Button
+            onClick={handleConfirmDelete}
+            variant="contained"
+            color="error"
+            disabled={deleting}
+          >
+            {deleting ? 'Удаление...' : 'Удалить'}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 }

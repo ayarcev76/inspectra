@@ -46,6 +46,28 @@ import type {
   NormativeRef,
   ChecklistCreate,
 } from '@/types/checklist';
+import {
+  AUTO_ANSWER_OPTIONS,
+  decodeAutoAnswer,
+  encodeAutoAnswer,
+  validateTemplateDependencies,
+} from '@/utils/checklistDependencies';
+
+let clientIdCounter = 0;
+function newClientId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  clientIdCounter += 1;
+  return `item-${Date.now()}-${clientIdCounter}`;
+}
+
+interface ItemDependencyData {
+  trigger_client_item_id: string;
+  trigger_status: 'pass' | 'fail';
+  auto_status: 'pass' | 'fail' | 'na';
+  auto_na_subtype: 'not_required' | 'no_data' | null;
+}
 
 // Local create types (not exported from @/types/checklist)
 interface ChecklistSectionCreate {
@@ -62,6 +84,8 @@ interface ChecklistItemCreate {
   normative_refs?: NormativeRefCreate[];
   flags?: ItemFlagsCreate;
   time_estimate?: TimeEstimateCreate;
+  client_item_id: string;
+  dependencies?: ItemDependencyData[];
   isNew?: boolean;
   isExpanded?: boolean;
 }
@@ -140,6 +164,8 @@ function emptyItem(index: number): ItemData {
       estimated_seconds: 15,
       weight: 1.0,
     },
+    client_item_id: newClientId(),
+    dependencies: [],
     isNew: true,
     isExpanded: false,
   };
@@ -203,51 +229,79 @@ export default function ChecklistEditorPage() {
           setIsActive(cl.is_active);
           setEnterpriseId(cl.enterprise_id || '');
           if (cl.sections && cl.sections.length > 0) {
+            const idToClientId: Record<string, string> = {};
+            const itemByClientId = new Map<string, ItemData>();
             const loadedSections: SectionData[] = cl.sections.map((s: ChecklistSection) => ({
               name: s.name,
               order_index: s.order_index,
               description: s.description || '',
-              items: (s.items || []).map((item: ChecklistItem) => ({
-                question: item.question,
-                order_index: item.order_index,
-                category: item.category,
-                normative_refs: (item.normative_refs || []).map((ref: NormativeRef) => ({
-                  normative_doc: ref.normative_doc,
-                  normative_clause: ref.normative_clause,
-                  normative_text: ref.normative_text || '',
-                })),
-                flags: item.flags
-                  ? ({
-                      stop_work: (item.flags as any).stop_work ?? false,
-                      gross_violation: (item.flags as any).gross_violation ?? false,
-                      safety_rule_id: (item.flags as any).safety_rule_id || (item.flags as any).safety_rule || null,
-                      photo_required_yes: (item.flags as any).photo_required_yes ?? (item.flags as any).photo_required ?? false,
-                      photo_required_no: (item.flags as any).photo_required_no ?? false,
-                      allow_na: (item.flags as any).allow_na ?? false,
-                    } as ItemFlagsCreate)
-                  : {
-                      stop_work: false,
-                      gross_violation: false,
-                      safety_rule_id: null,
-                      photo_required_yes: false,
-                      photo_required_no: false,
-                      allow_na: false,
-                    },
-                time_estimate: item.time_estimate
-                  ? {
-                      estimated_seconds: item.time_estimate.estimated_seconds,
-                      weight: item.time_estimate.weight,
-                    }
-                  : {
-                      estimated_seconds: 15,
-                      weight: 1.0,
-                    },
-                isNew: false,
-                isExpanded: false,
-              })),
+              items: (s.items || []).map((item: ChecklistItem) => {
+                const clientId = newClientId();
+                idToClientId[item.id] = clientId;
+                const itemData: ItemData = {
+                  question: item.question,
+                  order_index: item.order_index,
+                  category: item.category,
+                  normative_refs: (item.normative_refs || []).map((ref: NormativeRef) => ({
+                    normative_doc: ref.normative_doc,
+                    normative_clause: ref.normative_clause,
+                    normative_text: ref.normative_text || '',
+                  })),
+                  flags: item.flags
+                    ? ({
+                        stop_work: (item.flags as any).stop_work ?? false,
+                        gross_violation: (item.flags as any).gross_violation ?? false,
+                        safety_rule_id: (item.flags as any).safety_rule_id || (item.flags as any).safety_rule || null,
+                        photo_required_yes: (item.flags as any).photo_required_yes ?? (item.flags as any).photo_required ?? false,
+                        photo_required_no: (item.flags as any).photo_required_no ?? false,
+                        allow_na: (item.flags as any).allow_na ?? false,
+                      } as ItemFlagsCreate)
+                    : {
+                        stop_work: false,
+                        gross_violation: false,
+                        safety_rule_id: null,
+                        photo_required_yes: false,
+                        photo_required_no: false,
+                        allow_na: false,
+                      },
+                  time_estimate: item.time_estimate
+                    ? {
+                        estimated_seconds: item.time_estimate.estimated_seconds,
+                        weight: item.time_estimate.weight,
+                      }
+                    : {
+                        estimated_seconds: 15,
+                        weight: 1.0,
+                      },
+                  client_item_id: clientId,
+                  dependencies: [],
+                  isNew: false,
+                  isExpanded: false,
+                };
+                itemByClientId.set(clientId, itemData);
+                return itemData;
+              }),
               isNew: false,
               isExpanded: false,
             }));
+
+            for (const dep of cl.dependencies || []) {
+              const dependentClient = idToClientId[dep.dependent_item_id];
+              const triggerClient = idToClientId[dep.trigger_item_id];
+              if (!dependentClient || !triggerClient) continue;
+              const item = itemByClientId.get(dependentClient);
+              if (item) {
+                item.dependencies = [
+                  ...(item.dependencies || []),
+                  {
+                    trigger_client_item_id: triggerClient,
+                    trigger_status: dep.trigger_status === 'pass' ? 'pass' : 'fail',
+                    auto_status: dep.auto_status,
+                    auto_na_subtype: dep.auto_na_subtype ?? null,
+                  },
+                ];
+              }
+            }
             setSections(loadedSections);
           } else {
             setSections([emptySection(0)]);
@@ -268,7 +322,21 @@ export default function ChecklistEditorPage() {
   };
 
   const handleRemoveSection = (sectionIndex: number) => {
-    const newSections = sections.filter((_, i) => i !== sectionIndex);
+    const removed = sections[sectionIndex];
+    const removedIds = new Set(
+      (removed?.items || []).map((it) => it.client_item_id),
+    );
+    const newSections = sections
+      .filter((_, i) => i !== sectionIndex)
+      .map((s) => ({
+        ...s,
+        items: (s.items || []).map((it) => ({
+          ...it,
+          dependencies: (it.dependencies || []).filter(
+            (d) => !removedIds.has(d.trigger_client_item_id),
+          ),
+        })),
+      }));
     newSections.forEach((s, i) => {
       s.order_index = i;
     });
@@ -299,14 +367,31 @@ export default function ChecklistEditorPage() {
   };
 
   const handleRemoveItem = (sectionIndex: number, itemIndex: number) => {
-    const newSections = [...sections];
-    const section = newSections[sectionIndex];
-    if (section.items) {
-      section.items = section.items.filter((_, i) => i !== itemIndex);
-      section.items.forEach((item, i) => {
-        item.order_index = i;
-      });
-    }
+    const removedId = sections[sectionIndex]?.items?.[itemIndex]?.client_item_id;
+    const newSections = sections.map((section, si) => {
+      if (si !== sectionIndex) {
+        if (!removedId) return section;
+        return {
+          ...section,
+          items: (section.items || []).map((it) => ({
+            ...it,
+            dependencies: (it.dependencies || []).filter(
+              (d) => d.trigger_client_item_id !== removedId,
+            ),
+          })),
+        };
+      }
+      const items = (section.items || [])
+        .filter((_, i) => i !== itemIndex)
+        .map((it, i) => ({
+          ...it,
+          order_index: i,
+          dependencies: (it.dependencies || []).filter(
+            (d) => d.trigger_client_item_id !== removedId,
+          ),
+        }));
+      return { ...section, items };
+    });
     setSections(newSections);
   };
 
@@ -373,6 +458,99 @@ export default function ChecklistEditorPage() {
       (item.flags as unknown as Record<string, unknown>)[field] = value;
     }
     setSections(newSections);
+  };
+
+  const handleAddDependency = (sectionIndex: number, itemIndex: number) => {
+    setSections((prev) =>
+      prev.map((section, si) =>
+        si !== sectionIndex
+          ? section
+          : {
+              ...section,
+              items: (section.items || []).map((item, ii) =>
+                ii !== itemIndex
+                  ? item
+                  : {
+                      ...item,
+                      dependencies: [
+                        ...(item.dependencies || []),
+                        {
+                          trigger_client_item_id: '',
+                          trigger_status: 'fail',
+                          auto_status: 'na',
+                          auto_na_subtype: 'no_data',
+                        } as ItemDependencyData,
+                      ],
+                    },
+              ),
+            },
+      ),
+    );
+  };
+
+  const handleRemoveDependency = (
+    sectionIndex: number,
+    itemIndex: number,
+    dependencyIndex: number,
+  ) => {
+    setSections((prev) =>
+      prev.map((section, si) =>
+        si !== sectionIndex
+          ? section
+          : {
+              ...section,
+              items: (section.items || []).map((item, ii) =>
+                ii !== itemIndex
+                  ? item
+                  : {
+                      ...item,
+                      dependencies: (item.dependencies || []).filter(
+                        (_, di) => di !== dependencyIndex,
+                      ),
+                    },
+              ),
+            },
+      ),
+    );
+  };
+
+  const handleDependencyChange = (
+    sectionIndex: number,
+    itemIndex: number,
+    dependencyIndex: number,
+    field: 'trigger_client_item_id' | 'trigger_status' | 'auto_answer',
+    value: string,
+  ) => {
+    setSections((prev) =>
+      prev.map((section, si) =>
+        si !== sectionIndex
+          ? section
+          : {
+              ...section,
+              items: (section.items || []).map((item, ii) =>
+                ii !== itemIndex
+                  ? item
+                  : {
+                      ...item,
+                      dependencies: (item.dependencies || []).map((dep, di) => {
+                        if (di !== dependencyIndex) return dep;
+                        if (field === 'trigger_client_item_id') {
+                          return { ...dep, trigger_client_item_id: value };
+                        }
+                        if (field === 'trigger_status') {
+                          return {
+                            ...dep,
+                            trigger_status: value === 'pass' ? 'pass' : 'fail',
+                          };
+                        }
+                        const decoded = decodeAutoAnswer(value);
+                        return { ...dep, ...decoded };
+                      }),
+                    },
+              ),
+            },
+      ),
+    );
   };
 
   const handleAddNormativeRef = (sectionIndex: number, itemIndex: number) => {
@@ -447,7 +625,29 @@ export default function ChecklistEditorPage() {
             return false;
           }
         }
+        for (const dep of item.dependencies || []) {
+          if (!dep.trigger_client_item_id) {
+            setError(`Раздел "${section.name}", пункт "${item.question?.slice(0, 30)}": выберите главный вопрос для зависимости`);
+            return false;
+          }
+        }
       }
+    }
+    const allDependencies = sections.flatMap((section) =>
+      (section.items || []).flatMap((item) =>
+        (item.dependencies || []).map((dep) => ({
+          trigger_item_id: dep.trigger_client_item_id,
+          dependent_item_id: item.client_item_id,
+          trigger_status: dep.trigger_status,
+          auto_status: dep.auto_status,
+          auto_na_subtype: dep.auto_na_subtype,
+        })),
+      ),
+    );
+    const dependencyError = validateTemplateDependencies(allDependencies);
+    if (dependencyError) {
+      setError(dependencyError);
+      return false;
     }
     return true;
   };
@@ -492,10 +692,22 @@ export default function ChecklistEditorPage() {
                     estimated_seconds: 15,
                     weight: 1.0,
                   },
+              client_item_id: item.client_item_id,
             };
             return itemPayload;
           }),
         })),
+        dependencies: sections.flatMap((s) =>
+          (s.items || []).flatMap((item) =>
+            (item.dependencies || []).map((dep) => ({
+              trigger_client_item_id: dep.trigger_client_item_id,
+              dependent_client_item_id: item.client_item_id,
+              trigger_status: dep.trigger_status,
+              auto_status: dep.auto_status,
+              auto_na_subtype: dep.auto_na_subtype,
+            })),
+          ),
+        ),
       };
 
       if (isEdit && id) {
@@ -516,6 +728,15 @@ export default function ChecklistEditorPage() {
       setLoading(false);
     }
   };
+
+  const allItems = sections.flatMap((s, si) =>
+    (s.items || []).map((it, ii) => ({
+      clientId: it.client_item_id,
+      label: `Раздел ${si + 1}, пункт ${ii + 1}${
+        it.question ? `: ${it.question.slice(0, 60)}` : ''
+      }`,
+    })),
+  );
 
   if (fetching) {
     return (
@@ -852,6 +1073,123 @@ export default function ChecklistEditorPage() {
                             Если ни один флажок не выбран — фото возможно, но не обязательно
                           </FormHelperText>
                         </FormControl>
+                      </Box>
+
+                      {/* Dependencies */}
+                      <Box sx={{ mt: 2 }}>
+                        <Typography variant="subtitle2" sx={{ mb: 1 }}>
+                          Зависимость (автоответ):
+                        </Typography>
+                        {(item.dependencies || []).map((dep, di) => (
+                          <Box
+                            key={di}
+                            sx={{ mb: 1.5, p: 1.5, bgcolor: '#f5f5f5', borderRadius: 1 }}
+                          >
+                            <Grid container spacing={1.5} alignItems="center">
+                              <Grid item xs={12} md={5}>
+                                <FormControl fullWidth size="small">
+                                  <InputLabel>Главный вопрос</InputLabel>
+                                  <Select
+                                    value={dep.trigger_client_item_id}
+                                    label="Главный вопрос"
+                                    onChange={(e) =>
+                                      handleDependencyChange(
+                                        si,
+                                        ii,
+                                        di,
+                                        'trigger_client_item_id',
+                                        e.target.value,
+                                      )
+                                    }
+                                  >
+                                    <MenuItem value="">
+                                      <em>Не выбрано</em>
+                                    </MenuItem>
+                                    {allItems
+                                      .filter(
+                                        (o) => o.clientId !== item.client_item_id,
+                                      )
+                                      .map((o) => (
+                                        <MenuItem key={o.clientId} value={o.clientId}>
+                                          {o.label}
+                                        </MenuItem>
+                                      ))}
+                                  </Select>
+                                </FormControl>
+                              </Grid>
+                              <Grid item xs={12} md={2}>
+                                <FormControl fullWidth size="small">
+                                  <InputLabel>При ответе</InputLabel>
+                                  <Select
+                                    value={dep.trigger_status}
+                                    label="При ответе"
+                                    onChange={(e) =>
+                                      handleDependencyChange(
+                                        si,
+                                        ii,
+                                        di,
+                                        'trigger_status',
+                                        e.target.value,
+                                      )
+                                    }
+                                  >
+                                    <MenuItem value="pass">Да</MenuItem>
+                                    <MenuItem value="fail">Нет</MenuItem>
+                                  </Select>
+                                </FormControl>
+                              </Grid>
+                              <Grid item xs={12} md={4}>
+                                <FormControl fullWidth size="small">
+                                  <InputLabel>Автоматический ответ</InputLabel>
+                                  <Select
+                                    value={encodeAutoAnswer(
+                                      dep.auto_status,
+                                      dep.auto_na_subtype,
+                                    )}
+                                    label="Автоматический ответ"
+                                    onChange={(e) =>
+                                      handleDependencyChange(
+                                        si,
+                                        ii,
+                                        di,
+                                        'auto_answer',
+                                        e.target.value,
+                                      )
+                                    }
+                                  >
+                                    {AUTO_ANSWER_OPTIONS.map((o) => (
+                                      <MenuItem key={o.value} value={o.value}>
+                                        {o.label}
+                                      </MenuItem>
+                                    ))}
+                                  </Select>
+                                </FormControl>
+                              </Grid>
+                              <Grid item xs={12} md={1}>
+                                <IconButton
+                                  size="small"
+                                  color="error"
+                                  onClick={() =>
+                                    handleRemoveDependency(si, ii, di)
+                                  }
+                                >
+                                  <DeleteIcon fontSize="small" />
+                                </IconButton>
+                              </Grid>
+                            </Grid>
+                          </Box>
+                        ))}
+                        <Button
+                          size="small"
+                          startIcon={<AddIcon />}
+                          onClick={() => handleAddDependency(si, ii)}
+                        >
+                          Добавить зависимость
+                        </Button>
+                        <FormHelperText>
+                          При выбранном ответе на главный вопрос зависимый пункт
+                          получит автоматический ответ и будет заблокирован.
+                        </FormHelperText>
                       </Box>
                     </CardContent>
                   </Collapse>

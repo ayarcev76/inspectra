@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, Text, Boolean, Integer, Float, ForeignKey
+from sqlalchemy import Column, String, Text, Boolean, Integer, Float, ForeignKey, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship, Mapped, mapped_column
 import uuid
@@ -104,3 +104,34 @@ class ChecklistItemTimeEstimate(Base, UUIDMixin, TimestampMixin):
     weight: Mapped[float] = mapped_column(Float, default=1.0)
 
     item: Mapped["ChecklistItem"] = relationship("ChecklistItem", back_populates="time_estimate")
+
+
+class ChecklistItemDependency(Base, UUIDMixin, TimestampMixin):
+    """Зависимость пункта шаблона от ответа на другой пункт.
+
+    При ответе `trigger_status` на `trigger_item_id` зависимому пункту
+    `dependent_item_id` автоматически выставляется `auto_status`
+    (и `auto_na_subtype` для ответа «Не применимо»).
+    """
+    __tablename__ = "checklist_item_dependencies"
+    __table_args__ = (
+        UniqueConstraint(
+            "trigger_item_id",
+            "dependent_item_id",
+            "trigger_status",
+            name="uq_checklist_item_dependencies_pair",
+        ),
+    )
+
+    checklist_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("checklists.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    trigger_item_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("checklist_items.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    dependent_item_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("checklist_items.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    trigger_status: Mapped[str] = mapped_column(String(20), nullable=False, default="fail")
+    auto_status: Mapped[str] = mapped_column(String(20), nullable=False)
+    auto_na_subtype: Mapped[str | None] = mapped_column(String(20), nullable=True)

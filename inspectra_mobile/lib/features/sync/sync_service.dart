@@ -466,6 +466,7 @@ class SyncService extends ChangeNotifier {
       'na_subtype': answer.naSubtype,
       'comment': answer.comment,
       'is_offline': true,
+      'is_auto': answer.isAuto,
       'client_answer_id': answer.localId,
       'client_updated_at': answer.updatedAt.toUtc().toIso8601String(),
       if (answer.serverUpdatedAt != null)
@@ -835,6 +836,7 @@ class SyncService extends ChangeNotifier {
         serverUpdatedAt: s['updated_at'] != null
             ? DateTime.tryParse(s['updated_at'].toString())
             : null,
+        isAuto: s['is_auto'] as bool? ?? false,
       );
     } else {
       // Серверного состояния в ответе нет — повторяем отправку локального.

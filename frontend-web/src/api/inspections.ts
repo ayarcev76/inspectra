@@ -27,6 +27,11 @@ export async function deleteInspection(id: string) {
   await api.delete(`/inspections/${id}`);
 }
 
+export async function deleteAllInspections(): Promise<{ deleted: number }> {
+  const response = await api.delete<{ deleted: number }>('/inspections/all');
+  return response.data;
+}
+
 // === Checklist Filler API ===
 
 export async function getChecklistQuestions(inspectionId: string, checklistId: string) {

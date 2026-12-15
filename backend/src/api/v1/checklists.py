@@ -9,10 +9,14 @@ from ...api.deps import get_current_user, require_roles
 from ...models.checklist import (
     Checklist, ChecklistSection, ChecklistItem,
     ChecklistNormativeRef, ChecklistItemFlags, ChecklistItemTimeEstimate,
-    GlobalSafetyRule,
+    ChecklistItemDependency, GlobalSafetyRule,
 )
 from ...models.inspection import InspectionChecklist, InspectionItemAnswer
 from ...services.tombstone_service import add_tombstone
+from ...services.checklist_dependencies import (
+    DependencyValidationError,
+    validate_dependencies,
+)
 from ...schemas.checklist import (
     ChecklistCreate, ChecklistUpdate, ChecklistOut, ChecklistListResponse,
     ChecklistSectionCreate, ChecklistSectionOut, ChecklistItemCreate,
@@ -24,6 +28,77 @@ from ...schemas.checklist import (
 )
 
 router = APIRouter(prefix="/checklists")
+
+
+async def _load_dependencies_by_checklist(
+    db: AsyncSession, checklist_ids: List[UUID]
+) -> dict:
+    """Загрузить зависимости пунктов для набора шаблонов."""
+    if not checklist_ids:
+        return {}
+    result_rows = await db.execute(
+        select(ChecklistItemDependency)
+        .where(ChecklistItemDependency.checklist_id.in_(checklist_ids))
+        .order_by(ChecklistItemDependency.created_at)
+    )
+    by_checklist: dict = {}
+    for row in result_rows.scalars().all():
+        by_checklist.setdefault(row.checklist_id, []).append({
+            "id": str(row.id),
+            "checklist_id": str(row.checklist_id),
+            "trigger_item_id": str(row.trigger_item_id),
+            "dependent_item_id": str(row.dependent_item_id),
+            "trigger_status": row.trigger_status,
+            "auto_status": row.auto_status,
+            "auto_na_subtype": row.auto_na_subtype,
+        })
+    return by_checklist
+
+
+def _resolve_dependencies(
+    raw_dependencies, client_to_item: dict
+) -> list:
+    """Сопоставить client_item_id из payload с созданными пунктами и проверить."""
+    if not raw_dependencies:
+        return []
+    resolved = []
+    for dep in raw_dependencies:
+        trigger = client_to_item.get(dep.trigger_client_item_id)
+        dependent = client_to_item.get(dep.dependent_client_item_id)
+        if trigger is None or dependent is None:
+            raise HTTPException(
+                status_code=422,
+                detail="Зависимость ссылается на несуществующий пункт",
+            )
+        resolved.append({
+            "trigger_item_id": trigger,
+            "dependent_item_id": dependent,
+            "trigger_status": dep.trigger_status or "fail",
+            "auto_status": dep.auto_status,
+            "auto_na_subtype": dep.auto_na_subtype,
+        })
+    try:
+        validate_dependencies(resolved)
+    except DependencyValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    return resolved
+
+
+async def _create_dependency_rows(
+    db: AsyncSession,
+    checklist_id: UUID,
+    raw_dependencies,
+    client_to_item: dict,
+) -> None:
+    for dep in _resolve_dependencies(raw_dependencies, client_to_item):
+        db.add(ChecklistItemDependency(
+            checklist_id=checklist_id,
+            trigger_item_id=dep["trigger_item_id"],
+            dependent_item_id=dep["dependent_item_id"],
+            trigger_status=dep["trigger_status"],
+            auto_status=dep["auto_status"],
+            auto_na_subtype=dep["auto_na_subtype"],
+        ))
 
 
 async def _load_full_checklist(db: AsyncSession, checklist_id: UUID) -> dict:
@@ -120,6 +195,8 @@ async def _load_full_checklist(db: AsyncSession, checklist_id: UUID) -> dict:
             "items": item_dicts,
         })
 
+    deps_by_checklist = await _load_dependencies_by_checklist(db, [checklist_id])
+
     return {
         "id": str(checklist.id),
         "name": checklist.name,
@@ -130,6 +207,7 @@ async def _load_full_checklist(db: AsyncSession, checklist_id: UUID) -> dict:
         "created_at": checklist.created_at,
         "updated_at": checklist.updated_at,
         "sections": section_dicts,
+        "dependencies": deps_by_checklist.get(checklist_id, []),
     }
 
 
@@ -272,6 +350,10 @@ async def list_checklists(
     result = await db.execute(stmt)
     checklists = result.scalars().all()
 
+    deps_by_checklist = await _load_dependencies_by_checklist(
+        db, [cl.id for cl in checklists]
+    )
+
     # Map ORM objects to dicts (selectinload ensures relationships are already loaded)
     items = []
     for cl in checklists:
@@ -327,6 +409,7 @@ async def list_checklists(
             "enterprise_id": str(cl.enterprise_id) if cl.enterprise_id else None,
             "created_at": cl.created_at, "updated_at": cl.updated_at,
             "sections": sections,
+            "dependencies": deps_by_checklist.get(cl.id, []),
         })
 
     return {"total": total, "skip": skip, "limit": limit, "items": items}
@@ -358,6 +441,7 @@ async def create_checklist(
     db.add(checklist)
     await db.flush()
 
+    client_to_item: dict = {}
     if hasattr(body, "sections"):
         for section_data in getattr(body, "sections", []):
             section = ChecklistSection(
@@ -378,6 +462,13 @@ async def create_checklist(
                 )
                 db.add(item)
                 await db.flush()
+                if item_data.client_item_id:
+                    if item_data.client_item_id in client_to_item:
+                        raise HTTPException(
+                            status_code=422,
+                            detail="Дублирующийся client_item_id пункта",
+                        )
+                    client_to_item[item_data.client_item_id] = item.id
 
                 if item_data.normative_refs:
                     for ref_data in item_data.normative_refs:
@@ -408,6 +499,13 @@ async def create_checklist(
                         weight=item_data.time_estimate.weight,
                     )
                     db.add(te)
+
+    await _create_dependency_rows(
+        db,
+        checklist.id,
+        getattr(body, "dependencies", None) or [],
+        client_to_item,
+    )
 
     await db.flush()
     await db.refresh(checklist)
@@ -454,6 +552,7 @@ async def update_checklist(
     await db.flush()
 
     # Create new sections/items
+    client_to_item: dict = {}
     if body.sections:
         for section_data in body.sections:
             section = ChecklistSection(
@@ -474,6 +573,13 @@ async def update_checklist(
                 )
                 db.add(item)
                 await db.flush()
+                if item_data.client_item_id:
+                    if item_data.client_item_id in client_to_item:
+                        raise HTTPException(
+                            status_code=422,
+                            detail="Дублирующийся client_item_id пункта",
+                        )
+                    client_to_item[item_data.client_item_id] = item.id
 
                 if item_data.normative_refs:
                     for ref_data in item_data.normative_refs:
@@ -504,6 +610,13 @@ async def update_checklist(
                         weight=item_data.time_estimate.weight,
                     )
                     db.add(te)
+
+    await _create_dependency_rows(
+        db,
+        new_checklist.id,
+        body.dependencies or [],
+        client_to_item,
+    )
 
     await db.flush()
     await db.refresh(new_checklist)

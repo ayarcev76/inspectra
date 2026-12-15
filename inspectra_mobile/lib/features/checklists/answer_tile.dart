@@ -5,7 +5,13 @@ import '../../data/models/checklist_question.dart';
 
 /// Локальное состояние ответа на пункт.
 class AnswerState {
-  AnswerState({this.status, this.naSubtype, this.comment, this.serverAnswerId});
+  AnswerState({
+    this.status,
+    this.naSubtype,
+    this.comment,
+    this.serverAnswerId,
+    this.isAuto = false,
+  });
 
   String? status; // pass | fail | na | null
   String? naSubtype;
@@ -14,6 +20,9 @@ class AnswerState {
   /// ID ответа на сервере (появляется после сохранения/загрузки).
   String? serverAnswerId;
 
+  /// Ответ установлен автоматически по зависимости пунктов.
+  bool isAuto;
+
   bool get answered => status != null;
 
   Map<String, dynamic> toApiJson(String itemId) => {
@@ -21,6 +30,7 @@ class AnswerState {
         'status': status,
         'na_subtype': naSubtype,
         'comment': comment,
+        'is_auto': isAuto,
       };
 }
 
@@ -60,8 +70,21 @@ class AnswerTile extends StatelessWidget {
 
   bool get _isFail => state.status == 'fail';
   bool get _isNa => state.status == 'na';
+  bool get _isAuto => state.isAuto;
   bool get _commentInvalid =>
-      _isFail && commentTouched && (state.comment == null || state.comment!.trim().isEmpty);
+      _isFail &&
+      !_isAuto &&
+      commentTouched &&
+      (state.comment == null || state.comment!.trim().isEmpty);
+
+  String get _autoAnswerLabel {
+    if (state.status == 'pass') return 'Да';
+    if (state.status == 'fail') return 'Нет';
+    if (state.status == 'na') {
+      return 'Не применимо — ${AppConstants.naSubtypeLabels[state.naSubtype] ?? '—'}';
+    }
+    return '—';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -71,27 +94,64 @@ class AnswerTile extends StatelessWidget {
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
+        color: _isAuto
+            ? theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.6)
+            : theme.colorScheme.surface,
         border: Border.all(
-          color: _isFail
-              ? theme.colorScheme.error.withValues(alpha: 0.4)
-              : theme.colorScheme.outlineVariant,
+          color: _isAuto
+              ? theme.colorScheme.outlineVariant
+              : _isFail
+                  ? theme.colorScheme.error.withValues(alpha: 0.4)
+                  : theme.colorScheme.outlineVariant,
         ),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             '${question.itemNumber != null ? '${question.itemNumber}. ' : ''}${question.question}',
-            style: theme.textTheme.bodyMedium
-                ?.copyWith(fontWeight: FontWeight.w500),
+            style: theme.textTheme.bodyMedium?.copyWith(
+              fontWeight: FontWeight.w500,
+              height: 1.35,
+              color: _isAuto ? theme.colorScheme.onSurfaceVariant : null,
+            ),
           ),
+          if (_isAuto) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surface,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: theme.colorScheme.outlineVariant),
+              ),
+              child: Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 6,
+                runSpacing: 2,
+                children: [
+                  Icon(
+                    Icons.lock_outline,
+                    size: 14,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                  Text(
+                    'Автоответ: $_autoAnswerLabel',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 12),
           _answerButtons(context),
-          if (answered && !readOnly)
+          if (answered && !readOnly && !_isAuto)
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
@@ -118,7 +178,7 @@ class AnswerTile extends StatelessWidget {
               ],
             ),
           ],
-          if (_isFail) ...[
+          if (_isFail && !_isAuto) ...[
             const SizedBox(height: 10),
             if (readOnly)
               _readOnlyValue(
@@ -155,7 +215,7 @@ class AnswerTile extends StatelessWidget {
                 ],
               ),
           ],
-          if (_isNa && (flags?.allowNa ?? false)) ...[
+          if (_isNa && !_isAuto && (flags?.allowNa ?? false)) ...[
             const SizedBox(height: 10),
             if (readOnly)
               _readOnlyValue(
@@ -179,11 +239,11 @@ class AnswerTile extends StatelessWidget {
                 onChanged: (v) => v == null ? null : onNaSubtypeChanged(v),
               ),
           ],
-          if (photoSection != null) ...[
+          if (photoSection != null && !_isAuto) ...[
             const SizedBox(height: 10),
             photoSection!,
           ],
-          if (question.timeEstimate != null) ...[
+          if (question.timeEstimate != null && !_isAuto) ...[
             const SizedBox(height: 8),
             Text(
               'Оценка: ${question.timeEstimate!.minutes} мин',
@@ -212,8 +272,8 @@ class AnswerTile extends StatelessWidget {
 
   Widget _answerButtons(BuildContext context) {
     final flags = question.flags;
-    final locked = state.answered || readOnly;
-    final allowNa = flags?.allowNa ?? false;
+    final locked = state.answered || readOnly || _isAuto;
+    final allowNa = (flags?.allowNa ?? false) || _isAuto;
     // Кнопки всегда занимают одну строку фиксированной высоты: выбор ответа
     // меняет только цвет, поэтому карточка не «прыгает» под пальцем.
     return SizedBox(

@@ -42,6 +42,7 @@ from ...models.inspection import (
 from ...models.organization import Organization
 from ...models.sync import SyncTombstone
 from ...services.auth_service import AuthService
+from .checklists import _load_dependencies_by_checklist
 from .inspections import _inspection_to_dict
 
 router = APIRouter(prefix="/mobile")
@@ -93,7 +94,7 @@ def _user_payload(user) -> Dict[str, Any]:
     }
 
 
-def _template_to_dict(template: Checklist) -> Dict[str, Any]:
+def _template_to_dict(template: Checklist, dependencies: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     sections_payload = []
     for sec in sorted(template.sections or [], key=lambda s: s.order_index):
         items_payload = []
@@ -155,6 +156,7 @@ def _template_to_dict(template: Checklist) -> Dict[str, Any]:
         "organization_id": str(template.organization_id) if template.organization_id else None,
         "updated_at": _iso(getattr(template, "updated_at", None)),
         "sections": sections_payload,
+        "dependencies": dependencies or [],
     }
 
 
@@ -338,7 +340,16 @@ async def _load_templates(
     if vis is not None:
         conditions.append(vis)
     if changed_only and since is not None:
-        conditions.append(Checklist.updated_at >= since)
+        # Активные шаблоны отправляем всегда (даже без изменений после since):
+        # клиент должен гарантированно получать актуальные пункты, флаги и
+        # зависимости, в т.ч. после обновления приложения.
+        template_clauses = [
+            Checklist.updated_at >= since,
+            Checklist.is_active == True,
+        ]
+        if referenced_ids:
+            template_clauses.append(Checklist.id.in_(referenced_ids))
+        conditions.append(or_(*template_clauses))
     elif not changed_only:
         conditions.append(or_(Checklist.is_active == True, Checklist.id.in_(referenced_ids)) if referenced_ids else Checklist.is_active == True)
     if conditions:
@@ -488,6 +499,9 @@ async def _build_payload(
         since=since,
         changed_only=changed_only,
     )
+    deps_by_template = await _load_dependencies_by_checklist(
+        db, [t.id for t in templates]
+    )
     template_names = {t.id: t.name for t in templates}
     missing_template_ids = referenced_template_ids - set(template_names)
     if missing_template_ids:
@@ -591,7 +605,10 @@ async def _build_payload(
         "enterprises": [_enterprise_payload(e) for e in enterprises],
         "departments": [_department_payload(d) for d in departments],
         "checklist_types": [_checklist_type_payload(t) for t in checklist_types],
-        "templates": [_template_to_dict(t) for t in templates],
+        "templates": [
+            _template_to_dict(t, deps_by_template.get(t.id, []))
+            for t in templates
+        ],
         "inspections": inspections_payload,
         "photos": list(photos_by_id.values()),
         "safety_rules": [

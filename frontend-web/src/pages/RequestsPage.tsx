@@ -46,6 +46,7 @@ import {
   type RegistrationRequest,
 } from '@/api/registration';
 import { toastStore } from '@/stores/toastStore';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 
 const statusLabels: Record<string, string> = {
   pending: 'Ожидает',
@@ -90,6 +91,8 @@ export default function RequestsPage() {
   useEffect(() => {
     fetchRequests();
   }, [statusFilter]);
+
+  useRefreshOnFocus(fetchRequests);
 
   const handleOpenDialog = (request: RegistrationRequest) => {
     setSelectedRequest(request);

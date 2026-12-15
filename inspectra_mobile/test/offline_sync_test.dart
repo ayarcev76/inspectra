@@ -24,8 +24,8 @@ void main() {
       await db.close();
     });
 
-    test('schemaVersion равен 3', () {
-      expect(db.schemaVersion, 3);
+    test('schemaVersion равен 4', () {
+      expect(db.schemaVersion, 4);
     });
 
     test('данные пользователя изолированы и очищаются при смене', () async {
@@ -254,6 +254,59 @@ void main() {
       // Другой пользователь шаблонов не видит.
       await db.switchUser('user-b');
       expect(await db.allTemplates(), isEmpty);
+    });
+
+    test('зависимости шаблона сохраняются и попадают в вопросы', () async {
+      await db.switchUser('user-a');
+      await db.replaceTemplates([
+        ChecklistTemplate(
+          id: 'tpl-deps',
+          name: 'Шаблон с зависимостью',
+          typeCode: 'workspace',
+          version: 1,
+          sections: [
+            TemplateSection(
+              id: 'sec-1',
+              name: 'Раздел',
+              orderIndex: 1,
+              items: [
+                TemplateItem(id: 'main', question: 'Главный', orderIndex: 0),
+                TemplateItem(id: 'dep', question: 'Зависимый', orderIndex: 1),
+              ],
+            ),
+          ],
+          dependencies: [
+            ChecklistDependency(
+              id: 'dep-1',
+              triggerItemId: 'main',
+              dependentItemId: 'dep',
+              triggerStatus: 'pass',
+              autoStatus: 'na',
+              autoNaSubtype: 'no_data',
+            ),
+          ],
+        ),
+      ]);
+
+      final template = await db.findTemplateForChecklist(typeCode: 'workspace');
+      expect(template, isNotNull);
+      expect(template!.dependencies, hasLength(1));
+      expect(template.dependencies.first.triggerStatus, 'pass');
+
+      final questions = buildQuestionsFromTemplate(
+        template: template,
+        checklistId: 'cl',
+        checklistName: template.name,
+      );
+      expect(questions.dependencies, hasLength(1));
+      expect(questions.dependencies.first.triggerItemId, 'main');
+
+      final json = checklistQuestionsToJson(questions);
+      final restored = ChecklistQuestions.fromJson(
+        Map<String, dynamic>.from(json),
+      );
+      expect(restored.dependencies, hasLength(1));
+      expect(restored.dependencies.first.autoNaSubtype, 'no_data');
     });
 
     test('applyServerInspection не затирает dirty-ответ и кэширует фото',

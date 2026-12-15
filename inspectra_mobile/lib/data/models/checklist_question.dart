@@ -150,6 +150,35 @@ class SectionGroup {
       );
 }
 
+/// Зависимость пункта чек-листа от ответа на другой пункт.
+class ChecklistDependency {
+  ChecklistDependency({
+    this.id,
+    required this.triggerItemId,
+    required this.dependentItemId,
+    this.triggerStatus = 'fail',
+    required this.autoStatus,
+    this.autoNaSubtype,
+  });
+
+  final String? id;
+  final String triggerItemId;
+  final String dependentItemId;
+  final String triggerStatus;
+  final String autoStatus;
+  final String? autoNaSubtype;
+
+  factory ChecklistDependency.fromJson(Map<String, dynamic> json) =>
+      ChecklistDependency(
+        id: json['id']?.toString(),
+        triggerItemId: json['trigger_item_id'].toString(),
+        dependentItemId: json['dependent_item_id'].toString(),
+        triggerStatus: (json['trigger_status'] ?? 'fail').toString(),
+        autoStatus: json['auto_status'].toString(),
+        autoNaSubtype: json['auto_na_subtype']?.toString(),
+      );
+}
+
 /// Полный чек-лист с секциями и вопросами для заполнения.
 class ChecklistQuestions {
   ChecklistQuestions({
@@ -157,12 +186,14 @@ class ChecklistQuestions {
     required this.checklistTypeCode,
     required this.checklistName,
     this.sections = const [],
+    this.dependencies = const [],
   });
 
   final String checklistId;
   final String checklistTypeCode;
   final String checklistName;
   final List<SectionGroup> sections;
+  final List<ChecklistDependency> dependencies;
 
   factory ChecklistQuestions.fromJson(Map<String, dynamic> json) =>
       ChecklistQuestions(
@@ -171,6 +202,11 @@ class ChecklistQuestions {
         checklistName: (json['checklist_name'] ?? '').toString(),
         sections: (json['sections'] as List?)
                 ?.map((e) => SectionGroup.fromJson(Map<String, dynamic>.from(e as Map)))
+                .toList() ??
+            const [],
+        dependencies: (json['dependencies'] as List?)
+                ?.map((e) => ChecklistDependency.fromJson(
+                    Map<String, dynamic>.from(e as Map)))
                 .toList() ??
             const [],
       );

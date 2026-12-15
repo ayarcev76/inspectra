@@ -20,6 +20,7 @@ import type {
 import AnswerRow from './AnswerRow';
 import ScoreBar from './ScoreBar';
 import { calculateScore } from '@/utils/score';
+import { recomputeAutoAnswers } from '@/utils/checklistDependencies';
 import { getApiErrorMessage } from '@/api/client';
 
 function isConflictError(err: unknown): boolean {
@@ -68,6 +69,7 @@ export default function ChecklistFiller({
     status: 'pass' | 'fail' | 'na' | null;
     na_subtype?: string | null;
     comment?: string | null;
+    is_auto?: boolean;
   }>>({});
 
   // Соответствие item_id -> answer_id (для прикрепления фото)
@@ -104,6 +106,7 @@ export default function ChecklistFiller({
                 status: q.answer.status as 'pass' | 'fail' | 'na',
                 na_subtype: q.answer.na_subtype,
                 comment: q.answer.comment,
+                is_auto: q.answer.is_auto ?? false,
               };
               if (q.answer.id) {
                 initAnswerIds[q.item_id] = q.answer.id;
@@ -149,6 +152,7 @@ export default function ChecklistFiller({
           status: answer.status,
           na_subtype: answer.na_subtype || undefined,
           comment: answer.comment || undefined,
+          is_auto: answer.is_auto === true,
         }));
       const safeAnswers: AnswerSaveRequest['answers'] = answersArray as AnswerSaveRequest['answers'];
       const response = await saveChecklistAnswers(checklistId, safeAnswers);
@@ -178,6 +182,7 @@ export default function ChecklistFiller({
           status: answer.status,
           na_subtype: answer.na_subtype || undefined,
           comment: answer.comment || undefined,
+          is_auto: answer.is_auto === true,
         }));
       const safeAnswers: AnswerSaveRequest['answers'] = answersArray as AnswerSaveRequest['answers'];
       const response = await saveChecklistAnswers(checklistId, safeAnswers);
@@ -200,16 +205,35 @@ export default function ChecklistFiller({
     }
   }, [data, checklistId, onSaveComplete]);
 
+  const dependencies = data?.dependencies ?? [];
+
   const handleAnswerChange = useCallback((itemId: string, field: string, value: unknown) => {
     setAnswers((prev) => {
       const existing = prev[itemId];
+      // Автоответ жёстко зафиксирован, пока активен триггер.
+      if (existing?.is_auto) return prev;
+      let next: typeof prev;
       if (!existing) {
+        if (field !== 'status') return prev;
         // Первый выбор — устанавливаем переданное значение как status
-        return { ...prev, [itemId]: { status: value as 'pass' | 'fail' | 'na', na_subtype: null, comment: null } };
+        next = {
+          ...prev,
+          [itemId]: {
+            status: value as 'pass' | 'fail' | 'na',
+            na_subtype: null,
+            comment: null,
+            is_auto: false,
+          },
+        };
+      } else {
+        next = {
+          ...prev,
+          [itemId]: { ...existing, [field]: value, is_auto: false },
+        };
       }
-      return { ...prev, [itemId]: { ...existing, [field]: value } };
+      return recomputeAutoAnswers(dependencies, next);
     });
-  }, []);
+  }, [dependencies]);
 
   // Calculate stats
   const allQuestions: ChecklistQuestion[] = data
@@ -294,6 +318,7 @@ export default function ChecklistFiller({
                   inspectionStatus={inspectionStatus}
                   readOnly={effectiveReadOnly}
                   answerId={answerIds[q.item_id] || q.answer?.id || null}
+                  isAuto={answerValue.is_auto === true}
                 />
               );
             })}

@@ -1,5 +1,5 @@
 import { BaseEntity } from './common';
-import { ItemFlags, NormativeRef, TimeEstimate } from './checklist';
+import { ChecklistDependency, ItemFlags, NormativeRef, TimeEstimate } from './checklist';
 
 // Inspection types match backend Inspection model
 export type InspectionStatus = 'draft' | 'in_progress' | 'completed' | 'submitted' | 'archived';
@@ -31,6 +31,7 @@ export interface InspectionItemAnswer extends BaseEntity {
   answered_at: string | null;
   is_offline: boolean;
   synced_at: string | null;
+  is_auto?: boolean;
   photos?: InspectionPhoto[];
   // Обогащённые поля из API (getInspectionById)
   question?: string;
@@ -109,6 +110,7 @@ export interface ChecklistQuestions {
   checklist_type_code: string;
   checklist_name: string;
   sections: SectionGroup[];
+  dependencies?: ChecklistDependency[];
 }
 
 export interface AnswerSaveResponse {
@@ -128,5 +130,6 @@ export interface AnswerSaveRequest {
     status: AnswerStatus;
     na_subtype?: string | null;
     comment?: string | null;
+    is_auto?: boolean;
   }>;
 }

@@ -184,6 +184,14 @@ def is_admin(user: User) -> bool:
     return "admin" in role_names(user)
 
 
+def is_full_admin(user: User) -> bool:
+    """Администратор с уровнем доступа «Все» (scope_level == admin)."""
+    return any(
+        r.role == "admin" and r.scope_level == "admin"
+        for r in (user.user_roles or [])
+    )
+
+
 def _role_field(user: User, field: str) -> Set[UUID]:
     return {getattr(r, field) for r in (user.user_roles or []) if getattr(r, field)}
 

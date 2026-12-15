@@ -52,6 +52,24 @@ export interface TimeEstimate extends BaseEntity {
   weight: number;
 }
 
+export interface ChecklistDependency {
+  id?: string;
+  checklist_id?: string;
+  trigger_item_id: string;
+  dependent_item_id: string;
+  trigger_status: 'pass' | 'fail' | 'na' | string;
+  auto_status: 'pass' | 'fail' | 'na';
+  auto_na_subtype: 'not_required' | 'no_data' | null;
+}
+
+export interface ChecklistDependencyCreate {
+  trigger_client_item_id: string;
+  dependent_client_item_id: string;
+  trigger_status?: 'pass' | 'fail' | 'na';
+  auto_status: 'pass' | 'fail' | 'na';
+  auto_na_subtype?: 'not_required' | 'no_data' | null;
+}
+
 export interface Checklist extends BaseEntity {
   name: string;
   type: ChecklistType;
@@ -60,6 +78,7 @@ export interface Checklist extends BaseEntity {
   enterprise_id: string | null;
   description?: string;
   sections?: ChecklistSection[];
+  dependencies?: ChecklistDependency[];
 }
 
 export interface ChecklistCreate {

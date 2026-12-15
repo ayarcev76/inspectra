@@ -14,6 +14,7 @@ class InspectionItemAnswer {
     this.syncedAt,
     this.updatedAt,
     this.clientAnswerId,
+    this.isAuto = false,
     this.photos = const [],
   });
 
@@ -32,6 +33,7 @@ class InspectionItemAnswer {
   /// Версия ответа на сервере (используется как `base_updated_at`).
   final DateTime? updatedAt;
   final String? clientAnswerId;
+  final bool isAuto;
   final List<InspectionPhoto> photos;
 
   factory InspectionItemAnswer.fromJson(Map<String, dynamic> json) =>
@@ -53,6 +55,7 @@ class InspectionItemAnswer {
             ? DateTime.tryParse(json['updated_at'].toString())
             : null,
         clientAnswerId: json['client_answer_id']?.toString(),
+        isAuto: json['is_auto'] as bool? ?? false,
         photos: (json['photos'] as List?)
                 ?.map((e) =>
                     InspectionPhoto.fromJson(Map<String, dynamic>.from(e as Map)))

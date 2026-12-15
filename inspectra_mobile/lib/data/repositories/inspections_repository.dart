@@ -199,8 +199,6 @@ class InspectionsRepository {
     String inspectionId,
     String checklistId,
   ) async {
-    final cached = await getCachedQuestions(checklistId);
-    if (cached != null) return cached;
     final checklists = await _db.checklistsOf(inspectionId);
     CachedChecklist? row;
     for (final cl in checklists) {
@@ -208,6 +206,32 @@ class InspectionsRepository {
         row = cl;
         break;
       }
+    }
+    final cached = await getCachedQuestions(checklistId);
+    if (cached != null) {
+      // Кэш вопросов мог быть сохранён до появления зависимостей —
+      // подтягиваем их из актуального локального шаблона.
+      if (cached.dependencies.isEmpty && row != null) {
+        final template = await _db.findTemplateForChecklist(
+          templateId: row.templateId,
+          typeCode: row.checklistTypeCode,
+        );
+        if (template != null && template.dependencies.isNotEmpty) {
+          final enriched = ChecklistQuestions(
+            checklistId: cached.checklistId,
+            checklistTypeCode: cached.checklistTypeCode,
+            checklistName: cached.checklistName,
+            sections: cached.sections,
+            dependencies: template.dependencies,
+          );
+          await _db.cacheQuestions(
+            checklistId,
+            jsonEncode(checklistQuestionsToJson(enriched)),
+          );
+          return enriched;
+        }
+      }
+      return cached;
     }
     if (row == null) return null;
     final template = await _db.findTemplateForChecklist(

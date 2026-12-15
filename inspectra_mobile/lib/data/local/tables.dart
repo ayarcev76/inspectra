@@ -128,6 +128,9 @@ class LocalAnswers extends Table {
   /// `true` — есть несинхронизированные изменения.
   BoolColumn get dirty => boolean().withDefault(const Constant(true))();
 
+  /// `true` — ответ установлен автоматически по зависимости пунктов.
+  BoolColumn get isAuto => boolean().withDefault(const Constant(false))();
+
   /// Время последней правки ответа на устройстве (UTC) — уходит на сервер
   /// как `client_updated_at`.
   DateTimeColumn get updatedAt => dateTime()();
@@ -240,6 +243,21 @@ class CachedTemplateItemEstimates extends Table {
 
   @override
   Set<Column> get primaryKey => {itemId};
+}
+
+/// Зависимости пунктов шаблонов (автоответы).
+class CachedTemplateDependencies extends Table {
+  TextColumn get id => text()();
+  TextColumn get userId => text().withDefault(const Constant(''))();
+  TextColumn get templateId => text()();
+  TextColumn get triggerItemId => text()();
+  TextColumn get dependentItemId => text()();
+  TextColumn get triggerStatus => text().withDefault(const Constant('fail'))();
+  TextColumn get autoStatus => text()();
+  TextColumn get autoNaSubtype => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
 }
 
 /// Кэш серверных фото (метаданные + путь к скачанному файлу).

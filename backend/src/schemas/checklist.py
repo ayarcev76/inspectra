@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field
-from typing import Optional, List
+from typing import Optional, List, Literal
 from uuid import UUID
 from datetime import datetime
 
@@ -63,6 +63,26 @@ class ChecklistItemOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class ChecklistDependencyOut(BaseModel):
+    id: UUID
+    checklist_id: Optional[UUID] = None
+    trigger_item_id: UUID
+    dependent_item_id: UUID
+    trigger_status: str
+    auto_status: str
+    auto_na_subtype: Optional[str] = None
+
+    model_config = {"from_attributes": True}
+
+
+class ChecklistDependencyCreate(BaseModel):
+    trigger_client_item_id: str
+    dependent_client_item_id: str
+    trigger_status: Literal["pass", "fail", "na"] = "fail"
+    auto_status: Literal["pass", "fail", "na"]
+    auto_na_subtype: Optional[Literal["not_required", "no_data"]] = None
+
+
 class ChecklistOut(BaseModel):
     id: UUID
     name: str
@@ -72,6 +92,7 @@ class ChecklistOut(BaseModel):
     enterprise_id: Optional[UUID] = None
     created_at: datetime
     sections: List[ChecklistSectionOut] = []
+    dependencies: List[ChecklistDependencyOut] = []
 
     model_config = {"from_attributes": True}
 
@@ -116,6 +137,8 @@ class ChecklistItemCreate(BaseModel):
     normative_refs: Optional[List[NormativeRefCreate]] = []
     flags: Optional[ItemFlagsCreate] = None
     time_estimate: Optional[TimeEstimateCreate] = None
+    # Клиентская ссылка для описания зависимостей внутри сохраняемого шаблона.
+    client_item_id: Optional[str] = None
 
 
 class ChecklistSectionCreate(BaseModel):
@@ -130,6 +153,7 @@ class ChecklistCreate(BaseModel):
     type: str
     enterprise_id: Optional[str] = None
     sections: Optional[List[ChecklistSectionCreate]] = []
+    dependencies: Optional[List[ChecklistDependencyCreate]] = []
 
 
 class ChecklistUpdate(BaseModel):
@@ -148,6 +172,7 @@ class ChecklistItemUpdateData(BaseModel):
     normative_refs: Optional[List["NormativeRefCreate"]] = []
     flags: Optional["ItemFlagsCreate"] = None
     time_estimate: Optional["TimeEstimateCreate"] = None
+    client_item_id: Optional[str] = None
 
 
 class ChecklistSectionUpdateData(BaseModel):
@@ -163,6 +188,7 @@ class ChecklistUpdateFull(BaseModel):
     is_active: Optional[bool] = None
     enterprise_id: Optional[str] = None
     sections: Optional[List[ChecklistSectionUpdateData]] = []
+    dependencies: Optional[List[ChecklistDependencyCreate]] = []
 
 
 class ChecklistListResponse(BaseModel):

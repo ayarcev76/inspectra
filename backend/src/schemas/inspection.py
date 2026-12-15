@@ -3,7 +3,7 @@ from typing import Optional, List, Any, Dict, Literal
 from uuid import UUID
 from datetime import datetime
 
-from .checklist import NormativeRefOut, ItemFlagsOut, TimeEstimateOut
+from .checklist import NormativeRefOut, ItemFlagsOut, TimeEstimateOut, ChecklistDependencyOut
 
 
 # === Item Answer Create (must be before AnswerSaveRequest) ===
@@ -25,6 +25,8 @@ class InspectionItemAnswerCreate(BaseModel):
     base_updated_at: Optional[datetime] = None
     # Клиент выбрал «оставить локальное» при разрешении конфликта.
     force: bool = False
+    # Ответ проставлен автоматически по зависимости пунктов.
+    is_auto: bool = False
 
 
 class InspectionItemAnswerBulkCreate(BaseModel):
@@ -46,6 +48,7 @@ class InspectionItemAnswerOut(BaseModel):
     synced_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
     client_answer_id: Optional[str] = None
+    is_auto: bool = False
     photos: List[Any] = []
 
     model_config = {"from_attributes": True}
@@ -80,6 +83,7 @@ class ChecklistQuestionsOut(BaseModel):
     checklist_type_code: str
     checklist_name: str
     sections: List[SectionGroupOut] = []
+    dependencies: List[ChecklistDependencyOut] = []
 
 
 class AnswerSaveRequest(BaseModel):

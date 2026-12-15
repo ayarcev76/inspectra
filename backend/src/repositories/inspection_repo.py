@@ -182,6 +182,7 @@ class InspectionAnswerRepository(BaseRepository[InspectionItemAnswer]):
                 na_subtype=data.get("na_subtype"),
                 comment=data.get("comment"),
                 is_offline=data.get("is_offline", False),
+                is_auto=data.get("is_auto", False),
             )
             self.session.add(answer)
             created.append(answer)

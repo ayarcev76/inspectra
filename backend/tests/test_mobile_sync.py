@@ -364,6 +364,47 @@ async def test_delta_sync_reports_template_update_and_delete(client, env):
     assert any(t["id"] == template["id"] and not t["is_active"] for t in templates)
 
 
+async def test_delta_sync_always_includes_active_templates_with_dependencies(client, env):
+    created = client.post(
+        "/api/v1/checklists/",
+        headers=_auth(env.admin),
+        json={
+            "name": "Шаблон с зависимостью",
+            "type": "workspace",
+            "sections": [{
+                "name": "Раздел",
+                "order_index": 0,
+                "items": [
+                    {"question": "Главный", "order_index": 0, "client_item_id": "a"},
+                    {"question": "Зависимый", "order_index": 1, "client_item_id": "b"},
+                ],
+            }],
+            "dependencies": [{
+                "trigger_client_item_id": "a",
+                "dependent_client_item_id": "b",
+                "trigger_status": "fail",
+                "auto_status": "na",
+                "auto_na_subtype": "no_data",
+            }],
+        },
+    )
+    assert created.status_code == 201, created.text
+
+    since = client.get("/api/v1/mobile/sync", headers=_auth(env.admin)).json()["sync_version"]
+    delta = client.get(
+        "/api/v1/mobile/sync",
+        params={"since": since},
+        headers=_auth(env.admin),
+    )
+    assert delta.status_code == 200, delta.text
+    templates = delta.json()["templates"]
+    template = next(t for t in templates if t["name"] == "Шаблон с зависимостью")
+    assert template["is_active"] is True
+    assert len(template["dependencies"]) == 1
+    assert template["dependencies"][0]["auto_status"] == "na"
+    assert template["dependencies"][0]["auto_na_subtype"] == "no_data"
+
+
 async def test_offline_create_idempotent_by_client_uuid(client, env):
     _create_template(client, env.admin)
     inspection_uuid = str(uuid4())

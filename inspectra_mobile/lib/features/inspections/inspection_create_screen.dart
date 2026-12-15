@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/di/app_services.dart';
+import '../../core/router/route_observer.dart';
 import '../../data/models/checklist_type.dart';
 import '../../data/models/organization.dart';
 import '../../data/models/user.dart';
@@ -24,7 +25,8 @@ class InspectionCreateScreen extends StatefulWidget {
   State<InspectionCreateScreen> createState() => _InspectionCreateScreenState();
 }
 
-class _InspectionCreateScreenState extends State<InspectionCreateScreen> {
+class _InspectionCreateScreenState extends State<InspectionCreateScreen>
+    with RefreshOnShowMixin<InspectionCreateScreen> {
   late final OrganizationsRepository _orgRepo;
   late final InspectionsRepository _inspRepo;
 
@@ -57,11 +59,18 @@ class _InspectionCreateScreenState extends State<InspectionCreateScreen> {
     super.dispose();
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  @override
+  void onScreenShown() {
+    _load(showLoading: false);
+  }
+
+  Future<void> _load({bool showLoading = true}) async {
+    if (showLoading) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final user = context.read<AuthProvider>().user;
       final enterprises = await _orgRepo.getEnterprises();
@@ -144,20 +153,19 @@ class _InspectionCreateScreenState extends State<InspectionCreateScreen> {
       setState(() => _error = 'Выберите предприятие');
       return;
     }
-    if (_selectedTypes.isEmpty) {
-      setState(() => _error = 'Выберите хотя бы один вид работ');
-      return;
-    }
     setState(() {
       _submitting = true;
       _error = null;
     });
     try {
       final services = AppServices.instance;
+      final checklistTypes = _selectedTypes.isEmpty
+          ? <String>['workspace']
+          : _selectedTypes.toList();
       final inspection = await _inspRepo.createInspection(
         enterpriseId: _enterpriseId!,
         departmentId: _departmentId,
-        checklistTypes: _selectedTypes.toList(),
+        checklistTypes: checklistTypes,
         workplace: _workplaceController.text.trim().isEmpty
             ? null
             : _workplaceController.text.trim(),
@@ -280,7 +288,8 @@ class _InspectionCreateScreenState extends State<InspectionCreateScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Отметьте виды работ — на их основе будут сформированы чек-листы.',
+                  'Отметьте виды работ — на их основе будут сформированы чек-листы. '
+                  'Если ничего не выбрано, будет создан один чек-лист «Рабочее место».',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 const SizedBox(height: 8),

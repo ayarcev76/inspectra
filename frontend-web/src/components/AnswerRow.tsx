@@ -8,6 +8,7 @@ import {
   Select,
   MenuItem,
   TextField,
+  Chip,
 } from '@mui/material';
 import {
   Cancel as CancelIcon,
@@ -28,6 +29,8 @@ interface AnswerRowProps {
   readOnly?: boolean;
   /** ID ответа для прикрепления фото (появляется после сохранения ответа). */
   answerId?: string | null;
+  /** Ответ установлен автоматически по зависимости пунктов. */
+  isAuto?: boolean;
 }
 
 interface AnswerButtonProps {
@@ -80,6 +83,7 @@ export default function AnswerRow({
   inspectionStatus,
   readOnly = false,
   answerId = null,
+  isAuto = false,
 }: AnswerRowProps) {
   const hasStopWork = question.flags?.stop_work ?? false;
   const hasGrossViolation = question.flags?.gross_violation ?? false;
@@ -90,7 +94,22 @@ export default function AnswerRow({
   // Track if user is actively editing to prevent auto-save on undo
   const [isEditing, setIsEditing] = useState(false);
   const isCompleted = inspectionStatus === 'completed' || inspectionStatus === 'archived';
-  const isLocked = readOnly || isCompleted;
+  const isLocked = readOnly || isCompleted || isAuto;
+
+  const autoAnswerLabel =
+    answerValue.status === 'pass'
+      ? 'Да'
+      : answerValue.status === 'fail'
+      ? 'Нет'
+      : answerValue.status === 'na'
+      ? `Не применимо — ${
+          answerValue.na_subtype === 'not_required'
+            ? 'Не требуется'
+            : answerValue.na_subtype === 'no_data'
+            ? 'Нет данных'
+            : '—'
+        }`
+      : '—';
 
   const handleSelect = useCallback((status: 'pass' | 'fail' | 'na') => {
     onChange('status', status);
@@ -118,7 +137,8 @@ export default function AnswerRow({
       sx={{
         mb: 1.5,
         p: 2,
-        bgcolor: isDirty ? '#fffde7' : 'background.default',
+        bgcolor: isAuto ? 'grey.100' : isDirty ? '#fffde7' : 'background.default',
+        borderColor: isAuto ? 'grey.300' : undefined,
         transition: 'background-color 0.2s',
       }}
     >
@@ -126,11 +146,23 @@ export default function AnswerRow({
       <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.5, mb: 1.5 }}>
         <Typography
           variant="body1"
-          sx={{ flex: 1, fontWeight: 500, lineHeight: 1.5 }}
+          sx={{
+            flex: 1,
+            fontWeight: 500,
+            lineHeight: 1.5,
+            color: isAuto ? 'text.disabled' : undefined,
+          }}
         >
           {question.item_number ? `${question.item_number}. ` : ''}
           {question.question}
         </Typography>
+        {isAuto && (
+          <Chip
+            size="small"
+            label={`Автоматический ответ: ${autoAnswerLabel}`}
+            sx={{ bgcolor: 'grey.300', color: 'text.secondary', fontWeight: 500 }}
+          />
+        )}
       </Box>
 
       {/* Warning badges */}
@@ -216,7 +248,7 @@ export default function AnswerRow({
             selected={isSelected('fail')}
             onClick={() => {}}
           />
-          {allowNa && (
+          {(allowNa || isAuto) && (
             <AnswerButton
               label="Не применимо"
               color="#757575"
@@ -311,7 +343,7 @@ export default function AnswerRow({
       )}
 
       {/* NA subtype */}
-      {answerValue.status === 'na' && allowNa && (
+      {answerValue.status === 'na' && (allowNa || isAuto) && (
         isLocked ? (
           <Box
             sx={{
@@ -359,8 +391,9 @@ export default function AnswerRow({
           answerId={answerId}
           readOnly={isLocked}
           required={
-            (photoRequiredYes && answerValue.status === 'pass') ||
-            (photoRequiredNo && answerValue.status === 'fail')
+            !isAuto &&
+            ((photoRequiredYes && answerValue.status === 'pass') ||
+              (photoRequiredNo && answerValue.status === 'fail'))
           }
         />
       )}

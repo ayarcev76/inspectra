@@ -29,6 +29,5 @@ export function useDashboard() {
         recentInspections: (summary.recent_inspections ?? []).slice(0, 5) as unknown as Inspection[],
       };
     },
-    staleTime: 5 * 60 * 1000,
   });
 }

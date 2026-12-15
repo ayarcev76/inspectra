@@ -3812,6 +3812,19 @@ class $LocalAnswersTable extends LocalAnswers
     ),
     defaultValue: const Constant(true),
   );
+  static const VerificationMeta _isAutoMeta = const VerificationMeta('isAuto');
+  @override
+  late final GeneratedColumn<bool> isAuto = GeneratedColumn<bool>(
+    'is_auto',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_auto" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   static const VerificationMeta _updatedAtMeta = const VerificationMeta(
     'updatedAt',
   );
@@ -3849,6 +3862,7 @@ class $LocalAnswersTable extends LocalAnswers
     isOffline,
     syncedAt,
     dirty,
+    isAuto,
     updatedAt,
     serverUpdatedAt,
   ];
@@ -3953,6 +3967,12 @@ class $LocalAnswersTable extends LocalAnswers
         dirty.isAcceptableOrUnknown(data['dirty']!, _dirtyMeta),
       );
     }
+    if (data.containsKey('is_auto')) {
+      context.handle(
+        _isAutoMeta,
+        isAuto.isAcceptableOrUnknown(data['is_auto']!, _isAutoMeta),
+      );
+    }
     if (data.containsKey('updated_at')) {
       context.handle(
         _updatedAtMeta,
@@ -4027,6 +4047,10 @@ class $LocalAnswersTable extends LocalAnswers
         DriftSqlType.bool,
         data['${effectivePrefix}dirty'],
       )!,
+      isAuto: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_auto'],
+      )!,
       updatedAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}updated_at'],
@@ -4063,6 +4087,9 @@ class LocalAnswer extends DataClass implements Insertable<LocalAnswer> {
   /// `true` — есть несинхронизированные изменения.
   final bool dirty;
 
+  /// `true` — ответ установлен автоматически по зависимости пунктов.
+  final bool isAuto;
+
   /// Время последней правки ответа на устройстве (UTC) — уходит на сервер
   /// как `client_updated_at`.
   final DateTime updatedAt;
@@ -4083,6 +4110,7 @@ class LocalAnswer extends DataClass implements Insertable<LocalAnswer> {
     required this.isOffline,
     this.syncedAt,
     required this.dirty,
+    required this.isAuto,
     required this.updatedAt,
     this.serverUpdatedAt,
   });
@@ -4111,6 +4139,7 @@ class LocalAnswer extends DataClass implements Insertable<LocalAnswer> {
       map['synced_at'] = Variable<DateTime>(syncedAt);
     }
     map['dirty'] = Variable<bool>(dirty);
+    map['is_auto'] = Variable<bool>(isAuto);
     map['updated_at'] = Variable<DateTime>(updatedAt);
     if (!nullToAbsent || serverUpdatedAt != null) {
       map['server_updated_at'] = Variable<DateTime>(serverUpdatedAt);
@@ -4142,6 +4171,7 @@ class LocalAnswer extends DataClass implements Insertable<LocalAnswer> {
           ? const Value.absent()
           : Value(syncedAt),
       dirty: Value(dirty),
+      isAuto: Value(isAuto),
       updatedAt: Value(updatedAt),
       serverUpdatedAt: serverUpdatedAt == null && nullToAbsent
           ? const Value.absent()
@@ -4169,6 +4199,7 @@ class LocalAnswer extends DataClass implements Insertable<LocalAnswer> {
       isOffline: serializer.fromJson<bool>(json['isOffline']),
       syncedAt: serializer.fromJson<DateTime?>(json['syncedAt']),
       dirty: serializer.fromJson<bool>(json['dirty']),
+      isAuto: serializer.fromJson<bool>(json['isAuto']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
       serverUpdatedAt: serializer.fromJson<DateTime?>(json['serverUpdatedAt']),
     );
@@ -4189,6 +4220,7 @@ class LocalAnswer extends DataClass implements Insertable<LocalAnswer> {
       'isOffline': serializer.toJson<bool>(isOffline),
       'syncedAt': serializer.toJson<DateTime?>(syncedAt),
       'dirty': serializer.toJson<bool>(dirty),
+      'isAuto': serializer.toJson<bool>(isAuto),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'serverUpdatedAt': serializer.toJson<DateTime?>(serverUpdatedAt),
     };
@@ -4207,6 +4239,7 @@ class LocalAnswer extends DataClass implements Insertable<LocalAnswer> {
     bool? isOffline,
     Value<DateTime?> syncedAt = const Value.absent(),
     bool? dirty,
+    bool? isAuto,
     DateTime? updatedAt,
     Value<DateTime?> serverUpdatedAt = const Value.absent(),
   }) => LocalAnswer(
@@ -4224,6 +4257,7 @@ class LocalAnswer extends DataClass implements Insertable<LocalAnswer> {
     isOffline: isOffline ?? this.isOffline,
     syncedAt: syncedAt.present ? syncedAt.value : this.syncedAt,
     dirty: dirty ?? this.dirty,
+    isAuto: isAuto ?? this.isAuto,
     updatedAt: updatedAt ?? this.updatedAt,
     serverUpdatedAt: serverUpdatedAt.present
         ? serverUpdatedAt.value
@@ -4251,6 +4285,7 @@ class LocalAnswer extends DataClass implements Insertable<LocalAnswer> {
       isOffline: data.isOffline.present ? data.isOffline.value : this.isOffline,
       syncedAt: data.syncedAt.present ? data.syncedAt.value : this.syncedAt,
       dirty: data.dirty.present ? data.dirty.value : this.dirty,
+      isAuto: data.isAuto.present ? data.isAuto.value : this.isAuto,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       serverUpdatedAt: data.serverUpdatedAt.present
           ? data.serverUpdatedAt.value
@@ -4273,6 +4308,7 @@ class LocalAnswer extends DataClass implements Insertable<LocalAnswer> {
           ..write('isOffline: $isOffline, ')
           ..write('syncedAt: $syncedAt, ')
           ..write('dirty: $dirty, ')
+          ..write('isAuto: $isAuto, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('serverUpdatedAt: $serverUpdatedAt')
           ..write(')'))
@@ -4293,6 +4329,7 @@ class LocalAnswer extends DataClass implements Insertable<LocalAnswer> {
     isOffline,
     syncedAt,
     dirty,
+    isAuto,
     updatedAt,
     serverUpdatedAt,
   );
@@ -4312,6 +4349,7 @@ class LocalAnswer extends DataClass implements Insertable<LocalAnswer> {
           other.isOffline == this.isOffline &&
           other.syncedAt == this.syncedAt &&
           other.dirty == this.dirty &&
+          other.isAuto == this.isAuto &&
           other.updatedAt == this.updatedAt &&
           other.serverUpdatedAt == this.serverUpdatedAt);
 }
@@ -4329,6 +4367,7 @@ class LocalAnswersCompanion extends UpdateCompanion<LocalAnswer> {
   final Value<bool> isOffline;
   final Value<DateTime?> syncedAt;
   final Value<bool> dirty;
+  final Value<bool> isAuto;
   final Value<DateTime> updatedAt;
   final Value<DateTime?> serverUpdatedAt;
   final Value<int> rowid;
@@ -4345,6 +4384,7 @@ class LocalAnswersCompanion extends UpdateCompanion<LocalAnswer> {
     this.isOffline = const Value.absent(),
     this.syncedAt = const Value.absent(),
     this.dirty = const Value.absent(),
+    this.isAuto = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.serverUpdatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -4362,6 +4402,7 @@ class LocalAnswersCompanion extends UpdateCompanion<LocalAnswer> {
     this.isOffline = const Value.absent(),
     this.syncedAt = const Value.absent(),
     this.dirty = const Value.absent(),
+    this.isAuto = const Value.absent(),
     required DateTime updatedAt,
     this.serverUpdatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -4383,6 +4424,7 @@ class LocalAnswersCompanion extends UpdateCompanion<LocalAnswer> {
     Expression<bool>? isOffline,
     Expression<DateTime>? syncedAt,
     Expression<bool>? dirty,
+    Expression<bool>? isAuto,
     Expression<DateTime>? updatedAt,
     Expression<DateTime>? serverUpdatedAt,
     Expression<int>? rowid,
@@ -4401,6 +4443,7 @@ class LocalAnswersCompanion extends UpdateCompanion<LocalAnswer> {
       if (isOffline != null) 'is_offline': isOffline,
       if (syncedAt != null) 'synced_at': syncedAt,
       if (dirty != null) 'dirty': dirty,
+      if (isAuto != null) 'is_auto': isAuto,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (serverUpdatedAt != null) 'server_updated_at': serverUpdatedAt,
       if (rowid != null) 'rowid': rowid,
@@ -4420,6 +4463,7 @@ class LocalAnswersCompanion extends UpdateCompanion<LocalAnswer> {
     Value<bool>? isOffline,
     Value<DateTime?>? syncedAt,
     Value<bool>? dirty,
+    Value<bool>? isAuto,
     Value<DateTime>? updatedAt,
     Value<DateTime?>? serverUpdatedAt,
     Value<int>? rowid,
@@ -4438,6 +4482,7 @@ class LocalAnswersCompanion extends UpdateCompanion<LocalAnswer> {
       isOffline: isOffline ?? this.isOffline,
       syncedAt: syncedAt ?? this.syncedAt,
       dirty: dirty ?? this.dirty,
+      isAuto: isAuto ?? this.isAuto,
       updatedAt: updatedAt ?? this.updatedAt,
       serverUpdatedAt: serverUpdatedAt ?? this.serverUpdatedAt,
       rowid: rowid ?? this.rowid,
@@ -4485,6 +4530,9 @@ class LocalAnswersCompanion extends UpdateCompanion<LocalAnswer> {
     if (dirty.present) {
       map['dirty'] = Variable<bool>(dirty.value);
     }
+    if (isAuto.present) {
+      map['is_auto'] = Variable<bool>(isAuto.value);
+    }
     if (updatedAt.present) {
       map['updated_at'] = Variable<DateTime>(updatedAt.value);
     }
@@ -4512,6 +4560,7 @@ class LocalAnswersCompanion extends UpdateCompanion<LocalAnswer> {
           ..write('isOffline: $isOffline, ')
           ..write('syncedAt: $syncedAt, ')
           ..write('dirty: $dirty, ')
+          ..write('isAuto: $isAuto, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('serverUpdatedAt: $serverUpdatedAt, ')
           ..write('rowid: $rowid')
@@ -7946,6 +7995,546 @@ class CachedTemplateItemEstimatesCompanion
   }
 }
 
+class $CachedTemplateDependenciesTable extends CachedTemplateDependencies
+    with TableInfo<$CachedTemplateDependenciesTable, CachedTemplateDependency> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $CachedTemplateDependenciesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _userIdMeta = const VerificationMeta('userId');
+  @override
+  late final GeneratedColumn<String> userId = GeneratedColumn<String>(
+    'user_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _templateIdMeta = const VerificationMeta(
+    'templateId',
+  );
+  @override
+  late final GeneratedColumn<String> templateId = GeneratedColumn<String>(
+    'template_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _triggerItemIdMeta = const VerificationMeta(
+    'triggerItemId',
+  );
+  @override
+  late final GeneratedColumn<String> triggerItemId = GeneratedColumn<String>(
+    'trigger_item_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _dependentItemIdMeta = const VerificationMeta(
+    'dependentItemId',
+  );
+  @override
+  late final GeneratedColumn<String> dependentItemId = GeneratedColumn<String>(
+    'dependent_item_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _triggerStatusMeta = const VerificationMeta(
+    'triggerStatus',
+  );
+  @override
+  late final GeneratedColumn<String> triggerStatus = GeneratedColumn<String>(
+    'trigger_status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('fail'),
+  );
+  static const VerificationMeta _autoStatusMeta = const VerificationMeta(
+    'autoStatus',
+  );
+  @override
+  late final GeneratedColumn<String> autoStatus = GeneratedColumn<String>(
+    'auto_status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _autoNaSubtypeMeta = const VerificationMeta(
+    'autoNaSubtype',
+  );
+  @override
+  late final GeneratedColumn<String> autoNaSubtype = GeneratedColumn<String>(
+    'auto_na_subtype',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    userId,
+    templateId,
+    triggerItemId,
+    dependentItemId,
+    triggerStatus,
+    autoStatus,
+    autoNaSubtype,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'cached_template_dependencies';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<CachedTemplateDependency> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('user_id')) {
+      context.handle(
+        _userIdMeta,
+        userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta),
+      );
+    }
+    if (data.containsKey('template_id')) {
+      context.handle(
+        _templateIdMeta,
+        templateId.isAcceptableOrUnknown(data['template_id']!, _templateIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_templateIdMeta);
+    }
+    if (data.containsKey('trigger_item_id')) {
+      context.handle(
+        _triggerItemIdMeta,
+        triggerItemId.isAcceptableOrUnknown(
+          data['trigger_item_id']!,
+          _triggerItemIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_triggerItemIdMeta);
+    }
+    if (data.containsKey('dependent_item_id')) {
+      context.handle(
+        _dependentItemIdMeta,
+        dependentItemId.isAcceptableOrUnknown(
+          data['dependent_item_id']!,
+          _dependentItemIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_dependentItemIdMeta);
+    }
+    if (data.containsKey('trigger_status')) {
+      context.handle(
+        _triggerStatusMeta,
+        triggerStatus.isAcceptableOrUnknown(
+          data['trigger_status']!,
+          _triggerStatusMeta,
+        ),
+      );
+    }
+    if (data.containsKey('auto_status')) {
+      context.handle(
+        _autoStatusMeta,
+        autoStatus.isAcceptableOrUnknown(data['auto_status']!, _autoStatusMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_autoStatusMeta);
+    }
+    if (data.containsKey('auto_na_subtype')) {
+      context.handle(
+        _autoNaSubtypeMeta,
+        autoNaSubtype.isAcceptableOrUnknown(
+          data['auto_na_subtype']!,
+          _autoNaSubtypeMeta,
+        ),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  CachedTemplateDependency map(
+    Map<String, dynamic> data, {
+    String? tablePrefix,
+  }) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return CachedTemplateDependency(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      userId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}user_id'],
+      )!,
+      templateId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}template_id'],
+      )!,
+      triggerItemId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}trigger_item_id'],
+      )!,
+      dependentItemId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}dependent_item_id'],
+      )!,
+      triggerStatus: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}trigger_status'],
+      )!,
+      autoStatus: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}auto_status'],
+      )!,
+      autoNaSubtype: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}auto_na_subtype'],
+      ),
+    );
+  }
+
+  @override
+  $CachedTemplateDependenciesTable createAlias(String alias) {
+    return $CachedTemplateDependenciesTable(attachedDatabase, alias);
+  }
+}
+
+class CachedTemplateDependency extends DataClass
+    implements Insertable<CachedTemplateDependency> {
+  final String id;
+  final String userId;
+  final String templateId;
+  final String triggerItemId;
+  final String dependentItemId;
+  final String triggerStatus;
+  final String autoStatus;
+  final String? autoNaSubtype;
+  const CachedTemplateDependency({
+    required this.id,
+    required this.userId,
+    required this.templateId,
+    required this.triggerItemId,
+    required this.dependentItemId,
+    required this.triggerStatus,
+    required this.autoStatus,
+    this.autoNaSubtype,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['user_id'] = Variable<String>(userId);
+    map['template_id'] = Variable<String>(templateId);
+    map['trigger_item_id'] = Variable<String>(triggerItemId);
+    map['dependent_item_id'] = Variable<String>(dependentItemId);
+    map['trigger_status'] = Variable<String>(triggerStatus);
+    map['auto_status'] = Variable<String>(autoStatus);
+    if (!nullToAbsent || autoNaSubtype != null) {
+      map['auto_na_subtype'] = Variable<String>(autoNaSubtype);
+    }
+    return map;
+  }
+
+  CachedTemplateDependenciesCompanion toCompanion(bool nullToAbsent) {
+    return CachedTemplateDependenciesCompanion(
+      id: Value(id),
+      userId: Value(userId),
+      templateId: Value(templateId),
+      triggerItemId: Value(triggerItemId),
+      dependentItemId: Value(dependentItemId),
+      triggerStatus: Value(triggerStatus),
+      autoStatus: Value(autoStatus),
+      autoNaSubtype: autoNaSubtype == null && nullToAbsent
+          ? const Value.absent()
+          : Value(autoNaSubtype),
+    );
+  }
+
+  factory CachedTemplateDependency.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return CachedTemplateDependency(
+      id: serializer.fromJson<String>(json['id']),
+      userId: serializer.fromJson<String>(json['userId']),
+      templateId: serializer.fromJson<String>(json['templateId']),
+      triggerItemId: serializer.fromJson<String>(json['triggerItemId']),
+      dependentItemId: serializer.fromJson<String>(json['dependentItemId']),
+      triggerStatus: serializer.fromJson<String>(json['triggerStatus']),
+      autoStatus: serializer.fromJson<String>(json['autoStatus']),
+      autoNaSubtype: serializer.fromJson<String?>(json['autoNaSubtype']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'userId': serializer.toJson<String>(userId),
+      'templateId': serializer.toJson<String>(templateId),
+      'triggerItemId': serializer.toJson<String>(triggerItemId),
+      'dependentItemId': serializer.toJson<String>(dependentItemId),
+      'triggerStatus': serializer.toJson<String>(triggerStatus),
+      'autoStatus': serializer.toJson<String>(autoStatus),
+      'autoNaSubtype': serializer.toJson<String?>(autoNaSubtype),
+    };
+  }
+
+  CachedTemplateDependency copyWith({
+    String? id,
+    String? userId,
+    String? templateId,
+    String? triggerItemId,
+    String? dependentItemId,
+    String? triggerStatus,
+    String? autoStatus,
+    Value<String?> autoNaSubtype = const Value.absent(),
+  }) => CachedTemplateDependency(
+    id: id ?? this.id,
+    userId: userId ?? this.userId,
+    templateId: templateId ?? this.templateId,
+    triggerItemId: triggerItemId ?? this.triggerItemId,
+    dependentItemId: dependentItemId ?? this.dependentItemId,
+    triggerStatus: triggerStatus ?? this.triggerStatus,
+    autoStatus: autoStatus ?? this.autoStatus,
+    autoNaSubtype: autoNaSubtype.present
+        ? autoNaSubtype.value
+        : this.autoNaSubtype,
+  );
+  CachedTemplateDependency copyWithCompanion(
+    CachedTemplateDependenciesCompanion data,
+  ) {
+    return CachedTemplateDependency(
+      id: data.id.present ? data.id.value : this.id,
+      userId: data.userId.present ? data.userId.value : this.userId,
+      templateId: data.templateId.present
+          ? data.templateId.value
+          : this.templateId,
+      triggerItemId: data.triggerItemId.present
+          ? data.triggerItemId.value
+          : this.triggerItemId,
+      dependentItemId: data.dependentItemId.present
+          ? data.dependentItemId.value
+          : this.dependentItemId,
+      triggerStatus: data.triggerStatus.present
+          ? data.triggerStatus.value
+          : this.triggerStatus,
+      autoStatus: data.autoStatus.present
+          ? data.autoStatus.value
+          : this.autoStatus,
+      autoNaSubtype: data.autoNaSubtype.present
+          ? data.autoNaSubtype.value
+          : this.autoNaSubtype,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CachedTemplateDependency(')
+          ..write('id: $id, ')
+          ..write('userId: $userId, ')
+          ..write('templateId: $templateId, ')
+          ..write('triggerItemId: $triggerItemId, ')
+          ..write('dependentItemId: $dependentItemId, ')
+          ..write('triggerStatus: $triggerStatus, ')
+          ..write('autoStatus: $autoStatus, ')
+          ..write('autoNaSubtype: $autoNaSubtype')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    userId,
+    templateId,
+    triggerItemId,
+    dependentItemId,
+    triggerStatus,
+    autoStatus,
+    autoNaSubtype,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is CachedTemplateDependency &&
+          other.id == this.id &&
+          other.userId == this.userId &&
+          other.templateId == this.templateId &&
+          other.triggerItemId == this.triggerItemId &&
+          other.dependentItemId == this.dependentItemId &&
+          other.triggerStatus == this.triggerStatus &&
+          other.autoStatus == this.autoStatus &&
+          other.autoNaSubtype == this.autoNaSubtype);
+}
+
+class CachedTemplateDependenciesCompanion
+    extends UpdateCompanion<CachedTemplateDependency> {
+  final Value<String> id;
+  final Value<String> userId;
+  final Value<String> templateId;
+  final Value<String> triggerItemId;
+  final Value<String> dependentItemId;
+  final Value<String> triggerStatus;
+  final Value<String> autoStatus;
+  final Value<String?> autoNaSubtype;
+  final Value<int> rowid;
+  const CachedTemplateDependenciesCompanion({
+    this.id = const Value.absent(),
+    this.userId = const Value.absent(),
+    this.templateId = const Value.absent(),
+    this.triggerItemId = const Value.absent(),
+    this.dependentItemId = const Value.absent(),
+    this.triggerStatus = const Value.absent(),
+    this.autoStatus = const Value.absent(),
+    this.autoNaSubtype = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  CachedTemplateDependenciesCompanion.insert({
+    required String id,
+    this.userId = const Value.absent(),
+    required String templateId,
+    required String triggerItemId,
+    required String dependentItemId,
+    this.triggerStatus = const Value.absent(),
+    required String autoStatus,
+    this.autoNaSubtype = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       templateId = Value(templateId),
+       triggerItemId = Value(triggerItemId),
+       dependentItemId = Value(dependentItemId),
+       autoStatus = Value(autoStatus);
+  static Insertable<CachedTemplateDependency> custom({
+    Expression<String>? id,
+    Expression<String>? userId,
+    Expression<String>? templateId,
+    Expression<String>? triggerItemId,
+    Expression<String>? dependentItemId,
+    Expression<String>? triggerStatus,
+    Expression<String>? autoStatus,
+    Expression<String>? autoNaSubtype,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (userId != null) 'user_id': userId,
+      if (templateId != null) 'template_id': templateId,
+      if (triggerItemId != null) 'trigger_item_id': triggerItemId,
+      if (dependentItemId != null) 'dependent_item_id': dependentItemId,
+      if (triggerStatus != null) 'trigger_status': triggerStatus,
+      if (autoStatus != null) 'auto_status': autoStatus,
+      if (autoNaSubtype != null) 'auto_na_subtype': autoNaSubtype,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  CachedTemplateDependenciesCompanion copyWith({
+    Value<String>? id,
+    Value<String>? userId,
+    Value<String>? templateId,
+    Value<String>? triggerItemId,
+    Value<String>? dependentItemId,
+    Value<String>? triggerStatus,
+    Value<String>? autoStatus,
+    Value<String?>? autoNaSubtype,
+    Value<int>? rowid,
+  }) {
+    return CachedTemplateDependenciesCompanion(
+      id: id ?? this.id,
+      userId: userId ?? this.userId,
+      templateId: templateId ?? this.templateId,
+      triggerItemId: triggerItemId ?? this.triggerItemId,
+      dependentItemId: dependentItemId ?? this.dependentItemId,
+      triggerStatus: triggerStatus ?? this.triggerStatus,
+      autoStatus: autoStatus ?? this.autoStatus,
+      autoNaSubtype: autoNaSubtype ?? this.autoNaSubtype,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (userId.present) {
+      map['user_id'] = Variable<String>(userId.value);
+    }
+    if (templateId.present) {
+      map['template_id'] = Variable<String>(templateId.value);
+    }
+    if (triggerItemId.present) {
+      map['trigger_item_id'] = Variable<String>(triggerItemId.value);
+    }
+    if (dependentItemId.present) {
+      map['dependent_item_id'] = Variable<String>(dependentItemId.value);
+    }
+    if (triggerStatus.present) {
+      map['trigger_status'] = Variable<String>(triggerStatus.value);
+    }
+    if (autoStatus.present) {
+      map['auto_status'] = Variable<String>(autoStatus.value);
+    }
+    if (autoNaSubtype.present) {
+      map['auto_na_subtype'] = Variable<String>(autoNaSubtype.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CachedTemplateDependenciesCompanion(')
+          ..write('id: $id, ')
+          ..write('userId: $userId, ')
+          ..write('templateId: $templateId, ')
+          ..write('triggerItemId: $triggerItemId, ')
+          ..write('dependentItemId: $dependentItemId, ')
+          ..write('triggerStatus: $triggerStatus, ')
+          ..write('autoStatus: $autoStatus, ')
+          ..write('autoNaSubtype: $autoNaSubtype, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $CachedPhotosTable extends CachedPhotos
     with TableInfo<$CachedPhotosTable, CachedPhoto> {
   @override
@@ -10259,6 +10848,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
       $CachedTemplateItemRefsTable(this);
   late final $CachedTemplateItemEstimatesTable cachedTemplateItemEstimates =
       $CachedTemplateItemEstimatesTable(this);
+  late final $CachedTemplateDependenciesTable cachedTemplateDependencies =
+      $CachedTemplateDependenciesTable(this);
   late final $CachedPhotosTable cachedPhotos = $CachedPhotosTable(this);
   late final $LocalIdMapTable localIdMap = $LocalIdMapTable(this);
   late final $SyncMetaTable syncMeta = $SyncMetaTable(this);
@@ -10283,6 +10874,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     cachedTemplateItemFlags,
     cachedTemplateItemRefs,
     cachedTemplateItemEstimates,
+    cachedTemplateDependencies,
     cachedPhotos,
     localIdMap,
     syncMeta,
@@ -12291,6 +12883,7 @@ typedef $$LocalAnswersTableCreateCompanionBuilder =
       Value<bool> isOffline,
       Value<DateTime?> syncedAt,
       Value<bool> dirty,
+      Value<bool> isAuto,
       required DateTime updatedAt,
       Value<DateTime?> serverUpdatedAt,
       Value<int> rowid,
@@ -12309,6 +12902,7 @@ typedef $$LocalAnswersTableUpdateCompanionBuilder =
       Value<bool> isOffline,
       Value<DateTime?> syncedAt,
       Value<bool> dirty,
+      Value<bool> isAuto,
       Value<DateTime> updatedAt,
       Value<DateTime?> serverUpdatedAt,
       Value<int> rowid,
@@ -12380,6 +12974,11 @@ class $$LocalAnswersTableFilterComposer
 
   ColumnFilters<bool> get dirty => $composableBuilder(
     column: $table.dirty,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isAuto => $composableBuilder(
+    column: $table.isAuto,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -12463,6 +13062,11 @@ class $$LocalAnswersTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get isAuto => $composableBuilder(
+    column: $table.isAuto,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
     column: $table.updatedAt,
     builder: (column) => ColumnOrderings(column),
@@ -12527,6 +13131,9 @@ class $$LocalAnswersTableAnnotationComposer
   GeneratedColumn<bool> get dirty =>
       $composableBuilder(column: $table.dirty, builder: (column) => column);
 
+  GeneratedColumn<bool> get isAuto =>
+      $composableBuilder(column: $table.isAuto, builder: (column) => column);
+
   GeneratedColumn<DateTime> get updatedAt =>
       $composableBuilder(column: $table.updatedAt, builder: (column) => column);
 
@@ -12579,6 +13186,7 @@ class $$LocalAnswersTableTableManager
                 Value<bool> isOffline = const Value.absent(),
                 Value<DateTime?> syncedAt = const Value.absent(),
                 Value<bool> dirty = const Value.absent(),
+                Value<bool> isAuto = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<DateTime?> serverUpdatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -12595,6 +13203,7 @@ class $$LocalAnswersTableTableManager
                 isOffline: isOffline,
                 syncedAt: syncedAt,
                 dirty: dirty,
+                isAuto: isAuto,
                 updatedAt: updatedAt,
                 serverUpdatedAt: serverUpdatedAt,
                 rowid: rowid,
@@ -12613,6 +13222,7 @@ class $$LocalAnswersTableTableManager
                 Value<bool> isOffline = const Value.absent(),
                 Value<DateTime?> syncedAt = const Value.absent(),
                 Value<bool> dirty = const Value.absent(),
+                Value<bool> isAuto = const Value.absent(),
                 required DateTime updatedAt,
                 Value<DateTime?> serverUpdatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -12629,6 +13239,7 @@ class $$LocalAnswersTableTableManager
                 isOffline: isOffline,
                 syncedAt: syncedAt,
                 dirty: dirty,
+                isAuto: isAuto,
                 updatedAt: updatedAt,
                 serverUpdatedAt: serverUpdatedAt,
                 rowid: rowid,
@@ -14580,6 +15191,306 @@ typedef $$CachedTemplateItemEstimatesTableProcessedTableManager =
       CachedTemplateItemEstimate,
       PrefetchHooks Function()
     >;
+typedef $$CachedTemplateDependenciesTableCreateCompanionBuilder =
+    CachedTemplateDependenciesCompanion Function({
+      required String id,
+      Value<String> userId,
+      required String templateId,
+      required String triggerItemId,
+      required String dependentItemId,
+      Value<String> triggerStatus,
+      required String autoStatus,
+      Value<String?> autoNaSubtype,
+      Value<int> rowid,
+    });
+typedef $$CachedTemplateDependenciesTableUpdateCompanionBuilder =
+    CachedTemplateDependenciesCompanion Function({
+      Value<String> id,
+      Value<String> userId,
+      Value<String> templateId,
+      Value<String> triggerItemId,
+      Value<String> dependentItemId,
+      Value<String> triggerStatus,
+      Value<String> autoStatus,
+      Value<String?> autoNaSubtype,
+      Value<int> rowid,
+    });
+
+class $$CachedTemplateDependenciesTableFilterComposer
+    extends Composer<_$AppDatabase, $CachedTemplateDependenciesTable> {
+  $$CachedTemplateDependenciesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get templateId => $composableBuilder(
+    column: $table.templateId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get triggerItemId => $composableBuilder(
+    column: $table.triggerItemId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get dependentItemId => $composableBuilder(
+    column: $table.dependentItemId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get triggerStatus => $composableBuilder(
+    column: $table.triggerStatus,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get autoStatus => $composableBuilder(
+    column: $table.autoStatus,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get autoNaSubtype => $composableBuilder(
+    column: $table.autoNaSubtype,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$CachedTemplateDependenciesTableOrderingComposer
+    extends Composer<_$AppDatabase, $CachedTemplateDependenciesTable> {
+  $$CachedTemplateDependenciesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get templateId => $composableBuilder(
+    column: $table.templateId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get triggerItemId => $composableBuilder(
+    column: $table.triggerItemId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get dependentItemId => $composableBuilder(
+    column: $table.dependentItemId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get triggerStatus => $composableBuilder(
+    column: $table.triggerStatus,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get autoStatus => $composableBuilder(
+    column: $table.autoStatus,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get autoNaSubtype => $composableBuilder(
+    column: $table.autoNaSubtype,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$CachedTemplateDependenciesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $CachedTemplateDependenciesTable> {
+  $$CachedTemplateDependenciesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get userId =>
+      $composableBuilder(column: $table.userId, builder: (column) => column);
+
+  GeneratedColumn<String> get templateId => $composableBuilder(
+    column: $table.templateId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get triggerItemId => $composableBuilder(
+    column: $table.triggerItemId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get dependentItemId => $composableBuilder(
+    column: $table.dependentItemId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get triggerStatus => $composableBuilder(
+    column: $table.triggerStatus,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get autoStatus => $composableBuilder(
+    column: $table.autoStatus,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get autoNaSubtype => $composableBuilder(
+    column: $table.autoNaSubtype,
+    builder: (column) => column,
+  );
+}
+
+class $$CachedTemplateDependenciesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $CachedTemplateDependenciesTable,
+          CachedTemplateDependency,
+          $$CachedTemplateDependenciesTableFilterComposer,
+          $$CachedTemplateDependenciesTableOrderingComposer,
+          $$CachedTemplateDependenciesTableAnnotationComposer,
+          $$CachedTemplateDependenciesTableCreateCompanionBuilder,
+          $$CachedTemplateDependenciesTableUpdateCompanionBuilder,
+          (
+            CachedTemplateDependency,
+            BaseReferences<
+              _$AppDatabase,
+              $CachedTemplateDependenciesTable,
+              CachedTemplateDependency
+            >,
+          ),
+          CachedTemplateDependency,
+          PrefetchHooks Function()
+        > {
+  $$CachedTemplateDependenciesTableTableManager(
+    _$AppDatabase db,
+    $CachedTemplateDependenciesTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$CachedTemplateDependenciesTableFilterComposer(
+                $db: db,
+                $table: table,
+              ),
+          createOrderingComposer: () =>
+              $$CachedTemplateDependenciesTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$CachedTemplateDependenciesTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> userId = const Value.absent(),
+                Value<String> templateId = const Value.absent(),
+                Value<String> triggerItemId = const Value.absent(),
+                Value<String> dependentItemId = const Value.absent(),
+                Value<String> triggerStatus = const Value.absent(),
+                Value<String> autoStatus = const Value.absent(),
+                Value<String?> autoNaSubtype = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => CachedTemplateDependenciesCompanion(
+                id: id,
+                userId: userId,
+                templateId: templateId,
+                triggerItemId: triggerItemId,
+                dependentItemId: dependentItemId,
+                triggerStatus: triggerStatus,
+                autoStatus: autoStatus,
+                autoNaSubtype: autoNaSubtype,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                Value<String> userId = const Value.absent(),
+                required String templateId,
+                required String triggerItemId,
+                required String dependentItemId,
+                Value<String> triggerStatus = const Value.absent(),
+                required String autoStatus,
+                Value<String?> autoNaSubtype = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => CachedTemplateDependenciesCompanion.insert(
+                id: id,
+                userId: userId,
+                templateId: templateId,
+                triggerItemId: triggerItemId,
+                dependentItemId: dependentItemId,
+                triggerStatus: triggerStatus,
+                autoStatus: autoStatus,
+                autoNaSubtype: autoNaSubtype,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<
+                    $CachedTemplateDependenciesTable,
+                    CachedTemplateDependency
+                  >(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $CachedTemplateDependenciesTable,
+                    CachedTemplateDependency
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$CachedTemplateDependenciesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $CachedTemplateDependenciesTable,
+      CachedTemplateDependency,
+      $$CachedTemplateDependenciesTableFilterComposer,
+      $$CachedTemplateDependenciesTableOrderingComposer,
+      $$CachedTemplateDependenciesTableAnnotationComposer,
+      $$CachedTemplateDependenciesTableCreateCompanionBuilder,
+      $$CachedTemplateDependenciesTableUpdateCompanionBuilder,
+      (
+        CachedTemplateDependency,
+        BaseReferences<
+          _$AppDatabase,
+          $CachedTemplateDependenciesTable,
+          CachedTemplateDependency
+        >,
+      ),
+      CachedTemplateDependency,
+      PrefetchHooks Function()
+    >;
 typedef $$CachedPhotosTableCreateCompanionBuilder =
     CachedPhotosCompanion Function({
       required String serverPhotoId,
@@ -15769,6 +16680,12 @@ class $AppDatabaseManager {
       $$CachedTemplateItemEstimatesTableTableManager(
         _db,
         _db.cachedTemplateItemEstimates,
+      );
+  $$CachedTemplateDependenciesTableTableManager
+  get cachedTemplateDependencies =>
+      $$CachedTemplateDependenciesTableTableManager(
+        _db,
+        _db.cachedTemplateDependencies,
       );
   $$CachedPhotosTableTableManager get cachedPhotos =>
       $$CachedPhotosTableTableManager(_db, _db.cachedPhotos);

@@ -80,6 +80,7 @@ class ChecklistTemplate {
     this.enterpriseId,
     this.serverUpdatedAt,
     this.sections = const [],
+    this.dependencies = const [],
   });
 
   final String id;
@@ -90,6 +91,7 @@ class ChecklistTemplate {
   final String? enterpriseId;
   final DateTime? serverUpdatedAt;
   final List<TemplateSection> sections;
+  final List<ChecklistDependency> dependencies;
 
   factory ChecklistTemplate.fromJson(Map<String, dynamic> json) =>
       ChecklistTemplate(
@@ -105,6 +107,11 @@ class ChecklistTemplate {
         sections: (json['sections'] as List?)
                 ?.map((e) =>
                     TemplateSection.fromJson(Map<String, dynamic>.from(e as Map)))
+                .toList() ??
+            const [],
+        dependencies: (json['dependencies'] as List?)
+                ?.map((e) => ChecklistDependency.fromJson(
+                    Map<String, dynamic>.from(e as Map)))
                 .toList() ??
             const [],
       );

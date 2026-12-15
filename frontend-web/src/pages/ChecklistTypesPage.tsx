@@ -37,6 +37,7 @@ import {
   deleteChecklistType,
 } from '@/api/checklistTypes';
 import type { ChecklistTypeEntity } from '@/types/checklist';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 
 interface TypeFormData {
   code: string;
@@ -86,6 +87,8 @@ export default function ChecklistTypesPage() {
   useEffect(() => {
     loadTypes();
   }, [loadTypes]);
+
+  useRefreshOnFocus(loadTypes);
 
   const handleOpenCreate = () => {
     setEditingType(null);

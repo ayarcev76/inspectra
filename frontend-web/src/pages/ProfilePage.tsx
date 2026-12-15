@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import {
   Box,
   Paper,
@@ -37,6 +37,7 @@ import { authStore } from '@/stores/authStore';
 import { toastStore } from '@/stores/toastStore';
 import { UserRole } from '@/types/common';
 import { getMyProfile, updateMyProfile, changePassword } from '@/api/users';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 
 const roleLabels: Record<UserRole, string> = {
   admin: 'Администратор',
@@ -83,25 +84,29 @@ export default function ProfilePage() {
     manager_email: user?.manager_email || '',
   });
 
-  useEffect(() => {
-    let cancelled = false;
-    getMyProfile()
-      .then((profile) => {
-        if (cancelled) return;
-        setUser(profile);
-        setFormData({
-          full_name: profile.full_name || '',
-          email: profile.email || '',
-          manager_email: profile.manager_email || '',
-        });
-      })
-      .catch(() => {
-        // Оставляем данные из сессии, если профиль не запросился
+  const isEditingRef = useRef(isEditing);
+  isEditingRef.current = isEditing;
+
+  const loadProfile = useCallback(async () => {
+    if (isEditingRef.current) return;
+    try {
+      const profile = await getMyProfile();
+      setUser(profile);
+      setFormData({
+        full_name: profile.full_name || '',
+        email: profile.email || '',
+        manager_email: profile.manager_email || '',
       });
-    return () => {
-      cancelled = true;
-    };
+    } catch {
+      // Оставляем данные из сессии, если профиль не запросился
+    }
   }, [setUser]);
+
+  useEffect(() => {
+    void loadProfile();
+  }, [loadProfile]);
+
+  useRefreshOnFocus(loadProfile);
 
   // Смена пароля
   const [passwordData, setPasswordData] = useState({

@@ -36,6 +36,7 @@ import {
   deleteSafetyRule,
 } from '@/api/checklists';
 import { useSafetyRules } from '@/hooks/useChecklists';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 interface GlobalSafetyRule {
   id: string;
   name: string;
@@ -110,6 +111,8 @@ export default function SafetyRulesPage() {
   useEffect(() => {
     loadRules();
   }, [loadRules]);
+
+  useRefreshOnFocus(loadRules);
 
   const handleOpenCreate = () => {
     setEditingRule(null);

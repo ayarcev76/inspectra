@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, update
-from typing import List
+from typing import Dict, List
 from uuid import UUID
 from datetime import datetime, timezone
 from sqlalchemy.orm import selectinload
@@ -17,12 +17,16 @@ from ...api.deps import (
     ensure_enterprise_access,
     inspection_scope_condition,
     is_admin,
+    is_full_admin,
 )
 from ...models.inspection import (
     Inspection, InspectionChecklist, InspectionItemAnswer, InspectionPhoto,
     Enterprise, SubDepartment,
 )
-from ...models.checklist import Checklist, ChecklistSection, ChecklistItem, ChecklistNormativeRef, ChecklistItemFlags, ChecklistItemTimeEstimate
+from ...models.checklist import (
+    Checklist, ChecklistSection, ChecklistItem, ChecklistNormativeRef,
+    ChecklistItemFlags, ChecklistItemTimeEstimate, ChecklistItemDependency,
+)
 from ...core.constants import InspectionStatus, AnswerStatus, NAType, InspectionSource
 from ...schemas.inspection import (
     InspectionCreate, InspectionUpdate, InspectionOut, InspectionListResponse,
@@ -33,6 +37,7 @@ from ...schemas.inspection import (
 )
 from ...services.media_service import MediaService
 from ...services.tombstone_service import add_tombstone
+from ...services.checklist_dependencies import compute_auto_answers
 from ...core.scoring import calculate_score
 
 router = APIRouter(prefix="/inspections")
@@ -71,6 +76,7 @@ def _answer_to_dict(a, include_photos=True):
         "synced_at": a.synced_at.isoformat() if a.synced_at else None,
         "updated_at": a.updated_at.isoformat() if getattr(a, "updated_at", None) else None,
         "client_answer_id": getattr(a, "client_answer_id", None),
+        "is_auto": bool(getattr(a, "is_auto", False)),
         "photos": (
             [_photo_to_dict(p) for p in (getattr(a, "photos", None) or [])]
             if include_photos
@@ -137,6 +143,123 @@ async def _resolve_template_for_ic(db: AsyncSession, ic: InspectionChecklist) ->
     return (await db.execute(template_stmt)).scalar_one_or_none()
 
 
+async def _load_template_dependencies(db: AsyncSession, template_id) -> List[dict]:
+    """Загрузить зависимости пунктов шаблона для рантайма."""
+    rows = await db.execute(
+        select(ChecklistItemDependency).where(
+            ChecklistItemDependency.checklist_id == template_id
+        )
+    )
+    return [
+        {
+            "trigger_item_id": row.trigger_item_id,
+            "dependent_item_id": row.dependent_item_id,
+            "trigger_status": row.trigger_status,
+            "auto_status": row.auto_status,
+            "auto_na_subtype": row.auto_na_subtype,
+        }
+        for row in rows.scalars().all()
+    ]
+
+
+async def _apply_dependency_rules(
+    db: AsyncSession,
+    inspection: Inspection,
+    ic: InspectionChecklist,
+    template: Checklist,
+) -> Dict[str, InspectionItemAnswer]:
+    """Пересчитать и применить автоответы по зависимостям шаблона.
+
+    Возвращает карту `item_id -> answer` для всех актуальных автоответов
+    (включая уже существовавшие), чтобы клиент получил их id/версии.
+    Неактуальные автоответы удаляются (с tombstone для delta-sync).
+    """
+    dependencies = await _load_template_dependencies(db, template.id)
+    if not dependencies:
+        return {}
+
+    await db.flush()
+    rows = (await db.execute(
+        select(InspectionItemAnswer).where(
+            InspectionItemAnswer.inspection_checklist_id == ic.id
+        )
+    )).scalars().all()
+    existing_by_item = {str(a.checklist_item_id): a for a in rows}
+    answers_dict = {
+        item_id: {
+            "status": a.status,
+            "na_subtype": a.na_subtype,
+            "comment": a.comment,
+            "is_auto": bool(a.is_auto),
+        }
+        for item_id, a in existing_by_item.items()
+    }
+
+    target = compute_auto_answers(dependencies, answers_dict)
+    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+
+    # 1. Удалить автоответы, потерявшие активный триггер.
+    for item_id, answer in list(existing_by_item.items()):
+        if item_id not in target and answer.is_auto:
+            await add_tombstone(
+                db,
+                "answer",
+                str(answer.id),
+                inspection=inspection,
+                payload={
+                    "inspection_id": str(inspection.id),
+                    "inspection_checklist_id": str(ic.id),
+                    "checklist_item_id": item_id,
+                    "client_answer_id": answer.client_answer_id,
+                },
+            )
+            await db.delete(answer)
+
+    # 2. Создать/обновить автоответы; снять is_auto с ручных, если нужно.
+    auto_answers: Dict[str, InspectionItemAnswer] = {}
+    for item_id, desired in target.items():
+        is_auto = bool(desired.get("is_auto"))
+        existing = existing_by_item.get(item_id)
+        if not is_auto:
+            if existing is not None and existing.is_auto:
+                existing.is_auto = False
+            continue
+
+        desired_status = desired["status"]
+        desired_na = desired["na_subtype"] if desired_status == "na" else None
+        if existing is None:
+            new_answer = InspectionItemAnswer(
+                inspection_checklist_id=ic.id,
+                checklist_item_id=UUID(item_id),
+                status=desired_status,
+                na_subtype=desired_na,
+                comment=None,
+                answered_at=now_utc,
+                is_offline=False,
+                synced_at=now_utc,
+                is_auto=True,
+            )
+            db.add(new_answer)
+            auto_answers[item_id] = new_answer
+        else:
+            if (
+                existing.status != desired_status
+                or existing.na_subtype != desired_na
+                or existing.comment is not None
+                or not existing.is_auto
+            ):
+                existing.status = desired_status
+                existing.na_subtype = desired_na
+                existing.comment = None
+                existing.is_auto = True
+                existing.answered_at = existing.answered_at or now_utc
+                existing.synced_at = now_utc
+            auto_answers[item_id] = existing
+
+    await db.flush()
+    return auto_answers
+
+
 async def _resolve_place(db: AsyncSession, inspection: Inspection) -> tuple:
     """Название предприятия и путь подразделений (от корня к выбранному).
 
@@ -196,7 +319,9 @@ async def _validate_inspection_completion(db: AsyncSession, inspection: Inspecti
         empty_comments += sum(
             1
             for a in ic.answers
-            if a.status == AnswerStatus.FAIL.value and not (a.comment or "").strip()
+            if a.status == AnswerStatus.FAIL.value
+            and not a.is_auto
+            and not (a.comment or "").strip()
         )
 
     if missing:
@@ -222,6 +347,8 @@ async def _validate_inspection_completion(db: AsyncSession, inspection: Inspecti
 
     photo_missing = 0
     for answer in all_answers:
+        if answer.is_auto:
+            continue
         flags = flags_by_item.get(answer.checklist_item_id)
         if not flags or answer.photos:
             continue
@@ -788,6 +915,59 @@ async def complete_inspection(
     return JSONResponse(content=_inspection_to_dict(inspection))
 
 
+@router.delete("/all", status_code=200)
+async def delete_all_inspections(
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user_full),
+):
+    """Удалить все инспекции.
+
+    Доступно только администратору с уровнем доступа «Все».
+    Перед удалением удаляются файлы фото из MinIO и создаются tombstone-метки
+    для delta-sync мобильных клиентов.
+    """
+    if not is_full_admin(user):
+        raise HTTPException(
+            status_code=403,
+            detail="Удаление всех инспекций доступно только администратору с уровнем доступа «Все»",
+        )
+
+    inspections = (
+        await db.execute(
+            select(Inspection).options(
+                selectinload(Inspection.checklists)
+                .selectinload(InspectionChecklist.answers)
+                .selectinload(InspectionItemAnswer.photos),
+            )
+        )
+    ).unique().scalars().all()
+
+    photo_urls = [
+        photo.file_url
+        for inspection in inspections
+        for ic in (inspection.checklists or [])
+        for answer in (ic.answers or [])
+        for photo in (answer.photos or [])
+    ]
+    if photo_urls:
+        media_service = MediaService()
+        for file_url in photo_urls:
+            await asyncio.to_thread(media_service.delete_photo, file_url)
+
+    for inspection in inspections:
+        await add_tombstone(
+            db,
+            "inspection",
+            str(inspection.id),
+            inspection=inspection,
+            payload={"inspection_id": str(inspection.id)},
+        )
+        await db.delete(inspection)
+
+    await db.flush()
+    return JSONResponse(content={"deleted": len(inspections)})
+
+
 @router.delete("/{inspection_id}", status_code=204)
 async def delete_inspection(
     inspection_id: UUID,
@@ -883,6 +1063,25 @@ async def get_checklist_questions(
         raise HTTPException(
             status_code=404, detail="Шаблон чек-листа не найден"
         )
+
+    # Зависимости пунктов шаблона (для автоответов на клиенте).
+    dep_rows = await db.execute(
+        select(ChecklistItemDependency).where(
+            ChecklistItemDependency.checklist_id == template.id
+        )
+    )
+    dependencies_payload = [
+        {
+            "id": str(dep.id),
+            "checklist_id": str(dep.checklist_id),
+            "trigger_item_id": str(dep.trigger_item_id),
+            "dependent_item_id": str(dep.dependent_item_id),
+            "trigger_status": dep.trigger_status,
+            "auto_status": dep.auto_status,
+            "auto_na_subtype": dep.auto_na_subtype,
+        }
+        for dep in dep_rows.scalars().all()
+    ]
 
     # 3. Загрузить все секции и вопросы шаблона
     sections_stmt = (
@@ -1001,6 +1200,7 @@ async def get_checklist_questions(
         checklist_type_code=ic.checklist_type_code,
         checklist_name=template.name,
         sections=sorted_sections,
+        dependencies=dependencies_payload,
     )
 
 
@@ -1059,7 +1259,11 @@ async def save_checklist_answers(
                 status_code=422,
                 detail="Пункт не принадлежит шаблону этой инспекции",
             )
-        if ans_data.status == "fail" and not (ans_data.comment or "").strip():
+        if (
+            ans_data.status == "fail"
+            and not ans_data.is_auto
+            and not (ans_data.comment or "").strip()
+        ):
             raise HTTPException(
                 status_code=422,
                 detail="Для ответа «нарушение» обязателен комментарий",
@@ -1092,7 +1296,8 @@ async def save_checklist_answers(
     conflicts = []
     for ans_data in body.answers:
         existing = existing_by_item.get(UUID(ans_data.checklist_item_id))
-        if existing is None or ans_data.force:
+        # Автоответы пересчитываются сервером и не участвуют в конфликтах.
+        if existing is None or ans_data.force or ans_data.is_auto:
             continue
         if (
             ans_data.base_updated_at is not None
@@ -1161,6 +1366,7 @@ async def save_checklist_answers(
                     or now_utc
                 )
                 existing.is_offline = ans_data.is_offline
+                existing.is_auto = ans_data.is_auto
                 existing.synced_at = now_utc
                 if ans_data.client_answer_id:
                     existing.client_answer_id = ans_data.client_answer_id
@@ -1178,10 +1384,18 @@ async def save_checklist_answers(
                 is_offline=ans_data.is_offline,
                 synced_at=now_utc,
                 client_answer_id=ans_data.client_answer_id,
+                is_auto=ans_data.is_auto,
             )
             db.add(new_answer)
             answer_map[ans_data.checklist_item_id] = new_answer
 
+    await db.flush()
+
+    # Пересчитать и применить автоответы зависимостей шаблона.
+    auto_answers = await _apply_dependency_rules(db, inspection, ic, template)
+    for item_id, auto_answer in auto_answers.items():
+        if auto_answer.id:
+            answer_map[item_id] = auto_answer
     await db.flush()
 
     # Соответствие checklist_item_id -> answer_id (для прикрепления фото на клиенте)
@@ -1352,6 +1566,11 @@ async def delete_checklist_answer(
     answer = result.scalar_one_or_none()
     if answer is None:
         raise HTTPException(status_code=404, detail="Ответ не найден")
+    if answer.is_auto:
+        raise HTTPException(
+            status_code=409,
+            detail="Ответ установлен автоматически по зависимости и не может быть удалён",
+        )
 
     photos = (await db.execute(
         select(InspectionPhoto).where(InspectionPhoto.answer_id == answer.id)
@@ -1382,6 +1601,12 @@ async def delete_checklist_answer(
         await asyncio.to_thread(media_service.delete_photo, photo.file_url)
         await db.delete(photo)
     await db.delete(answer)
+    await db.flush()
+
+    # Удаление триггера снимает зависимые автоответы.
+    template = await _resolve_template_for_ic(db, ic)
+    if template is not None:
+        await _apply_dependency_rules(db, inspection, ic, template)
     await db.flush()
 
     _, _, violations, score = await _recompute_inspection_totals(db, ic.inspection_id)

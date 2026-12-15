@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/di/app_services.dart';
 import '../../core/network/connectivity_service.dart';
+import '../../core/router/route_observer.dart';
 import '../../data/models/inspection.dart';
 import '../../data/repositories/inspections_repository.dart';
 import '../../core/constants/app_constants.dart';
@@ -17,7 +18,8 @@ class InspectionsListScreen extends StatefulWidget {
   State<InspectionsListScreen> createState() => _InspectionsListScreenState();
 }
 
-class _InspectionsListScreenState extends State<InspectionsListScreen> {
+class _InspectionsListScreenState extends State<InspectionsListScreen>
+    with RefreshOnShowMixin<InspectionsListScreen> {
   late final InspectionsRepository _repo;
   List<Inspection> _items = [];
   bool _loading = true;
@@ -29,6 +31,12 @@ class _InspectionsListScreenState extends State<InspectionsListScreen> {
     super.initState();
     _repo = AppServices.instance.inspectionsRepository;
     _load();
+  }
+
+  @override
+  void onScreenShown() {
+    _load();
+    _syncAndReload();
   }
 
   Future<void> _load() async {

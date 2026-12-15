@@ -191,6 +191,7 @@ class InspectionService:
             "comment": answer.comment,
             "answered_at": answer.answered_at.isoformat() if answer.answered_at else None,
             "is_offline": answer.is_offline,
+            "is_auto": bool(getattr(answer, "is_auto", False)),
         }
 
     def _photo_to_dict(self, photo) -> Dict[str, Any]:
