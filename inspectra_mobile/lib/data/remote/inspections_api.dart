@@ -15,15 +15,15 @@ class InspectionsApi {
     int? limit,
     int? skip,
   }) async {
-    final response = await _client.dio.get(
-      '/inspections/',
-      queryParameters: {
-        'status': ?status,
-        'search': ?search,
-        'limit': ?limit,
-        'skip': ?skip,
-      },
-    );
+    final response = await _client.send(() => _client.dio.get(
+          '/inspections/',
+          queryParameters: {
+            'status': ?status,
+            'search': ?search,
+            'limit': ?limit,
+            'skip': ?skip,
+          },
+        ));
     final data = response.data;
     final list = data is List ? data : (data['items'] as List? ?? const []);
     return list
@@ -32,7 +32,8 @@ class InspectionsApi {
   }
 
   Future<Inspection> getInspection(String id) async {
-    final response = await _client.dio.get('/inspections/$id');
+    final response =
+        await _client.send(() => _client.dio.get('/inspections/$id'));
     return Inspection.fromJson(Map<String, dynamic>.from(response.data));
   }
 
@@ -42,27 +43,33 @@ class InspectionsApi {
     required List<String> checklistTypes,
     String? workplace,
     String source = 'mobile',
+    String? clientUuid,
+    Map<String, String>? clientChecklistIds,
   }) async {
-    final response = await _client.dio.post(
-      '/inspections/',
-      data: {
-        'enterprise_id': enterpriseId,
-        'department_id': departmentId,
-        'checklist_types': checklistTypes,
-        'workplace': workplace,
-        'source': source,
-      },
-    );
+    final response = await _client.send(() => _client.dio.post(
+          '/inspections/',
+          data: {
+            'enterprise_id': enterpriseId,
+            'department_id': departmentId,
+            'checklist_types': checklistTypes,
+            'workplace': workplace,
+            'source': source,
+            'client_uuid': ?clientUuid,
+            'client_checklist_ids': ?clientChecklistIds,
+          },
+        ));
     return Inspection.fromJson(Map<String, dynamic>.from(response.data));
   }
 
   Future<Inspection> startInspection(String id) async {
-    final response = await _client.dio.post('/inspections/$id/start');
+    final response =
+        await _client.send(() => _client.dio.post('/inspections/$id/start'));
     return Inspection.fromJson(Map<String, dynamic>.from(response.data));
   }
 
   Future<Inspection> completeInspection(String id) async {
-    final response = await _client.dio.post('/inspections/$id/complete');
+    final response =
+        await _client.send(() => _client.dio.post('/inspections/$id/complete'));
     return Inspection.fromJson(Map<String, dynamic>.from(response.data));
   }
 
@@ -71,9 +78,9 @@ class InspectionsApi {
     String inspectionId,
     String checklistId,
   ) async {
-    final response = await _client.dio.get(
-      '/inspections/$inspectionId/checklists/$checklistId/questions',
-    );
+    final response = await _client.send(() => _client.dio.get(
+          '/inspections/$inspectionId/checklists/$checklistId/questions',
+        ));
     return ChecklistQuestions.fromJson(
       Map<String, dynamic>.from(response.data),
     );
@@ -84,13 +91,13 @@ class InspectionsApi {
     String inspectionChecklistId,
     List<Map<String, dynamic>> answers,
   ) async {
-    final response = await _client.dio.post(
-      '/inspections/checklists/$inspectionChecklistId/answers',
-      data: {
-        'inspection_checklist_id': inspectionChecklistId,
-        'answers': answers,
-      },
-    );
+    final response = await _client.send(() => _client.dio.post(
+          '/inspections/checklists/$inspectionChecklistId/answers',
+          data: {
+            'inspection_checklist_id': inspectionChecklistId,
+            'answers': answers,
+          },
+        ));
     return AnswerSaveResponse.fromJson(
       Map<String, dynamic>.from(response.data),
     );
@@ -98,8 +105,8 @@ class InspectionsApi {
 
   /// Удалить (отменить) ответ на пункт чек-листа.
   Future<void> deleteAnswer(String inspectionChecklistId, String itemId) async {
-    await _client.dio.delete(
-      '/inspections/checklists/$inspectionChecklistId/answers/$itemId',
-    );
+    await _client.send(() => _client.dio.delete(
+          '/inspections/checklists/$inspectionChecklistId/answers/$itemId',
+        ));
   }
 }

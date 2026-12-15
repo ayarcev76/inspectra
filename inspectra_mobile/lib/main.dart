@@ -1,18 +1,20 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import 'app.dart';
-import 'core/config/app_config.dart';
 import 'core/di/app_services.dart';
 import 'features/auth/auth_provider.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
 
   final services = AppServices.instance;
-  final authProvider = AuthProvider(services.authRepository);
+  final authProvider = AuthProvider(
+    services.authRepository,
+    syncService: services.syncService,
+  );
   final connectivity = services.connectivity;
 
   runApp(
@@ -26,21 +28,18 @@ void main() {
     ),
   );
 
-  // При появлении сети запускаем отложенную синхронизацию.
+  // Синхронизация выполняется только по явному действию пользователя
+  // (кнопки создания/начала/завершения инспекции). Здесь — только повтор
+  // отложенного запроса, если связь появилась после его нажатия.
   connectivity.addListener(() {
     if (connectivity.online) {
-      services.syncService.runOnce();
+      services.syncService.onConnectivityRestored();
     }
   });
   connectivity.start();
 
-  // Периодическая отправка накопленных офлайн-данных на бэкенд.
-  Timer.periodic(AppConfig.syncInterval, (_) {
-    if (connectivity.online) {
-      services.syncService.runOnce();
-    }
-  });
-
   // Восстанавливаем сохранённую сессию после старта UI.
-  authProvider.bootstrap();
+  authProvider.bootstrap().then((_) {
+    services.syncService.onConnectivityRestored();
+  });
 }

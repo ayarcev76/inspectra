@@ -53,8 +53,13 @@ class BiometricService {
         persistAcrossBackgrounding: false,
       );
     } on LocalAuthException catch (e) {
+      // Пользователь сам закрыл системный запрос — это не ошибка входа.
+      if (e.code == LocalAuthExceptionCode.userCanceled ||
+          e.code == LocalAuthExceptionCode.systemCanceled) {
+        return null;
+      }
       throw StateError(
-        'Биометрическая аутентификация недоступна или отменена (${e.code.name})',
+        'Биометрическая аутентификация недоступна (${e.code.name})',
       );
     }
     if (!authenticated) return null;

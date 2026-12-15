@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -151,6 +153,7 @@ class _InspectionCreateScreenState extends State<InspectionCreateScreen> {
       _error = null;
     });
     try {
+      final services = AppServices.instance;
       final inspection = await _inspRepo.createInspection(
         enterpriseId: _enterpriseId!,
         departmentId: _departmentId,
@@ -159,7 +162,20 @@ class _InspectionCreateScreenState extends State<InspectionCreateScreen> {
             ? null
             : _workplaceController.text.trim(),
       );
+      // Явная точка синхронизации: отправляем накопленные локальные данные.
+      // Если связи нет — запрос отложится до её появления.
+      final online = services.connectivity.online;
+      unawaited(services.syncService.requestSync());
       if (!mounted) return;
+      if (!online) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Сохранено локально. Синхронизация выполнится при появлении связи',
+            ),
+          ),
+        );
+      }
       context.pop(true);
       context.push('/inspections/${inspection.id}');
     } catch (e) {
@@ -178,7 +194,12 @@ class _InspectionCreateScreenState extends State<InspectionCreateScreen> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(
-              padding: const EdgeInsets.all(16),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                16,
+                16,
+                16 + MediaQuery.viewPaddingOf(context).bottom,
+              ),
               children: [
                 if (_error != null) ...[
                   Container(

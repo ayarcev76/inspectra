@@ -1,20 +1,31 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../../data/models/user.dart';
 import '../../data/repositories/auth_repository.dart';
+import '../sync/sync_service.dart';
 
-/// Состояние аутентификации для UI.
+/// Состояние аутентификации и первичной загрузки данных для UI.
 class AuthProvider extends ChangeNotifier {
-  AuthProvider(this._repository) {
+  AuthProvider(this._repository, {SyncService? syncService})
+      : _sync = syncService {
     _repository.onSessionExpired = _onSessionExpired;
   }
 
   final AuthRepository _repository;
+  final SyncService? _sync;
 
   User? _user;
   bool _initializing = true;
   bool _busy = false;
   String? _error;
+
+  bool _needsBootstrap = false;
+  bool _bootstrapping = false;
+  double _bootstrapProgress = 0;
+  String? _bootstrapStage;
+  String? _bootstrapError;
 
   User? get user => _user;
   bool get isAuthenticated => _user != null;
@@ -23,13 +34,29 @@ class AuthProvider extends ChangeNotifier {
   String? get error => _error;
   bool get hasBiometricLogin => _repository.hasBiometricLogin;
 
+  /// Нужна ли первичная загрузка данных перед входом в рабочие экраны.
+  bool get needsBootstrap => isAuthenticated && _needsBootstrap;
+  bool get bootstrapping => _bootstrapping;
+  double get bootstrapProgress => _bootstrapProgress;
+  String? get bootstrapStage => _bootstrapStage;
+  String? get bootstrapError => _bootstrapError;
+
   /// Восстановить сессию при запуске приложения.
   Future<void> bootstrap() async {
     _initializing = true;
     notifyListeners();
     _user = await _repository.restore();
     _initializing = false;
+    if (_user != null) {
+      final alreadyDone = _sync == null || await _sync.isBootstrapped();
+      _needsBootstrap = !alreadyDone;
+    } else {
+      _needsBootstrap = false;
+    }
     notifyListeners();
+    if (_needsBootstrap) {
+      unawaited(_runBootstrap());
+    }
   }
 
   Future<bool> login(String email, String password) async {
@@ -38,9 +65,13 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
     try {
       _user = await _repository.login(email.trim(), password);
+      _needsBootstrap = _sync != null;
+      if (_needsBootstrap) {
+        unawaited(_runBootstrap());
+      }
       return true;
     } catch (e) {
-      _error = e.toString();
+      _error = _friendlyError(e);
       return false;
     } finally {
       _busy = false;
@@ -60,15 +91,63 @@ class AuthProvider extends ChangeNotifier {
         return false;
       }
       _user = result.user;
+      _needsBootstrap = _sync != null;
+      if (_needsBootstrap) {
+        unawaited(_runBootstrap());
+      }
       return true;
     } catch (e) {
-      _error = e.toString();
+      _error = _friendlyError(e);
       return false;
     } finally {
       _busy = false;
       notifyListeners();
     }
   }
+
+  String _friendlyError(Object e) {
+    final text = e.toString();
+    if (text.startsWith('Bad state: ')) {
+      return text.substring('Bad state: '.length);
+    }
+    return text;
+  }
+
+  /// Загрузить полный набор данных для офлайн-работы (экран bootstrap).
+  Future<void> _runBootstrap() async {
+    final sync = _sync;
+    if (sync == null) {
+      _needsBootstrap = false;
+      notifyListeners();
+      return;
+    }
+    if (_bootstrapping) return;
+    _bootstrapping = true;
+    _bootstrapError = null;
+    _bootstrapProgress = 0;
+    _bootstrapStage = 'Подключение к серверу…';
+    notifyListeners();
+    try {
+      await sync.bootstrap(
+        onProgress: (stage, progress) {
+          _bootstrapStage = stage;
+          _bootstrapProgress = progress.clamp(0, 1).toDouble();
+          notifyListeners();
+        },
+      );
+      _needsBootstrap = false;
+      _bootstrapStage = 'Данные загружены';
+      _bootstrapProgress = 1;
+    } catch (e) {
+      _bootstrapError = e.toString();
+    } finally {
+      _bootstrapping = false;
+      notifyListeners();
+    }
+  }
+
+  /// Повторить первичную загрузку после ошибки/обрыва связи.
+  Future<void> retryBootstrap() => _runBootstrap();
 
   Future<bool> isBiometricSupported() => _repository.isBiometricSupported();
 
@@ -107,6 +186,11 @@ class AuthProvider extends ChangeNotifier {
   Future<void> logout() async {
     await _repository.logout();
     _user = null;
+    _needsBootstrap = false;
+    _bootstrapping = false;
+    _bootstrapError = null;
+    _bootstrapProgress = 0;
+    _bootstrapStage = null;
     notifyListeners();
   }
 
@@ -116,6 +200,7 @@ class AuthProvider extends ChangeNotifier {
 
   void _onSessionExpired() {
     _user = null;
+    _needsBootstrap = false;
     notifyListeners();
   }
 }

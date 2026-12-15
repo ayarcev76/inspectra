@@ -95,6 +95,9 @@ class AnswerSaveResponse(BaseModel):
     warnings: List[str] = []
     # Соответствие checklist_item_id -> answer_id (для прикрепления фото)
     answer_ids: Dict[str, str] = {}
+    # Соответствие checklist_item_id -> updated_at ответа на сервере
+    # (версия-база для оптимистической блокировки следующей правки).
+    answer_updated_at: Dict[str, str] = {}
 
 
 # === Photo ===
@@ -107,6 +110,8 @@ class PhotoOut(BaseModel):
     mime_type: Optional[str] = None
     latitude: Optional[float] = None
     longitude: Optional[float] = None
+    checksum: Optional[str] = None
+    updated_at: Optional[datetime] = None
 
     model_config = {"from_attributes": True}
 
@@ -135,6 +140,10 @@ class InspectionCreate(BaseModel):
     checklist_types: List[str]
     workplace: Optional[str] = None
     source: Optional[str] = "web"
+    # Клиентский идемпотентный идентификатор инспекции (офлайн-создание).
+    client_uuid: Optional[str] = None
+    # Соответствие checklist_type_code -> клиентский UUID чек-листа.
+    client_checklist_ids: Optional[Dict[str, str]] = None
 
 
 class InspectionUpdate(BaseModel):

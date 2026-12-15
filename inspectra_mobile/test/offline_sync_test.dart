@@ -2,7 +2,12 @@ import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inspectra_mobile/data/local/app_database.dart';
+import 'package:inspectra_mobile/data/local/template_questions.dart';
+import 'package:inspectra_mobile/data/models/answer.dart';
+import 'package:inspectra_mobile/data/models/checklist_question.dart';
 import 'package:inspectra_mobile/data/models/inspection.dart';
+import 'package:inspectra_mobile/data/models/photo.dart';
+import 'package:inspectra_mobile/data/models/template.dart';
 import 'package:inspectra_mobile/features/sync/sync_service.dart';
 
 void main() {
@@ -19,8 +24,8 @@ void main() {
       await db.close();
     });
 
-    test('schemaVersion равен 2', () {
-      expect(db.schemaVersion, 2);
+    test('schemaVersion равен 3', () {
+      expect(db.schemaVersion, 3);
     });
 
     test('данные пользователя изолированы и очищаются при смене', () async {
@@ -135,7 +140,7 @@ void main() {
       expect(await db.getCachedQuestion('cl'), isNull);
     });
 
-    test('миграция schema 1 -> 2 добавляет userId и serverUpdatedAt', () async {
+    test('миграция schema 1 -> 3 добавляет поля и новые таблицы', () async {
       final executor = NativeDatabase.memory(setup: (raw) {
         raw.execute('CREATE TABLE cached_inspections (id TEXT PRIMARY KEY)');
         raw.execute('CREATE TABLE cached_checklists (id TEXT PRIMARY KEY)');
@@ -158,7 +163,238 @@ void main() {
         queueColumns.map((r) => r.data['name']),
         contains('user_id'),
       );
+      final inspColumns =
+          await old.customSelect("PRAGMA table_info('cached_inspections')").get();
+      final inspNames = inspColumns.map((r) => r.data['name']).toSet();
+      expect(inspNames, containsAll({'server_updated_at', 'is_deleted'}));
+      final checklistColumns =
+          await old.customSelect("PRAGMA table_info('cached_checklists')").get();
+      expect(
+        checklistColumns.map((r) => r.data['name']),
+        containsAll({'template_id', 'server_updated_at', 'is_deleted'}),
+      );
+      final tables = await old
+          .customSelect(
+              "SELECT name FROM sqlite_master WHERE type='table'")
+          .get();
+      final tableNames = tables.map((r) => r.data['name']).toSet();
+      expect(
+        tableNames,
+        containsAll({
+          'cached_templates',
+          'cached_template_sections',
+          'cached_template_items',
+          'cached_template_item_flags',
+          'cached_template_item_refs',
+          'cached_template_item_estimates',
+          'cached_photos',
+          'local_id_map',
+          'sync_meta',
+        }),
+      );
       await old.close();
+    });
+
+    test('шаблоны кэшируются целиком и строят вопросы чек-листа', () async {
+      await db.switchUser('user-a');
+      await db.replaceTemplates([
+        ChecklistTemplate(
+          id: 'tpl-1',
+          name: 'Рабочее место',
+          typeCode: 'workspace',
+          version: 2,
+          serverUpdatedAt: DateTime.utc(2026, 12, 1),
+          sections: [
+            TemplateSection(
+              id: 'sec-1',
+              name: 'Раздел',
+              orderIndex: 1,
+              items: [
+                TemplateItem(
+                  id: 'item-1',
+                  question: 'Вопрос?',
+                  orderIndex: 0,
+                  flags: ItemFlags(allowNa: true, photoRequiredYes: true),
+                  normativeRefs: [
+                    NormativeRef(
+                      id: 'ref-1',
+                      normativeDoc: 'ПОТ',
+                      normativeClause: '1.1',
+                    )
+                  ],
+                  timeEstimate: TimeEstimate(estimatedSeconds: 30, weight: 2),
+                )
+              ],
+            )
+          ],
+        ),
+      ]);
+
+      final template = await db.findTemplateForChecklist(
+        templateId: 'tpl-1',
+        typeCode: 'workspace',
+      );
+      expect(template, isNotNull);
+      expect(template!.name, 'Рабочее место');
+      expect(template.sections.single.items.single.flags!.allowNa, isTrue);
+      expect(template.sections.single.items.single.normativeRefs.single
+          .normativeDoc, 'ПОТ');
+      expect(template.sections.single.items.single.timeEstimate!.estimatedSeconds,
+          30);
+
+      final built = buildQuestionsFromTemplate(
+        template: template,
+        checklistId: 'cl-1',
+        checklistName: template.name,
+      );
+      expect(built.sections.single.questions.single.itemId, 'item-1');
+      expect(built.sections.single.questions.single.itemNumber, '1.1');
+      expect(built.sections.single.questions.single.flags!.allowNa, isTrue);
+
+      // Другой пользователь шаблонов не видит.
+      await db.switchUser('user-b');
+      expect(await db.allTemplates(), isEmpty);
+    });
+
+    test('applyServerInspection не затирает dirty-ответ и кэширует фото',
+        () async {
+      await db.switchUser('user-a');
+      await db.replaceTemplates([
+        ChecklistTemplate(
+          id: 'tpl-1',
+          name: 'Шаблон',
+          typeCode: 'workspace',
+          sections: [
+            TemplateSection(
+              id: 'sec-1',
+              name: 'Раздел',
+              orderIndex: 1,
+              items: [
+                TemplateItem(id: 'item-1', question: 'Q1', orderIndex: 0),
+                TemplateItem(id: 'item-2', question: 'Q2', orderIndex: 1),
+              ],
+            )
+          ],
+        ),
+      ]);
+
+      // Локальная неотправленная правка по item-1.
+      await db.upsertLocalAnswer(
+        localId: 'cl-1:item-1',
+        inspectionChecklistId: 'cl-1',
+        checklistItemId: 'item-1',
+        status: 'fail',
+        comment: 'локально',
+        dirty: true,
+      );
+
+      final serverInspection = Inspection(
+        id: 'ins-1',
+        inspectionNo: 'INS-1',
+        enterpriseId: 'ent-1',
+        primaryInspectorId: 'user-a',
+        checklistTypes: const ['workspace'],
+        status: 'in_progress',
+        updatedAt: DateTime.utc(2026, 12, 2),
+        checklists: [
+          InspectionChecklist(
+            id: 'cl-1',
+            inspectionId: 'ins-1',
+            checklistId: 'tpl-1',
+            checklistTypeCode: 'workspace',
+            status: 'in_progress',
+            checklistName: 'Шаблон',
+            answers: [
+              InspectionItemAnswer(
+                id: 'ans-srv-1',
+                inspectionChecklistId: 'cl-1',
+                checklistItemId: 'item-1',
+                status: 'pass',
+                updatedAt: DateTime.utc(2026, 12, 2, 10),
+              ),
+              InspectionItemAnswer(
+                id: 'ans-srv-2',
+                inspectionChecklistId: 'cl-1',
+                checklistItemId: 'item-2',
+                status: 'pass',
+                updatedAt: DateTime.utc(2026, 12, 2, 10),
+                photos: [
+                  InspectionPhoto(
+                    id: 'photo-1',
+                    answerId: 'ans-srv-2',
+                    fileUrl: 'photos/p1.jpg',
+                    checksum: 'abc',
+                    updatedAt: DateTime.utc(2026, 12, 2, 10),
+                  )
+                ],
+              ),
+            ],
+          )
+        ],
+      );
+
+      await db.applyServerInspection(serverInspection, fullSnapshot: true);
+
+      final dirty = await db.getAnswerByLocalId('cl-1:item-1');
+      expect(dirty!.dirty, isTrue);
+      expect(dirty.status, 'fail');
+      expect(dirty.comment, 'локально');
+
+      final synced = await db.getAnswerByLocalId('cl-1:item-2');
+      expect(synced!.dirty, isFalse);
+      expect(synced.serverAnswerId, 'ans-srv-2');
+
+      final cachedPhotos =
+          await db.cachedPhotosForAnswer(answerId: 'ans-srv-2');
+      expect(cachedPhotos, hasLength(1));
+      expect(cachedPhotos.single.serverPhotoId, 'photo-1');
+      expect(cachedPhotos.single.checksum, 'abc');
+
+      final questions = await db.getCachedQuestion('cl-1');
+      expect(questions, isNotNull);
+      expect(questions!.payloadJson, contains('Q1'));
+
+      final meta = await db.getSyncMeta();
+      expect(meta, isNull);
+      await db.setBootstrapMeta(syncVersion: 'v1', serverTime: 't1');
+      expect(await db.isBootstrapped(), isTrue);
+    });
+
+    test('удаление tombstone-ответа и инспекции очищает локальные данные',
+        () async {
+      await db.switchUser('user-a');
+      await db.upsertInspection(Inspection(
+        id: 'ins-1',
+        enterpriseId: 'ent-1',
+        primaryInspectorId: 'user-a',
+        status: 'in_progress',
+        checklists: [
+          InspectionChecklist(
+            id: 'cl-1',
+            inspectionId: 'ins-1',
+            checklistTypeCode: 'workspace',
+            status: 'in_progress',
+          )
+        ],
+      ));
+      await db.applyServerAnswer(
+        localId: 'cl-1:item-1',
+        inspectionChecklistId: 'cl-1',
+        checklistItemId: 'item-1',
+        status: 'pass',
+        serverAnswerId: 'ans-1',
+      );
+
+      await db.deleteAnswerByTombstone(
+        serverAnswerId: 'ans-1',
+        checklistId: 'cl-1',
+        checklistItemId: 'item-1',
+      );
+      expect(await db.getAnswerByLocalId('cl-1:item-1'), isNull);
+
+      await db.deleteInspectionCascade('ins-1');
+      expect(await db.getInspection('ins-1'), isNull);
+      expect(await db.checklistsOf('ins-1'), isEmpty);
     });
   });
 

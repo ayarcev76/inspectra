@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 
 import '../auth/token_storage.dart';
 import '../config/app_config.dart';
+import 'api_exception.dart';
 
 /// HTTP-клиент с добавлением Bearer-токена и авто-refresh при 401.
 ///
@@ -37,6 +38,15 @@ class ApiClient {
   final TokenStorage _tokens;
 
   Dio get dio => _dio;
+
+  /// Выполнить запрос, преобразуя ошибки Dio в человекочитаемый [ApiException].
+  Future<T> send<T>(Future<T> Function() call) async {
+    try {
+      return await call();
+    } on DioException catch (e) {
+      throw ApiException.fromDio(e);
+    }
+  }
 
   /// Вызывается для обновления токенов. Устанавливается в AuthRepository.
   Future<bool> Function()? onRefreshToken;
@@ -101,12 +111,18 @@ class ApiClient {
         handler.resolve(response);
       } else {
         await _flushPending(err);
-        onAuthFailed?.call();
+        // Сессию сбрасываем только если refresh отклонён сервером
+        // (токены очищены). При сетевой ошибке оставляем офлайн-сессию.
+        final hasRefreshToken =
+            _tokens.refreshToken != null && _tokens.refreshToken!.isNotEmpty;
+        if (!hasRefreshToken) onAuthFailed?.call();
         handler.next(err);
       }
     } catch (e) {
       await _flushPending(err);
-      onAuthFailed?.call();
+      final hasRefreshToken =
+          _tokens.refreshToken != null && _tokens.refreshToken!.isNotEmpty;
+      if (!hasRefreshToken) onAuthFailed?.call();
       handler.next(err);
     } finally {
       _isRefreshing = false;

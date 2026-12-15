@@ -8,6 +8,8 @@ class InspectionPhoto {
     this.mimeType,
     this.latitude,
     this.longitude,
+    this.checksum,
+    this.updatedAt,
     this.localPath,
   });
 
@@ -18,6 +20,8 @@ class InspectionPhoto {
   final String? mimeType;
   final double? latitude;
   final double? longitude;
+  final String? checksum;
+  final DateTime? updatedAt;
 
   /// Локальный путь к файлу (для офлайн-режима, до загрузки на сервер).
   final String? localPath;
@@ -31,6 +35,10 @@ class InspectionPhoto {
         mimeType: json['mime_type']?.toString(),
         latitude: (json['latitude'] as num?)?.toDouble(),
         longitude: (json['longitude'] as num?)?.toDouble(),
+        checksum: json['checksum']?.toString(),
+        updatedAt: json['updated_at'] != null
+            ? DateTime.tryParse(json['updated_at'].toString())
+            : null,
       );
 
   InspectionPhoto copyWith({String? localPath}) => InspectionPhoto(
@@ -41,6 +49,8 @@ class InspectionPhoto {
         mimeType: mimeType,
         latitude: latitude,
         longitude: longitude,
+        checksum: checksum,
+        updatedAt: updatedAt,
         localPath: localPath ?? this.localPath,
       );
 }

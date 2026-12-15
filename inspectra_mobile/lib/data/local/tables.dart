@@ -72,6 +72,8 @@ class CachedInspections extends Table {
 
   /// `synced` — подтверждена сервером, `local` — создана офлайн и ждёт отправки.
   TextColumn get syncState => text().withDefault(const Constant('synced'))();
+  DateTimeColumn get serverUpdatedAt => dateTime().nullable()();
+  BoolColumn get isDeleted => boolean().withDefault(const Constant(false))();
   DateTimeColumn get updatedAt => dateTime()();
 
   @override
@@ -83,9 +85,12 @@ class CachedChecklists extends Table {
   TextColumn get id => text()();
   TextColumn get userId => text().withDefault(const Constant(''))();
   TextColumn get inspectionId => text()();
+  TextColumn get templateId => text().nullable()();
   TextColumn get checklistTypeCode => text()();
   TextColumn get checklistName => text().nullable()();
   TextColumn get status => text().nullable()();
+  DateTimeColumn get serverUpdatedAt => dateTime().nullable()();
+  BoolColumn get isDeleted => boolean().withDefault(const Constant(false))();
   DateTimeColumn get updatedAt => dateTime()();
 
   @override
@@ -153,6 +158,133 @@ class LocalPhotos extends Table {
 
   @override
   Set<Column> get primaryKey => {localId};
+}
+
+/// Шаблоны чек-листов целиком (для офлайн-создания инспекций и вопросов).
+class CachedTemplates extends Table {
+  TextColumn get id => text()();
+  TextColumn get userId => text().withDefault(const Constant(''))();
+  TextColumn get name => text()();
+  TextColumn get typeCode => text()();
+  IntColumn get version => integer().withDefault(const Constant(1))();
+  BoolColumn get isActive => boolean().withDefault(const Constant(true))();
+  TextColumn get enterpriseId => text().nullable()();
+  DateTimeColumn get serverUpdatedAt => dateTime().nullable()();
+  DateTimeColumn get cachedAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Разделы шаблонов чек-листов.
+class CachedTemplateSections extends Table {
+  TextColumn get id => text()();
+  TextColumn get userId => text().withDefault(const Constant(''))();
+  TextColumn get templateId => text()();
+  TextColumn get name => text()();
+  IntColumn get orderIndex => integer().withDefault(const Constant(0))();
+  TextColumn get description => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Пункты шаблонов чек-листов.
+class CachedTemplateItems extends Table {
+  TextColumn get id => text()();
+  TextColumn get userId => text().withDefault(const Constant(''))();
+  TextColumn get templateId => text()();
+  TextColumn get sectionId => text()();
+  TextColumn get question => text()();
+  IntColumn get orderIndex => integer().withDefault(const Constant(0))();
+  TextColumn get category => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Флаги пунктов шаблонов.
+class CachedTemplateItemFlags extends Table {
+  TextColumn get itemId => text()();
+  TextColumn get userId => text().withDefault(const Constant(''))();
+  BoolColumn get stopWork => boolean().withDefault(const Constant(false))();
+  BoolColumn get grossViolation => boolean().withDefault(const Constant(false))();
+  TextColumn get safetyRuleId => text().nullable()();
+  BoolColumn get photoRequiredYes => boolean().withDefault(const Constant(false))();
+  BoolColumn get photoRequiredNo => boolean().withDefault(const Constant(false))();
+  BoolColumn get allowNa => boolean().withDefault(const Constant(false))();
+
+  @override
+  Set<Column> get primaryKey => {itemId};
+}
+
+/// Нормативные ссылки пунктов шаблонов.
+class CachedTemplateItemRefs extends Table {
+  TextColumn get id => text()();
+  TextColumn get userId => text().withDefault(const Constant(''))();
+  TextColumn get itemId => text()();
+  TextColumn get normativeDoc => text().nullable()();
+  TextColumn get normativeClause => text().nullable()();
+  TextColumn get normativeText => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Оценки времени выполнения пунктов шаблонов.
+class CachedTemplateItemEstimates extends Table {
+  TextColumn get itemId => text()();
+  TextColumn get userId => text().withDefault(const Constant(''))();
+  IntColumn get estimatedSeconds => integer().withDefault(const Constant(15))();
+  RealColumn get weight => real().withDefault(const Constant(1.0))();
+
+  @override
+  Set<Column> get primaryKey => {itemId};
+}
+
+/// Кэш серверных фото (метаданные + путь к скачанному файлу).
+class CachedPhotos extends Table {
+  TextColumn get serverPhotoId => text()();
+  TextColumn get userId => text().withDefault(const Constant(''))();
+  TextColumn get answerId => text()();
+  TextColumn get answerLocalId => text().nullable()();
+  TextColumn get localPath => text().nullable()();
+  TextColumn get thumbnailPath => text().nullable()();
+  IntColumn get fileSize => integer().nullable()();
+  TextColumn get mimeType => text().nullable()();
+  RealColumn get latitude => real().nullable()();
+  RealColumn get longitude => real().nullable()();
+  TextColumn get checksum => text().nullable()();
+  DateTimeColumn get serverUpdatedAt => dateTime().nullable()();
+  DateTimeColumn get downloadedAt => dateTime().nullable()();
+  BoolColumn get isDeleted => boolean().withDefault(const Constant(false))();
+
+  @override
+  Set<Column> get primaryKey => {serverPhotoId};
+}
+
+/// Соответствие локальных временных ID серверным.
+class LocalIdMap extends Table {
+  TextColumn get localId => text()();
+  TextColumn get userId => text().withDefault(const Constant(''))();
+  TextColumn get entityType => text()();
+  TextColumn get serverId => text()();
+  DateTimeColumn get updatedAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {localId};
+}
+
+/// Метаданные синхронизации пользователя.
+class SyncMeta extends Table {
+  TextColumn get userId => text()();
+  DateTimeColumn get lastSyncAt => dateTime().nullable()();
+  TextColumn get lastServerVersion => text().nullable()();
+  TextColumn get serverTime => text().nullable()();
+  DateTimeColumn get bootstrapCompletedAt => dateTime().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {userId};
 }
 
 /// Очередь офлайн-синхронизации (с экспоненциальной задержкой и ретраями).

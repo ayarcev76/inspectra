@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:uuid/uuid.dart';
 
 import '../../core/auth/biometric_service.dart';
 import '../../core/auth/token_storage.dart';
 import '../../core/config/app_config.dart';
 import '../../core/network/api_client.dart';
+import '../../core/network/api_exception.dart';
 import '../local/app_database.dart';
 import '../models/user.dart';
 import '../remote/auth_api.dart';
@@ -45,17 +48,33 @@ class AuthRepository {
   bool get hasSession => _storage.accessToken != null;
 
   /// Восстановить сессию при старте. Возвращает пользователя или null.
+  ///
+  /// При сетевой ошибке refresh сессия не очищается: пользователь может
+  /// продолжать работу с локальными данными до появления связи.
   Future<User?> restore() async {
     await _storage.load();
     final savedUrl = _storage.apiBaseUrl;
     if (savedUrl != null && savedUrl.isNotEmpty) {
       AppConfig.baseUrl.value = savedUrl;
     }
-    if (_storage.accessToken == null) return null;
+    if (_storage.accessToken == null && _storage.refreshToken == null) {
+      return null;
+    }
 
     if (!_storage.hasValidAccessToken) {
       final ok = await refreshSession();
-      if (!ok) return null;
+      if (!ok) {
+        // refreshSession очищает хранилище только при отказе сервера
+        // (401/403) или отсутствии refresh-токена.
+        final hasRefresh = _storage.refreshToken != null &&
+            _storage.refreshToken!.isNotEmpty;
+        if (!hasRefresh) return null;
+        if (_storage.isRefreshTokenExpired) {
+          await _storage.clear();
+          return null;
+        }
+        // Нет сети — продолжаем офлайн с сохранённым профилем.
+      }
     }
     final user = currentUser;
     if (user != null && user.id.isNotEmpty) {
@@ -79,9 +98,16 @@ class AuthRepository {
   }
 
   /// Обновить access-токен. Возвращает true при успехе.
+  ///
+  /// При отказе сервера (401/403) или истёкшем refresh-токене сессия
+  /// очищается; при сетевой ошибке/недоступности сервера — сохраняется.
   Future<bool> refreshSession() async {
     final refreshToken = _storage.refreshToken;
     if (refreshToken == null || refreshToken.isEmpty) return false;
+    if (_storage.isRefreshTokenExpired) {
+      await _storage.clear();
+      return false;
+    }
     try {
       final pair = await _api.refresh(refreshToken);
       await _storage.saveTokens(
@@ -90,24 +116,33 @@ class AuthRepository {
         user: pair.user?.toJson(),
       );
       return true;
+    } on ApiException catch (e) {
+      if (e.statusCode == 401 || e.statusCode == 403) {
+        await _storage.clear();
+      }
+      return false;
     } catch (_) {
-      await _storage.clear();
       return false;
     }
   }
 
   Future<void> logout() async {
     final refreshToken = _storage.refreshToken;
-    if (refreshToken != null) {
-      try {
-        await _api.logout(refreshToken);
-      } catch (_) {
-        // Игнорируем — главное очистить локальную сессию.
-      }
-    }
-    // При выходе очищаем локальные данные пользователя (ответы, фото, кэш).
+    // Сначала локально выходим и очищаем пользовательские данные (ответы,
+    // фото, кэш), чтобы выход не зависел от доступности сети.
     await _db?.clearCurrentUser();
     await _storage.clear();
+    if (refreshToken != null && refreshToken.isNotEmpty) {
+      unawaited(_revokeServerToken(refreshToken));
+    }
+  }
+
+  Future<void> _revokeServerToken(String refreshToken) async {
+    try {
+      await _api.logout(refreshToken).timeout(const Duration(seconds: 5));
+    } catch (_) {
+      // Сервер недоступен — локальная сессия уже завершена.
+    }
   }
 
   // ── Биометрия ──────────────────────────────────────────────────────
@@ -154,7 +189,17 @@ class AuthRepository {
         deviceId.isEmpty) {
       throw StateError('Биометрический вход не настроен');
     }
-    final challengeResponse = await _api.biometricChallenge(deviceId);
+    final Map<String, dynamic> challengeResponse;
+    try {
+      challengeResponse = await _api.biometricChallenge(deviceId);
+    } on ApiException catch (e) {
+      if (e.isNetworkError) {
+        throw StateError(
+          'Для входа по биометрии требуется подключение к сети',
+        );
+      }
+      rethrow;
+    }
     final challenge = challengeResponse['challenge']?.toString();
     if (challenge == null || challenge.isEmpty) {
       throw StateError('Сервер не выдал challenge');
@@ -163,17 +208,29 @@ class AuthRepository {
     if (signature == null || signature.isEmpty) {
       throw StateError('Биометрическая аутентификация отменена');
     }
-    final pair = await _api.biometricLogin(deviceId, challenge, signature);
-    await _storage.saveTokens(
-      accessToken: pair.accessToken,
-      refreshToken: pair.refreshToken,
-      user: pair.user?.toJson(),
-    );
-    final user = pair.user ?? User(id: '', email: '', fullName: '');
+    final TokenPairResult pair;
+    try {
+      final tokenPair =
+          await _api.biometricLogin(deviceId, challenge, signature);
+      pair = TokenPairResult(user: tokenPair.user ?? User(id: '', email: '', fullName: ''));
+      await _storage.saveTokens(
+        accessToken: tokenPair.accessToken,
+        refreshToken: tokenPair.refreshToken,
+        user: tokenPair.user?.toJson(),
+      );
+    } on ApiException catch (e) {
+      if (e.isNetworkError) {
+        throw StateError(
+          'Для входа по биометрии требуется подключение к сети',
+        );
+      }
+      rethrow;
+    }
+    final user = pair.user;
     if (user.id.isNotEmpty) {
       await _db?.switchUser(user.id);
     }
-    return TokenPairResult(user: user);
+    return pair;
   }
 }
 

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/config/app_config.dart';
 import '../../core/di/app_services.dart';
+import '../../core/network/connectivity_service.dart';
 import 'auth_provider.dart';
 
 /// Экран входа (email + пароль).
@@ -57,9 +58,11 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final offline = context.watch<ConnectivityService>().offline;
 
     return Scaffold(
       body: SafeArea(
+        minimum: const EdgeInsets.only(bottom: 8),
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
@@ -254,6 +257,14 @@ class _LoginScreenState extends State<LoginScreen> {
                               icon: const Icon(Icons.fingerprint),
                               label: const Text('Войти по биометрии'),
                             ),
+                            if (offline) ...[
+                              const SizedBox(height: 6),
+                              Text(
+                                'Для входа по биометрии требуется подключение к сети',
+                                textAlign: TextAlign.center,
+                                style: theme.textTheme.bodySmall,
+                              ),
+                            ],
                           ],
                         ],
                       ),

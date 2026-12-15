@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/config/app_config.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/di/app_services.dart';
+import '../../core/network/connectivity_service.dart';
+import '../../data/local/app_database.dart';
 import '../auth/auth_provider.dart';
 
 /// Экран профиля: данные пользователя, уровень доступа, выход.
@@ -20,7 +23,12 @@ class ProfileScreen extends StatelessWidget {
       body: user == null
           ? const Center(child: Text('Нет данных'))
           : ListView(
-              padding: const EdgeInsets.all(16),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                16,
+                16,
+                16 + MediaQuery.viewPaddingOf(context).bottom,
+              ),
               children: [
                 Center(
                   child: CircleAvatar(
@@ -68,6 +76,8 @@ class ProfileScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 16),
+                const Card(child: _SyncStatusTile()),
+                const SizedBox(height: 16),
                 Card(
                   child: Column(
                     children: [
@@ -81,14 +91,6 @@ class ProfileScreen extends StatelessWidget {
                           onTap: () => _editServerUrl(context),
                         ),
                       ),
-                      ListTile(
-                        leading: const Icon(Icons.sync),
-                        title: const Text('Синхронизировать сейчас'),
-                        subtitle: const Text(
-                            'Отправить сохранённые офлайн ответы и фото'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => _syncNow(context),
-                      ),
                       const _BiometricSettingTile(),
                     ],
                   ),
@@ -100,7 +102,9 @@ class ProfileScreen extends StatelessWidget {
                       context: context,
                       builder: (ctx) => AlertDialog(
                         title: const Text('Выход'),
-                        content: const Text('Завершить сессию?'),
+                        content: const Text(
+                          'Завершить сессию? Локальные данные и фото будут удалены.',
+                        ),
                         actions: [
                           TextButton(
                             onPressed: () => Navigator.pop(ctx, false),
@@ -184,38 +188,118 @@ class ProfileScreen extends StatelessWidget {
     }
   }
 
-  Future<void> _syncNow(BuildContext context) async {
-    final services = context.read<AppServices>();
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.showSnackBar(
-      const SnackBar(content: Text('Синхронизация…')),
-    );
-    // Ручной повтор ранее проваленных операций.
-    final failedItems = await services.database.failedQueue();
-    for (final item in failedItems) {
-      await services.database.retryQueueItem(item.id);
-    }
-    final result = await services.syncService.runOnce();
-    final parts = <String>[
-      'Отправлено ответов: ${result.pushedAnswers}',
-      'фото: ${result.uploadedPhotos}',
-    ];
-    if (result.failedAnswers > 0) {
-      parts.add('ошибок: ${result.failedAnswers}');
-    }
-    if (result.conflictAnswers > 0) {
-      parts.add('конфликтов: ${result.conflictAnswers}');
-    }
-    messenger.showSnackBar(
-      SnackBar(content: Text(parts.join(', '))),
-    );
-  }
-
   String _initials(String name) {
     final parts = name.trim().split(RegExp(r'\s+'));
     if (parts.isEmpty || parts.first.isEmpty) return '?';
     if (parts.length == 1) return parts.first[0].toUpperCase();
     return (parts.first[0] + parts.last[0]).toUpperCase();
+  }
+}
+
+class _SyncStatusTile extends StatefulWidget {
+  const _SyncStatusTile();
+
+  @override
+  State<_SyncStatusTile> createState() => _SyncStatusTileState();
+}
+
+class _SyncStatusTileState extends State<_SyncStatusTile> {
+  SyncMetaData? _meta;
+  bool _pending = false;
+  bool _syncing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    AppServices.instance.syncService.addListener(_refresh);
+    _refresh();
+  }
+
+  @override
+  void dispose() {
+    AppServices.instance.syncService.removeListener(_refresh);
+    super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    final db = AppServices.instance.database;
+    final meta = await db.getSyncMeta();
+    final pending = await db.hasPendingWork();
+    if (!mounted) return;
+    setState(() {
+      _meta = meta;
+      _pending = pending;
+      _syncing = AppServices.instance.syncService.running;
+    });
+  }
+
+  Future<void> _syncNow() async {
+    if (_syncing) return;
+    setState(() => _syncing = true);
+    final services = AppServices.instance;
+    final offline = services.connectivity.offline;
+    final result = await services.syncService.requestSync();
+    final pending = await services.database.hasPendingSyncRequest();
+    if (!mounted) return;
+    await _refresh();
+    if (!mounted) return;
+    setState(() => _syncing = false);
+    final lastError = services.syncService.lastError;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          offline || pending
+              ? (lastError != null
+                  ? 'Синхронизация отложена: $lastError'
+                  : 'Сохранено локально. Синхронизация выполнится при появлении связи')
+              : (result.hasWork
+                  ? 'Синхронизация выполнена'
+                  : 'Данные синхронизированы'),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final offline = context.watch<ConnectivityService>().offline;
+    final lastSync = _meta?.lastSyncAt;
+    final subtitleParts = <String>[
+      if (lastSync != null)
+        'Последняя синхронизация: '
+            '${DateFormat('dd.MM.yyyy HH:mm').format(lastSync.toLocal())}'
+      else
+        'Синхронизация ещё не выполнялась',
+      if (_pending) 'Есть неотправленные изменения',
+      if (offline) 'Нет соединения',
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ListTile(
+          leading: const Icon(Icons.sync),
+          title: const Text('Синхронизация'),
+          subtitle: Text(subtitleParts.join('\n')),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: OutlinedButton.icon(
+              onPressed: _syncing ? null : _syncNow,
+              icon: _syncing
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.sync, size: 18),
+              label: const Text('Синхронизировать'),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 }
 

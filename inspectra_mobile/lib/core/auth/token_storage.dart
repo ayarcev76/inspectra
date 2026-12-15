@@ -67,6 +67,15 @@ class TokenStorage {
     return expiry.isAfter(DateTime.now().add(const Duration(minutes: 1)));
   }
 
+  /// Истёк ли refresh-токен (по claim `exp`). Неизвестный формат — false.
+  bool get isRefreshTokenExpired {
+    final token = _cachedRefreshToken;
+    if (token == null || token.isEmpty) return false;
+    final expiry = _extractExpiry(token);
+    if (expiry == null) return false;
+    return !expiry.isAfter(DateTime.now());
+  }
+
   /// Загрузить сохранённую сессию в память при старте приложения.
   Future<void> load() async {
     _cachedAccessToken = await _storage.read(key: _kAccessToken);

@@ -3,7 +3,7 @@ from sqlalchemy import select
 from ...core.dependencies import get_db
 from ...models.inspection import Enterprise
 from ...api.deps import get_current_user_full, enterprise_scope_condition
-from . import auth, users, checklists, inspections, media, reports, registration, settings, organizations, checklist_types
+from . import auth, users, checklists, inspections, media, reports, registration, settings, organizations, checklist_types, mobile
 
 router = APIRouter(prefix="/api/v1")
 
@@ -17,6 +17,7 @@ router.include_router(reports.router, tags=["reports"])
 router.include_router(registration.router, tags=["registration"])
 router.include_router(settings.router, tags=["settings"])
 router.include_router(organizations.router, tags=["organizations"])
+router.include_router(mobile.router, tags=["mobile"])
 
 
 # ── Global enterprises alias: GET /enterprises/ ─────────────────────

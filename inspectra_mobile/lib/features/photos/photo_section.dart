@@ -2,12 +2,12 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/di/app_services.dart';
+import '../../core/network/connectivity_service.dart';
 import '../../data/local/app_database.dart';
-import '../../data/models/photo.dart';
-import '../../data/repositories/media_repository.dart';
 import 'photo_service.dart';
 
 /// Секция фотоматериалов к пункту чек-листа.
@@ -42,12 +42,12 @@ class _PhotoSectionState extends State<PhotoSection> {
   static const _uuid = Uuid();
   static const int maxPhotosPerAnswer = 10;
   static const int maxPhotoSizeBytes = 10 * 1024 * 1024;
+  static const int _thumbSize = 144;
 
-  late final MediaRepository _media;
   late final AppDatabase _db;
   final _photoService = PhotoService();
 
-  List<InspectionPhoto> _serverPhotos = [];
+  List<CachedPhoto> _cachedPhotos = [];
   List<LocalPhoto> _localPhotos = [];
   bool _loading = false;
   bool _busy = false;
@@ -56,7 +56,6 @@ class _PhotoSectionState extends State<PhotoSection> {
   @override
   void initState() {
     super.initState();
-    _media = AppServices.instance.mediaRepository;
     _db = AppServices.instance.database;
     AppServices.instance.syncService.addListener(_onSyncCompleted);
     _load();
@@ -80,88 +79,80 @@ class _PhotoSectionState extends State<PhotoSection> {
   /// После синхронизации перечитываем список, чтобы подтянуть серверные фото.
   void _onSyncCompleted() {
     if (!mounted) return;
-    if (widget.answerId != null || _localPhotos.isNotEmpty) {
-      _load();
-    }
+    _load();
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
-    // Сначала показываем локальные фото (работает и без сети).
-    final local = await _db.photosOfAnswer(widget.localAnswerId);
-    if (mounted) {
-      setState(() => _localPhotos = local);
-    }
-    try {
-      List<InspectionPhoto> server = [];
-      final answerId = widget.answerId;
-      if (answerId != null && answerId.isNotEmpty) {
-        server = await _media.photosOf(answerId);
-      }
-      final serverIds = server.map((p) => p.id).toSet();
-
-      // Безопасная очистка: локальную копию удаляем только тогда, когда
-      // сервер уже подтвердил наличие фото. Иначе (например, при ещё не
-      // известном `answerId`) локальный снимок остаётся видимым и не пропадает.
-      final keep = <LocalPhoto>[];
-      for (final p in local) {
-        if (p.uploaded &&
-            p.serverPhotoId != null &&
-            serverIds.contains(p.serverPhotoId)) {
-          await _deleteLocalSilently(p);
-        } else {
-          keep.add(p);
-        }
-      }
-
-      if (!mounted) return;
-      setState(() {
-        _localPhotos = keep;
-        _serverPhotos = server;
-        _loading = false;
-        _error = null;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        // Офлайн: локальные фото остаются видимыми, показываем предупреждение.
-        _error = local.isEmpty ? null : 'Серверные фото недоступны без сети';
-        _loading = false;
-      });
-    }
+    // Все фото берутся из локальной БД/кэша (без сетевых запросов).
+    final local = _existingLocal(
+      await _db.photosOfAnswer(widget.localAnswerId),
+    );
+    final cached = await _db.cachedPhotosForAnswer(
+      answerId: widget.answerId,
+      answerLocalId: widget.localAnswerId,
+    );
+    if (!mounted) return;
+    setState(() {
+      _localPhotos = local;
+      _cachedPhotos = cached;
+      _loading = false;
+      _error = null;
+    });
   }
 
-  /// Удалить локальную копию (файл + запись) без влияния на UI.
-  Future<void> _deleteLocalSilently(LocalPhoto photo) async {
-    try {
-      final file = File(photo.localPath);
-      if (file.existsSync()) file.deleteSync();
-    } catch (_) {
-      // Файл мог быть уже удалён — не критично.
-    }
-    await _db.deleteLocalPhoto(photo.localId);
+  /// Оставить только локальные записи, файлы которых ещё существуют.
+  List<LocalPhoto> _existingLocal(List<LocalPhoto> photos) {
+    return photos.where((p) {
+      try {
+        return File(p.localPath).existsSync();
+      } catch (_) {
+        return false;
+      }
+    }).toList();
   }
+
+  Set<String> get _localServerIds => _localPhotos
+      .where((p) => p.uploaded && p.serverPhotoId != null)
+      .map((p) => p.serverPhotoId!)
+      .toSet();
+
+  List<CachedPhoto> get _visibleCached {
+    final localIds = _localServerIds;
+    return _cachedPhotos
+        .where((p) => !localIds.contains(p.serverPhotoId))
+        .toList();
+  }
+
+  int get _photoCount => _localPhotos.length + _visibleCached.length;
 
   Future<void> _add() async {
     if (widget.readOnly) return;
 
     final source = await showModalBottomSheet<ImageSource>(
       context: context,
+      useSafeArea: true,
       builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.photo_camera_outlined),
-              title: const Text('Сделать фото'),
-              onTap: () => Navigator.pop(ctx, ImageSource.camera),
-            ),
-            ListTile(
-              leading: const Icon(Icons.photo_library_outlined),
-              title: const Text('Выбрать из галереи'),
-              onTap: () => Navigator.pop(ctx, ImageSource.gallery),
-            ),
-          ],
+        top: false,
+        bottom: false,
+        child: Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.viewPaddingOf(ctx).bottom + 8,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.photo_camera_outlined),
+                title: const Text('Сделать фото'),
+                onTap: () => Navigator.pop(ctx, ImageSource.camera),
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_library_outlined),
+                title: const Text('Выбрать из галереи'),
+                onTap: () => Navigator.pop(ctx, ImageSource.gallery),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -179,8 +170,6 @@ class _PhotoSectionState extends State<PhotoSection> {
       }
 
       final size = await captured.file.length();
-      final currentCount = _serverPhotos.length +
-          _localPhotos.where((p) => !p.uploaded).length;
       if (size > maxPhotoSizeBytes) {
         if (mounted) {
           setState(() {
@@ -190,7 +179,7 @@ class _PhotoSectionState extends State<PhotoSection> {
         }
         return;
       }
-      if (currentCount >= maxPhotosPerAnswer) {
+      if (_photoCount >= maxPhotosPerAnswer) {
         if (mounted) {
           setState(() {
             _error = 'Не больше $maxPhotosPerAnswer фото на один ответ';
@@ -213,45 +202,23 @@ class _PhotoSectionState extends State<PhotoSection> {
       );
       await _db.enqueuePhotoUpload(localId);
 
-      // 2. Пытаемся сразу отправить, если ответ уже синхронизирован.
-      final answerId = widget.answerId;
-      var uploaded = false;
-      if (answerId != null && answerId.isNotEmpty) {
-        try {
-          final photo = await _media.upload(
-            answerId: answerId,
-            filePath: captured.file.path,
-            fileName: captured.file.path.split(Platform.pathSeparator).last,
-            mimeType: 'image/jpeg',
-            latitude: captured.latitude,
-            longitude: captured.longitude,
-          );
-          await _db.markPhotoUploaded(localId, photo.id);
-          await _db.markQueueDoneByEntity('photo', localId);
-          if (mounted) {
-            setState(() => _serverPhotos = [..._serverPhotos, photo]);
-          }
-          uploaded = true;
-        } catch (_) {
-          // Оставляем в локальной очереди — отправим при синхронизации.
-        }
-      }
-
-      // 3. Обновляем список локальных фото из БД (без дубликатов).
-      final local = await _db.photosOfAnswer(widget.localAnswerId);
+      // 2. Сразу показываем снимок в чек-листе из локального файла.
+      // На сервер фото уйдёт только при синхронизации по кнопке
+      // начала/завершения инспекции.
+      final local = _existingLocal(
+        await _db.photosOfAnswer(widget.localAnswerId),
+      );
       if (!mounted) return;
       setState(() {
-        _localPhotos = local.where((p) => !p.uploaded).toList();
+        _localPhotos = local;
         _busy = false;
       });
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
+          const SnackBar(
             content: Text(
-              uploaded
-                  ? 'Фото загружено'
-                  : 'Фото сохранено локально — отправится при синхронизации',
+              'Фото сохранено локально — отправится при синхронизации',
             ),
           ),
         );
@@ -265,20 +232,38 @@ class _PhotoSectionState extends State<PhotoSection> {
     }
   }
 
-  Future<void> _delete(InspectionPhoto photo) async {
-    try {
-      await _media.delete(photo.id);
-      if (!mounted) return;
-      setState(() =>
-          _serverPhotos = _serverPhotos.where((p) => p.id != photo.id).toList());
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(e.toString())));
-    }
+  Future<void> _deleteCached(CachedPhoto photo) async {
+    // Удаление серверного фото тоже уходит в очередь и выполнится при
+    // синхронизации; локально запись скрываем сразу.
+    await _db.enqueuePhotoDelete(photo.serverPhotoId);
+    await _db.deleteCachedPhoto(photo.serverPhotoId);
+    if (!mounted) return;
+    setState(() {
+      _cachedPhotos = _cachedPhotos
+          .where((p) => p.serverPhotoId != photo.serverPhotoId)
+          .toList();
+      _localPhotos = _localPhotos
+          .where((p) => p.serverPhotoId != photo.serverPhotoId)
+          .toList();
+    });
   }
 
   Future<void> _deleteLocal(LocalPhoto photo) async {
+    if (photo.uploaded && photo.serverPhotoId != null) {
+      // Снимок уже на сервере — ставим удаление в очередь синхронизации.
+      await _db.enqueuePhotoDelete(photo.serverPhotoId!);
+      await _db.deleteCachedPhoto(photo.serverPhotoId!);
+      if (!mounted) return;
+      setState(() {
+        _localPhotos = _localPhotos
+            .where((p) => p.localId != photo.localId)
+            .toList();
+        _cachedPhotos = _cachedPhotos
+            .where((p) => p.serverPhotoId != photo.serverPhotoId)
+            .toList();
+      });
+      return;
+    }
     try {
       final file = File(photo.localPath);
       if (file.existsSync()) file.deleteSync();
@@ -295,7 +280,13 @@ class _PhotoSectionState extends State<PhotoSection> {
   void _preview(ImageProvider provider) {
     showDialog(
       context: context,
-      builder: (_) => Dialog(
+      builder: (dialogContext) => Dialog(
+        insetPadding: EdgeInsets.fromLTRB(
+          24,
+          24,
+          24,
+          24 + MediaQuery.viewPaddingOf(dialogContext).bottom,
+        ),
         child: InteractiveViewer(
           child: Image(image: provider),
         ),
@@ -307,17 +298,10 @@ class _PhotoSectionState extends State<PhotoSection> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final token = AppServices.instance.tokenStorage.accessToken;
+    final offline = context.watch<ConnectivityService>().offline;
     final required = widget.required;
-    // Показываем локальные фото, пока их копия не подтверждена сервером —
-    // это гарантирует, что загруженный снимок не «исчезает» из UI.
-    final serverIds = _serverPhotos.map((p) => p.id).toSet();
-    final localVisible = _localPhotos
-        .where((p) =>
-            !(p.uploaded &&
-                p.serverPhotoId != null &&
-                serverIds.contains(p.serverPhotoId)))
-        .toList();
-    final count = _serverPhotos.length + localVisible.length;
+    final cachedVisible = _visibleCached;
+    final count = _localPhotos.length + cachedVisible.length;
     final showRequiredError = required && !widget.readOnly && count == 0;
 
     return Column(
@@ -332,7 +316,7 @@ class _PhotoSectionState extends State<PhotoSection> {
             ),
             Text(
               _busy
-                  ? 'Загрузка…'
+                  ? 'Сохранение…'
                   : count == 0
                       ? (required ? 'Фото обязательно' : 'Прикрепить фото')
                       : 'Фото: $count',
@@ -360,11 +344,15 @@ class _PhotoSectionState extends State<PhotoSection> {
               spacing: 8,
               runSpacing: 8,
               children: [
-                ...localVisible.map((p) {
-                  final provider = FileImage(File(p.localPath));
+                ..._localPhotos.map((p) {
+                  final file = File(p.localPath);
+                  final thumbProvider = ResizeImage(
+                    FileImage(file),
+                    width: _thumbSize,
+                  );
                   return _thumb(
-                    provider: provider,
-                    onTap: () => _preview(provider),
+                    provider: thumbProvider,
+                    onTap: () => _preview(FileImage(file)),
                     badge: p.uploaded
                         ? null
                         : const Icon(Icons.cloud_upload_outlined,
@@ -373,17 +361,50 @@ class _PhotoSectionState extends State<PhotoSection> {
                         widget.readOnly ? null : () => _deleteLocal(p),
                   );
                 }),
-                ..._serverPhotos.map((p) {
-                  final provider = NetworkImage(
-                    _media.contentUrl(p.id),
-                    headers: token != null
-                        ? {'Authorization': 'Bearer $token'}
-                        : null,
-                  );
+                ...cachedVisible.map((p) {
+                  final localPath = p.localPath;
+                  final fileExists = localPath != null &&
+                      localPath.isNotEmpty &&
+                      File(localPath).existsSync();
+                  if (fileExists) {
+                    final fileImage = FileImage(File(localPath));
+                    return _thumb(
+                      provider: ResizeImage(fileImage, width: _thumbSize),
+                      onTap: () => _preview(fileImage),
+                      onDelete:
+                          widget.readOnly ? null : () => _deleteCached(p),
+                    );
+                  }
+                  if (!offline) {
+                    final networkImage = NetworkImage(
+                      AppServices.instance.mediaApi.contentUrl(p.serverPhotoId),
+                      headers: token != null
+                          ? {'Authorization': 'Bearer $token'}
+                          : null,
+                    );
+                    return _thumb(
+                      provider:
+                          ResizeImage(networkImage, width: _thumbSize),
+                      onTap: () => _preview(networkImage),
+                      onDelete:
+                          widget.readOnly ? null : () => _deleteCached(p),
+                    );
+                  }
                   return _thumb(
-                    provider: provider,
-                    onTap: () => _preview(provider),
-                    onDelete: widget.readOnly ? null : () => _delete(p),
+                    provider: null,
+                    onTap: () {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Фото не сохранено в локальном кэше — '
+                            'откроется после синхронизации',
+                          ),
+                        ),
+                      );
+                    },
+                    onDelete: widget.readOnly ? null : () => _deleteCached(p),
+                    badge: const Icon(Icons.cloud_off_outlined,
+                        size: 14, color: Colors.white),
                   );
                 }),
               ],
@@ -394,7 +415,7 @@ class _PhotoSectionState extends State<PhotoSection> {
   }
 
   Widget _thumb({
-    required ImageProvider provider,
+    required ImageProvider? provider,
     required VoidCallback onTap,
     Widget? badge,
     VoidCallback? onDelete,
@@ -409,8 +430,19 @@ class _PhotoSectionState extends State<PhotoSection> {
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(8),
               border: Border.all(color: Theme.of(context).dividerColor),
-              image: DecorationImage(image: provider, fit: BoxFit.cover),
+              color: Theme.of(context).colorScheme.surfaceContainerHighest,
+              image: provider == null
+                  ? null
+                  : DecorationImage(
+                      image: provider,
+                      fit: BoxFit.cover,
+                    ),
             ),
+            child: provider == null
+                ? const Center(
+                    child: Icon(Icons.image_not_supported_outlined, size: 28),
+                  )
+                : null,
           ),
         ),
         if (badge != null)

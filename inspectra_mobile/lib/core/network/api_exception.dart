@@ -31,7 +31,17 @@ class ApiException implements Exception {
       }
     } else if (data is Map && data['detail'] != null) {
       final detail = data['detail'];
-      message = detail is String ? detail : detail.toString();
+      if (detail is Map) {
+        final detailMap = Map<String, dynamic>.from(detail);
+        message = detailMap['message']?.toString() ??
+            detailMap['error']?.toString() ??
+            'Ошибка сервера ($status)';
+        if (detailMap['conflicts'] is List) {
+          details = {'conflicts': detailMap['conflicts']};
+        }
+      } else {
+        message = detail is String ? detail : detail.toString();
+      }
     } else if (status == 401) {
       message = 'Неверный логин или пароль';
     } else if (status == 403) {

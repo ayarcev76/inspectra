@@ -30,5 +30,7 @@ class MediaRepository {
 
   Future<void> delete(String photoId) => _api.deletePhoto(photoId);
 
+  Future<List<int>> download(String photoId) => _api.downloadPhoto(photoId);
+
   String contentUrl(String photoId) => _api.contentUrl(photoId);
 }

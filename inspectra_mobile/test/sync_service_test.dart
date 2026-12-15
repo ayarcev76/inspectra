@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:inspectra_mobile/core/auth/token_storage.dart';
 import 'package:inspectra_mobile/core/network/api_client.dart';
 import 'package:inspectra_mobile/core/network/api_exception.dart';
+import 'package:inspectra_mobile/core/network/connectivity_service.dart';
 import 'package:inspectra_mobile/data/local/app_database.dart';
 import 'package:inspectra_mobile/data/models/answer.dart';
 import 'package:inspectra_mobile/data/models/photo.dart';
@@ -63,6 +64,14 @@ class _FakeInspectionsRepository extends InspectionsRepository {
   Future<void> deleteAnswer(String inspectionChecklistId, String itemId) async {
     deletedItems.add(itemId);
   }
+}
+
+class _FakeConnectivity extends ConnectivityService {
+  _FakeConnectivity(this._isOnline);
+  bool _isOnline;
+  @override
+  bool get online => _isOnline;
+  set online(bool value) => _isOnline = value;
 }
 
 class _FakeMediaRepository extends MediaRepository {
@@ -265,6 +274,35 @@ void main() {
     expect(answer!.serverAnswerId, 'srv-1');
     expect(await db.getAnswerByLocalId('cl:item-1'), isNull);
     expect(await db.getLocalPhoto('photo-local-1'), isNull);
+  });
+
+  test('без явного запроса синхронизация не запускается', () async {
+    await saveAndQueue('item-1', 'pass');
+    expect(await db.pendingQueue(), hasLength(1));
+    expect(repo.savedPayloads, isEmpty);
+    expect(await db.hasPendingSyncRequest(), isFalse);
+  });
+
+  test('отложенная синхронизация выполняется при появлении связи', () async {
+    final connectivity = _FakeConnectivity(false);
+    final offlineSync = SyncService(
+      db: db,
+      inspections: repo,
+      media: media,
+      connectivity: connectivity,
+    );
+    await saveAndQueue('item-1', 'pass');
+
+    final offlineResult = await offlineSync.requestSync();
+    expect(offlineResult.pushedAnswers, 0);
+    expect(repo.savedPayloads, isEmpty);
+    expect(await db.hasPendingSyncRequest(), isTrue);
+
+    connectivity.online = true;
+    await offlineSync.onConnectivityRestored();
+    expect(repo.savedPayloads, hasLength(1));
+    expect(await db.hasPendingSyncRequest(), isFalse);
+    expect(await db.dirtyAnswers(), isEmpty);
   });
 
   test('фото загружается, когда у ответа есть серверный id', () async {

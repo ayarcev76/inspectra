@@ -9,7 +9,8 @@ class OrganizationsApi {
 
   /// Список организаций (`GET /organizations/`, только для admin).
   Future<List<Organization>> getOrganizations() async {
-    final response = await _client.dio.get('/organizations/');
+    final response =
+        await _client.send(() => _client.dio.get('/organizations/'));
     final data = response.data;
     final list = data is List ? data : (data['items'] as List? ?? const []);
     return list
@@ -19,7 +20,8 @@ class OrganizationsApi {
 
   /// Все предприятия (`GET /enterprises/`).
   Future<List<Enterprise>> getAllEnterprises() async {
-    final response = await _client.dio.get('/enterprises/');
+    final response =
+        await _client.send(() => _client.dio.get('/enterprises/'));
     final data = response.data;
     final list = data is List ? data : (data['items'] as List? ?? const []);
     return list
@@ -29,8 +31,8 @@ class OrganizationsApi {
 
   /// Предприятия конкретной организации (`GET /organizations/{id}/enterprises`).
   Future<List<Enterprise>> getEnterprisesOf(String organizationId) async {
-    final response =
-        await _client.dio.get('/organizations/$organizationId/enterprises');
+    final response = await _client.send(() => _client.dio
+        .get('/organizations/$organizationId/enterprises'));
     final data = response.data;
     final list = data is List ? data : (data['items'] as List? ?? const []);
     return list
@@ -40,8 +42,8 @@ class OrganizationsApi {
 
   /// Подразделения предприятия (`GET /organizations/enterprises/{id}/departments`).
   Future<List<SubDepartment>> getDepartments(String enterpriseId) async {
-    final response = await _client.dio
-        .get('/organizations/enterprises/$enterpriseId/departments');
+    final response = await _client.send(() => _client.dio
+        .get('/organizations/enterprises/$enterpriseId/departments'));
     final data = response.data;
     final list = data is List ? data : (data['items'] as List? ?? const []);
     return list

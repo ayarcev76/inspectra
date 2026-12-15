@@ -28,6 +28,7 @@ class Inspection(Base, UUIDMixin, TimestampMixin):
     violations_count: Mapped[int | None] = mapped_column(Integer, default=0)
     source: Mapped[str | None] = mapped_column(pg_enum(InspectionSource), nullable=True)
     workplace: Mapped[str | None] = mapped_column(Text, nullable=True)
+    client_uuid: Mapped[str | None] = mapped_column(String(255), nullable=True, unique=True, index=True)
 
     checklists: Mapped[list["InspectionChecklist"]] = relationship(
         "InspectionChecklist", back_populates="inspection", cascade="all, delete-orphan"
@@ -44,6 +45,7 @@ class InspectionChecklist(Base, UUIDMixin, TimestampMixin):
     status: Mapped[str] = mapped_column(pg_enum(InspectionStatus), default=InspectionStatus.DRAFT)
     started_at: Mapped[DateTime | None] = mapped_column(DateTime, nullable=True)
     completed_at: Mapped[DateTime | None] = mapped_column(DateTime, nullable=True)
+    client_uuid: Mapped[str | None] = mapped_column(String(255), nullable=True, unique=True, index=True)
     
     inspection: Mapped["Inspection"] = relationship("Inspection", back_populates="checklists")
     answers: Mapped[list["InspectionItemAnswer"]] = relationship(
@@ -68,7 +70,7 @@ class InspectionItemAnswer(Base, UUIDMixin, TimestampMixin):
     answered_at: Mapped[DateTime | None] = mapped_column(DateTime, nullable=True)
     is_offline: Mapped[bool] = mapped_column(Boolean, default=False)
     synced_at: Mapped[DateTime | None] = mapped_column(DateTime, nullable=True)
-    client_answer_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    client_answer_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     
     inspection_checklist: Mapped["InspectionChecklist"] = relationship(
         "InspectionChecklist", back_populates="answers"

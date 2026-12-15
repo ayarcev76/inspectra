@@ -1,12 +1,20 @@
 import 'dart:convert';
 
+import 'package:uuid/uuid.dart';
+
 import '../local/app_database.dart';
+import '../local/template_questions.dart';
 import '../models/answer.dart';
 import '../models/checklist_question.dart';
 import '../models/inspection.dart';
+import '../models/template.dart';
 import '../remote/inspections_api.dart';
 
-/// Инспекции и заполнение чек-листов с кэшированием.
+/// Инспекции и заполнение чек-листов.
+///
+/// Экранные операции работают только с локальной БД (офлайн-первый режим).
+/// Сеть используется лишь в методах явной синхронизации ([createInspection]
+/// создаёт инспекцию локально, отправка идёт через [SyncService]).
 class InspectionsRepository {
   InspectionsRepository({
     required InspectionsApi api,
@@ -16,58 +24,133 @@ class InspectionsRepository {
 
   final InspectionsApi _api;
   final AppDatabase _db;
+  static const _uuid = Uuid();
 
   Future<List<Inspection>> getInspections({bool forceRefresh = false}) async {
-    if (!forceRefresh) {
-      final cached = await _db.allInspections();
-      if (cached.isNotEmpty) {
-        return Future.wait(cached.map(_cachedToInspection));
-      }
-    }
-    try {
+    if (forceRefresh) {
       final items = await _api.getInspections();
       for (final item in items) {
-        await _db.upsertInspection(item);
+        await _db.applyServerInspection(item, fullSnapshot: false);
       }
       return items;
-    } catch (_) {
-      final cached = await _db.allInspections();
-      if (cached.isNotEmpty) {
-        return Future.wait(cached.map(_cachedToInspection));
-      }
-      rethrow;
     }
+    final cached = await _db.allInspections();
+    return Future.wait(cached.map(_cachedToInspection));
   }
 
   Future<Inspection> getInspection(String id, {bool forceRefresh = false}) async {
-    final cached = await _db.getInspection(id);
-    if (!forceRefresh && cached != null) {
-      return _cachedToInspection(cached);
-    }
-    try {
+    if (forceRefresh) {
       final item = await _api.getInspection(id);
-      await _db.upsertInspection(item);
+      await _db.applyServerInspection(item, fullSnapshot: false);
       return item;
-    } catch (_) {
-      if (cached != null) return _cachedToInspection(cached);
-      rethrow;
     }
+    final cached = await _db.getInspection(id);
+    if (cached == null) {
+      throw StateError('Инспекция не найдена в локальном хранилище');
+    }
+    return _cachedToInspection(cached);
   }
 
+  /// Создать инспекцию локально из сохранённых шаблонов.
+  ///
+  /// Серверный `id` будет тем же UUID (клиентский `client_uuid`), поэтому
+  /// локальные ссылки не требуют переназначения после синхронизации.
   Future<Inspection> createInspection({
     required String enterpriseId,
     String? departmentId,
     required List<String> checklistTypes,
     String? workplace,
   }) async {
-    final item = await _api.createInspection(
+    final types = List<String>.from(checklistTypes);
+    if (!types.contains('workspace')) {
+      types.add('workspace');
+    }
+
+    final inspectionId = _uuid.v4();
+    final now = DateTime.now();
+    final checklistIds = {for (final type in types) type: _uuid.v4()};
+
+    final checklists = <InspectionChecklist>[];
+    final templates = <String, ChecklistTemplate?>{};
+    for (final type in types) {
+      final template =
+          await _db.findTemplateForChecklist(typeCode: type);
+      if (template == null && type != 'workspace') {
+        throw StateError(
+          'Нет сохранённого шаблона чек-листа для типа «$type». '
+          'Подключитесь к сети и выполните синхронизацию.',
+        );
+      }
+      templates[type] = template;
+      final clId = checklistIds[type]!;
+      checklists.add(InspectionChecklist(
+        id: clId,
+        inspectionId: inspectionId,
+        checklistId: template?.id,
+        checklistTypeCode: type,
+        status: 'draft',
+        checklistName: template?.name,
+      ));
+    }
+
+    final inspection = Inspection(
+      id: inspectionId,
+      enterpriseId: enterpriseId,
+      departmentId: departmentId,
+      primaryInspectorId: _db.currentUserId,
+      checklistTypes: types,
+      status: 'draft',
+      workplace: workplace,
+      createdAt: now,
+      updatedAt: now,
+      syncState: 'local',
+      checklists: checklists,
+    );
+
+    await _db.upsertInspection(inspection, syncState: 'local');
+
+    for (final cl in checklists) {
+      final template = templates[cl.checklistTypeCode];
+      final ChecklistQuestions questions = template == null
+          ? ChecklistQuestions(
+              checklistId: cl.id,
+              checklistTypeCode: cl.checklistTypeCode,
+              checklistName: cl.checklistName ?? cl.checklistTypeCode,
+              sections: const [],
+            )
+          : buildQuestionsFromTemplate(
+              template: template,
+              checklistId: cl.id,
+              checklistName: cl.checklistName ?? template.name,
+              checklistTypeCode: cl.checklistTypeCode,
+            );
+      await _db.cacheQuestions(
+        cl.id,
+        jsonEncode(checklistQuestionsToJson(questions)),
+      );
+    }
+
+    return inspection;
+  }
+
+  /// Создать инспекцию на сервере (используется SyncService при отправке
+  /// офлайн-созданной инспекции, с клиентским UUID для идемпотентности).
+  Future<Inspection> createInspectionOnServer({
+    required String clientUuid,
+    required String enterpriseId,
+    String? departmentId,
+    required List<String> checklistTypes,
+    Map<String, String>? clientChecklistIds,
+    String? workplace,
+  }) async {
+    return _api.createInspection(
       enterpriseId: enterpriseId,
       departmentId: departmentId,
       checklistTypes: checklistTypes,
       workplace: workplace,
+      clientUuid: clientUuid,
+      clientChecklistIds: clientChecklistIds,
     );
-    await _db.upsertInspection(item);
-    return item;
   }
 
   Future<Inspection> startInspection(String id) async {
@@ -97,7 +180,7 @@ class InspectionsRepository {
     return row?.updatedAt;
   }
 
-  /// Загрузить вопросы с сервера и обновить кэш.
+  /// Загрузить вопросы с сервера и обновить кэш (явное обновление).
   Future<ChecklistQuestions> refreshQuestions(
     String inspectionId,
     String checklistId,
@@ -110,14 +193,49 @@ class InspectionsRepository {
     return questions;
   }
 
-  Future<ChecklistQuestions> getQuestions(
+  /// Вопросы локально: кэш, а при его отсутствии — сборка из локального
+  /// шаблона соответствующего чек-листа (без сетевых вызовов).
+  Future<ChecklistQuestions?> getLocalQuestions(
     String inspectionId,
     String checklistId,
-    {bool forceRefresh = false}
   ) async {
+    final cached = await getCachedQuestions(checklistId);
+    if (cached != null) return cached;
+    final checklists = await _db.checklistsOf(inspectionId);
+    CachedChecklist? row;
+    for (final cl in checklists) {
+      if (cl.id == checklistId) {
+        row = cl;
+        break;
+      }
+    }
+    if (row == null) return null;
+    final template = await _db.findTemplateForChecklist(
+      templateId: row.templateId,
+      typeCode: row.checklistTypeCode,
+    );
+    if (template == null) return null;
+    final questions = buildQuestionsFromTemplate(
+      template: template,
+      checklistId: row.id,
+      checklistName: row.checklistName ?? template.name,
+      checklistTypeCode: row.checklistTypeCode,
+    );
+    await _db.cacheQuestions(
+      checklistId,
+      jsonEncode(checklistQuestionsToJson(questions)),
+    );
+    return questions;
+  }
+
+  Future<ChecklistQuestions> getQuestions(
+    String inspectionId,
+    String checklistId, {
+    bool forceRefresh = false,
+  }) async {
     if (!forceRefresh) {
-      final cached = await getCachedQuestions(checklistId);
-      if (cached != null) return cached;
+      final local = await getLocalQuestions(inspectionId, checklistId);
+      if (local != null) return local;
     }
     return refreshQuestions(inspectionId, checklistId);
   }
@@ -150,10 +268,13 @@ class InspectionsRepository {
       violationsCount: c.violationsCount,
       source: c.source,
       workplace: c.workplace,
+      updatedAt: c.serverUpdatedAt,
+      syncState: c.syncState,
       checklists: checklists
           .map((cl) => InspectionChecklist(
                 id: cl.id,
                 inspectionId: cl.inspectionId,
+                checklistId: cl.templateId,
                 checklistTypeCode: cl.checklistTypeCode,
                 status: cl.status ?? '',
                 checklistName: cl.checklistName,
@@ -162,72 +283,7 @@ class InspectionsRepository {
     );
   }
 
-  Map<String, dynamic> _questionsToJson(ChecklistQuestions q) => {
-        'checklist_id': q.checklistId,
-        'checklist_type_code': q.checklistTypeCode,
-        'checklist_name': q.checklistName,
-        'sections': q.sections
-            .map((s) => {
-                  'section_id': s.sectionId,
-                  'section_name': s.sectionName,
-                  'order_index': s.orderIndex,
-                  'description': s.description,
-                  'questions': s.questions
-                      .map((item) => {
-                            'item_id': item.itemId,
-                            'section_name': item.sectionName,
-                            'section_order': item.sectionOrder,
-                            'question': item.question,
-                            'order_index': item.orderIndex,
-                            'item_number': item.itemNumber,
-                            'category': item.category,
-                            'flags': item.flags == null
-                                ? null
-                                : {
-                                    'stop_work': item.flags!.stopWork,
-                                    'gross_violation': item.flags!.grossViolation,
-                                    'photo_required_yes': item.flags!.photoRequiredYes,
-                                    'photo_required_no': item.flags!.photoRequiredNo,
-                                    'allow_na': item.flags!.allowNa,
-                                  },
-                            'normative_refs': item.normativeRefs
-                                .map((n) => {
-                                      'id': n.id,
-                                      'normative_doc': n.normativeDoc,
-                                      'normative_clause': n.normativeClause,
-                                      'normative_text': n.normativeText,
-                                    })
-                                .toList(),
-                            'time_estimate': item.timeEstimate == null
-                                ? null
-                                : {
-                                    'estimated_seconds':
-                                        item.timeEstimate!.estimatedSeconds,
-                                    'weight': item.timeEstimate!.weight,
-                                  },
-                            'answer': item.answer == null
-                                ? null
-                                : {
-                                    'id': item.answer!.id,
-                                    'inspection_checklist_id':
-                                        item.answer!.inspectionChecklistId,
-                                    'checklist_item_id': item.answer!.checklistItemId,
-                                    'status': item.answer!.status,
-                                    'na_subtype': item.answer!.naSubtype,
-                                    'comment': item.answer!.comment,
-                                    'is_offline': item.answer!.isOffline,
-                                    'synced_at': item.answer!.syncedAt
-                                        ?.toUtc()
-                                        .toIso8601String(),
-                                    'updated_at': item.answer!.updatedAt
-                                        ?.toUtc()
-                                        .toIso8601String(),
-                                    'client_answer_id':
-                                        item.answer!.clientAnswerId,
-                                  },
-                          })
-                      .toList(),
-                })
-            .toList(),
-      };
+  Map<String, dynamic> _questionsToJson(ChecklistQuestions q) {
+    return checklistQuestionsToJson(q);
+  }
 }

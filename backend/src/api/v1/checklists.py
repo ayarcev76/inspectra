@@ -12,6 +12,7 @@ from ...models.checklist import (
     GlobalSafetyRule,
 )
 from ...models.inspection import InspectionChecklist, InspectionItemAnswer
+from ...services.tombstone_service import add_tombstone
 from ...schemas.checklist import (
     ChecklistCreate, ChecklistUpdate, ChecklistOut, ChecklistListResponse,
     ChecklistSectionCreate, ChecklistSectionOut, ChecklistItemCreate,
@@ -543,7 +544,9 @@ async def delete_checklist(
             detail="Нельзя удалить шаблон: по его пунктам уже есть ответы в инспекциях",
         )
 
+    await add_tombstone(db, "template", str(checklist.id))
     await db.delete(checklist)
+    await db.flush()
 
 
 @router.post("/{checklist_id}/sections", response_model=dict, status_code=201)

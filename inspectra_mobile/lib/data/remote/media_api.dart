@@ -34,17 +34,18 @@ class MediaApi {
       if (longitude != null) 'longitude': longitude.toString(),
     });
 
-    final response = await _client.dio.post(
-      '/media/upload',
-      data: form,
-    );
+    final response = await _client.send(() => _client.dio.post(
+          '/media/upload',
+          data: form,
+        ));
     return InspectionPhoto.fromJson(
       Map<String, dynamic>.from(response.data),
     );
   }
 
   Future<List<InspectionPhoto>> getAnswerPhotos(String answerId) async {
-    final response = await _client.dio.get('/media/answer/$answerId/photos');
+    final response = await _client.send(
+        () => _client.dio.get('/media/answer/$answerId/photos'));
     final data = response.data;
     final list = data is List ? data : (data['items'] as List? ?? const []);
     return list
@@ -53,7 +54,19 @@ class MediaApi {
   }
 
   Future<void> deletePhoto(String photoId) async {
-    await _client.dio.delete('/media/$photoId');
+    await _client.send(() => _client.dio.delete('/media/$photoId'));
+  }
+
+  /// Скачать содержимое фото (через backend-proxy с JWT).
+  Future<List<int>> downloadPhoto(String photoId) async {
+    final response = await _client.send(() => _client.dio.get(
+          '/media/$photoId/content',
+          options: Options(responseType: ResponseType.bytes),
+        ));
+    final data = response.data;
+    if (data is List<int>) return data;
+    if (data is List) return data.cast<int>();
+    return const [];
   }
 
   /// Прямая ссылка на содержимое фото (через backend-proxy с JWT).

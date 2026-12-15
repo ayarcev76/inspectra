@@ -50,7 +50,6 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
   final Map<String, TextEditingController> _controllers = {};
   final Set<String> _expanded = {};
   final Set<String> _commentTouched = {};
-  Timer? _debounce;
 
   /// Последовательная запись локальных изменений в БД (не теряем при
   /// быстром переключении ответов).
@@ -72,7 +71,6 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
   @override
   void dispose() {
     AppServices.instance.syncService.removeListener(_onSyncCompleted);
-    _debounce?.cancel();
     for (final controller in _controllers.values) {
       controller.dispose();
     }
@@ -96,8 +94,35 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
     }
     final conflicts = await _db.conflictQueue();
     if (!mounted) return;
+    final cached = await _db.getInspection(widget.inspectionId);
+    final newStatus = cached?.status;
+    if (newStatus != null && newStatus != _inspectionStatus) {
+      _inspectionStatus = newStatus;
+      changed = true;
+    }
     if (conflicts.length != _conflicts.length) changed = true;
     _conflicts = conflicts;
+    if (!mounted) return;
+    final data = _data;
+    if (data != null) {
+      // Подтягиваем ответы, полученные/изменённые на сервере после pull.
+      final fresh = await _repo.getLocalQuestions(
+        widget.inspectionId,
+        widget.checklistId,
+      );
+      if (fresh != null && mounted) {
+        final updatedAt =
+            await _repo.getCachedQuestionsUpdatedAt(widget.checklistId);
+        await _applyQuestions(
+          fresh,
+          fromCache: true,
+          cacheUpdatedAt: updatedAt,
+          status: newStatus ?? _inspectionStatus,
+          keepScreenState: true,
+        );
+        return;
+      }
+    }
     if (changed && mounted) setState(() {});
   }
 
@@ -116,58 +141,34 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
         status = cached?.status;
       }
 
-      final cached = await _repo.getCachedQuestions(widget.checklistId);
-      if (cached != null) {
+      // Офлайн-первый режим: вопросы берутся из кэша или собираются из
+      // локального шаблона. Сетевых запросов при открытии экрана нет.
+      final local =
+          await _repo.getLocalQuestions(widget.inspectionId, widget.checklistId);
+      if (local != null) {
         final updatedAt =
             await _repo.getCachedQuestionsUpdatedAt(widget.checklistId);
         await _applyQuestions(
-          cached,
+          local,
           fromCache: true,
           cacheUpdatedAt: updatedAt,
           status: status,
         );
-        // Кэш показан сразу — обновляем вопросы в фоне.
-        unawaited(_refreshInBackground(status));
         return;
       }
 
-      try {
-        final fresh = await _repo.refreshQuestions(
-          widget.inspectionId,
-          widget.checklistId,
-        );
-        await _applyQuestions(fresh, fromCache: false, status: status);
-      } catch (e) {
-        if (!mounted) return;
-        setState(() {
-          _error = 'Нет соединения с сервером и нет сохранённых данных. '
-              'Проверьте сеть и повторите попытку.\n$e';
-          _loading = false;
-        });
-      }
+      if (!mounted) return;
+      setState(() {
+        _error = 'Нет сохранённых данных чек-листа. '
+            'Подключитесь к сети и выполните синхронизацию.';
+        _loading = false;
+      });
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _error = e.toString();
         _loading = false;
       });
-    }
-  }
-
-  Future<void> _refreshInBackground([String? status]) async {
-    try {
-      final fresh = await _repo.refreshQuestions(
-        widget.inspectionId,
-        widget.checklistId,
-      );
-      if (!mounted) return;
-      await _applyQuestions(
-        fresh,
-        fromCache: false,
-        status: status ?? _inspectionStatus,
-      );
-    } catch (_) {
-      // Нет сети — остаёмся на кэше, признак «из кэша» остаётся.
     }
   }
 
@@ -264,9 +265,9 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
   }
 
   void _onAnswerChanged() {
+    // Только локальное обновление UI и асинхронная запись в SQLite
+    // (в _writeChain). Сеть здесь не используется.
     if (!mounted) return;
-    _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 800), _save);
     setState(() {});
   }
 
@@ -327,6 +328,8 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
     _onAnswerChanged();
   }
 
+  /// Кнопка «Сохранить» в чек-листе сохраняет изменения только локально.
+  /// Отправка на сервер выполняется по кнопкам начала/завершения инспекции.
   Future<void> _save() async {
     if (!mounted) return;
     await _writeChain;
@@ -336,17 +339,17 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
       _lastError = null;
     });
     try {
-      final result = await AppServices.instance.syncService.runOnce();
+      // Убеждаемся, что локальные изменения зафиксированы в SQLite.
+      await _db.dirtyAnswers();
       if (!mounted) return;
-      if (result.conflictAnswers > 0) {
-        await _showConflicts();
-      }
-      if (result.failedAnswers > 0) {
-        setState(() {
-          _lastError = 'Часть изменений сохранена локально и будет отправлена '
-              'позже (нет связи или ошибка сервера).';
-        });
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Сохранено локально. Отправка на сервер — при начале или '
+            'завершении инспекции',
+          ),
+        ),
+      );
     } catch (e) {
       if (mounted) setState(() => _lastError = e.toString());
     } finally {
@@ -410,7 +413,7 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
       if (choice == null) continue;
       await AppServices.instance.syncService.resolveConflict(item.id, choice);
       if (choice == 'local') {
-        await AppServices.instance.syncService.runOnce();
+        await AppServices.instance.syncService.requestSync();
       }
     }
     if (!mounted) return;
@@ -447,6 +450,7 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
       photoRequiredNo: flags?.photoRequiredNo ?? false,
     );
     return PhotoSection(
+      key: ValueKey('photo_${question.itemId}'),
       answerId: state.serverAnswerId,
       localAnswerId: _localId(question.itemId),
       required: required,
@@ -484,12 +488,19 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
             IconButton(
               icon: const Icon(Icons.save_outlined),
               onPressed: _readOnly ? null : _save,
-              tooltip: 'Сохранить',
+              tooltip: 'Сохранить локально',
             ),
         ],
       ),
       body: _buildBody(),
-      bottomNavigationBar: _data == null ? null : _buildScoreBar(),
+      bottomNavigationBar: _data == null
+          ? null
+          : Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(context).bottom,
+              ),
+              child: _buildScoreBar(),
+            ),
     );
   }
 
@@ -535,7 +546,12 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
     }
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 120),
+      padding: EdgeInsets.fromLTRB(
+        12,
+        12,
+        12,
+        120 + MediaQuery.viewPaddingOf(context).bottom,
+      ),
       children: [
         if (_fromCache)
           Container(
@@ -636,6 +652,7 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
               childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
               children: section.questions
                   .map((q) => AnswerTile(
+                        key: ValueKey(q.itemId),
                         question: q,
                         state: _answers[q.itemId] ?? AnswerState(),
                         controller: _controllers[q.itemId],
@@ -682,9 +699,11 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
       color: theme.colorScheme.surfaceContainerHighest,
       child: SafeArea(
         top: false,
+        minimum: const EdgeInsets.only(bottom: 8),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Expanded(
                 child: Text(
@@ -693,9 +712,10 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen> {
                   style: theme.textTheme.bodyMedium,
                 ),
               ),
+              const SizedBox(width: 8),
               ElevatedButton(
                 onPressed: (_saving || _readOnly) ? null : _save,
-                child: const Text('Сохранить'),
+                child: const Text('Сохранить локально'),
               ),
             ],
           ),

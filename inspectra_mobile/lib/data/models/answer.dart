@@ -70,6 +70,7 @@ class AnswerSaveResponse {
     this.totalCount = 0,
     this.warnings = const [],
     this.answerIds = const {},
+    this.answerUpdatedAt = const {},
   });
 
   final int score;
@@ -80,6 +81,9 @@ class AnswerSaveResponse {
 
   /// Соответствие `checklist_item_id -> answer_id` (для прикрепления фото).
   final Map<String, String> answerIds;
+
+  /// Соответствие `checklist_item_id -> updated_at` серверной версии ответа.
+  final Map<String, DateTime> answerUpdatedAt;
 
   factory AnswerSaveResponse.fromJson(Map<String, dynamic> json) =>
       AnswerSaveResponse(
@@ -93,6 +97,18 @@ class AnswerSaveResponse {
             const [],
         answerIds: (json['answer_ids'] as Map?)
                 ?.map((k, v) => MapEntry(k.toString(), v.toString())) ??
+            const {},
+        answerUpdatedAt: (json['answer_updated_at'] as Map?)
+                ?.map((k, v) => MapEntry(
+                      k.toString(),
+                      DateTime.tryParse(v.toString()),
+                    ))
+                .entries
+                .where((e) => e.value != null)
+                .fold<Map<String, DateTime>>(
+                  {},
+                  (map, e) => map..[e.key] = e.value!,
+                ) ??
             const {},
       );
 }

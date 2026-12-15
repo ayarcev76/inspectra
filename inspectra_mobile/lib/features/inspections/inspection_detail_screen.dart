@@ -3,6 +3,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/di/app_services.dart';
+import '../../core/scoring.dart';
+import '../../data/local/app_database.dart';
 import '../../data/models/inspection.dart';
 import '../../data/repositories/inspections_repository.dart';
 
@@ -18,7 +20,9 @@ class InspectionDetailScreen extends StatefulWidget {
 
 class _InspectionDetailScreenState extends State<InspectionDetailScreen> {
   late final InspectionsRepository _repo;
+  late final AppDatabase _db;
   Inspection? _inspection;
+  Map<String, List<LocalAnswer>> _localAnswers = {};
   bool _loading = true;
   bool _busy = false;
   String? _error;
@@ -27,7 +31,35 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen> {
   void initState() {
     super.initState();
     _repo = AppServices.instance.inspectionsRepository;
+    _db = AppServices.instance.database;
+    AppServices.instance.syncService.addListener(_onSyncChanged);
     _load();
+  }
+
+  @override
+  void dispose() {
+    AppServices.instance.syncService.removeListener(_onSyncChanged);
+    super.dispose();
+  }
+
+  Future<void> _onSyncChanged() async {
+    if (!mounted || _busy) return;
+    try {
+      final item = await _repo.getInspection(widget.inspectionId);
+      await _refreshLocalAnswers(item);
+      if (!mounted) return;
+      setState(() => _inspection = item);
+    } catch (_) {
+      // Локальной записи ещё нет — ничего не меняем.
+    }
+  }
+
+  Future<void> _refreshLocalAnswers(Inspection inspection) async {
+    final map = <String, List<LocalAnswer>>{};
+    for (final cl in inspection.checklists) {
+      map[cl.id] = await _db.answersOfChecklist(cl.id);
+    }
+    _localAnswers = map;
   }
 
   Future<void> _load() async {
@@ -36,7 +68,8 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen> {
       _error = null;
     });
     try {
-      final item = await _repo.getInspection(widget.inspectionId, forceRefresh: true);
+      final item = await _repo.getInspection(widget.inspectionId);
+      await _refreshLocalAnswers(item);
       if (!mounted) return;
       setState(() {
         _inspection = item;
@@ -53,18 +86,75 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen> {
 
   Future<void> _changeStatus({required bool start}) async {
     setState(() => _busy = true);
+    final services = AppServices.instance;
+    final sync = services.syncService;
     try {
-      final updated = start
-          ? await _repo.startInspection(widget.inspectionId)
-          : await _repo.completeInspection(widget.inspectionId);
+      final now = DateTime.now();
+      // Сначала фиксируем действие локально: даже без сети инспекция
+      // меняет статус и действие попадёт в отложенную синхронизацию.
+      await _db.updateInspectionStatusLocal(
+        widget.inspectionId,
+        start ? 'in_progress' : 'completed',
+        startedAt: start ? now : null,
+        completedAt: start ? null : now,
+      );
+      await sync.enqueueInspectionAction(
+        widget.inspectionId,
+        start ? 'start' : 'complete',
+      );
+
+      // Явная синхронизация: создание → start → ответы → фото → complete.
+      await sync.requestSync();
+
+      final online = services.connectivity.online;
+      final pendingActions = await _db.pendingQueueByType('inspection');
+      final failed = await _db.failedQueue();
+      final actionFailed = failed.any((q) =>
+          q.entityType == 'inspection' &&
+          q.entityId.startsWith(widget.inspectionId));
+
+      Inspection? updated;
+      try {
+        updated = await _repo.getInspection(widget.inspectionId);
+      } catch (_) {
+        updated = _inspection;
+      }
+      if (updated != null) {
+        await _refreshLocalAnswers(updated);
+      }
       if (!mounted) return;
       setState(() {
-        _inspection = updated;
+        _inspection = updated ?? _inspection;
         _busy = false;
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(start ? 'Инспекция начата' : 'Инспекция завершена')),
-      );
+
+      if (actionFailed) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              sync.lastError ??
+                  (start
+                      ? 'Не удалось начать инспекцию'
+                      : 'Не удалось завершить инспекцию'),
+            ),
+          ),
+        );
+      } else if (!online || pendingActions.isNotEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              start
+                  ? 'Инспекция начата локально. Синхронизация выполнится при появлении связи'
+                  : 'Инспекция завершена локально. Синхронизация выполнится при появлении связи',
+            ),
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+              content: Text(start ? 'Инспекция начата' : 'Инспекция завершена')),
+        );
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() => _busy = false);
@@ -93,9 +183,17 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen> {
               : item == null
                   ? const Center(child: Text('Нет данных'))
                   : RefreshIndicator(
-                      onRefresh: _load,
+                      onRefresh: () async {
+                        await AppServices.instance.syncService.requestSync();
+                        if (mounted) await _load();
+                      },
                       child: ListView(
-                        padding: const EdgeInsets.all(16),
+                        padding: EdgeInsets.fromLTRB(
+                          16,
+                          16,
+                          16,
+                          16 + MediaQuery.viewPaddingOf(context).bottom,
+                        ),
                         children: [
                           _infoCard(context, item),
                           const SizedBox(height: 16),
@@ -138,7 +236,7 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen> {
                                           cl.checklistTypeCode),
                                 ),
                                 subtitle: Text(
-                                    'Отвечено: ${cl.answers.length}'),
+                                    'Отвечено: ${_answeredCount(cl)}'),
                                 trailing: const Icon(Icons.chevron_right),
                                 onTap: () => context.push(
                                   '/checklists/${item.id}/${cl.id}',
@@ -152,8 +250,49 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen> {
     );
   }
 
+  /// Количество отвеченных пунктов чек-листа с учётом локальных,
+  /// ещё не отправленных на сервер ответов (офлайн-первый режим).
+  int _answeredCount(InspectionChecklist cl) {
+    final local = _localAnswers[cl.id];
+    final localCount = local?.length ?? 0;
+    return localCount > cl.answers.length ? localCount : cl.answers.length;
+  }
+
+  /// Статусы ответов чек-листа: локальная БД приоритетнее серверного снимка.
+  (int pass, int fail, int answered) _answerStats(InspectionChecklist cl) {
+    final local = _localAnswers[cl.id];
+    if (local != null && local.isNotEmpty) {
+      final pass = local.where((a) => a.status == 'pass').length;
+      final fail = local.where((a) => a.status == 'fail').length;
+      return (pass, fail, local.length);
+    }
+    final pass = cl.answers.where((a) => a.status == 'pass').length;
+    final fail = cl.answers.where((a) => a.status == 'fail').length;
+    return (pass, fail, cl.answers.length);
+  }
+
+  (int pass, int fail, int answered) _inspectionStats(Inspection item) {
+    var pass = 0;
+    var fail = 0;
+    var answered = 0;
+    for (final cl in item.checklists) {
+      final s = _answerStats(cl);
+      pass += s.$1;
+      fail += s.$2;
+      answered += s.$3;
+    }
+    return (pass, fail, answered);
+  }
+
   Widget _infoCard(BuildContext context, Inspection item) {
     final theme = Theme.of(context);
+    final stats = _inspectionStats(item);
+    final hasLocalOrServerAnswers = stats.$3 > 0;
+    final score = hasLocalOrServerAnswers
+        ? calculateScore(stats.$1, stats.$2)
+        : item.score;
+    final violations =
+        hasLocalOrServerAnswers ? stats.$2 : item.violationsCount;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -163,9 +302,19 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen> {
             Row(
               children: [
                 _chip(context, AppConstants.statusLabel(item.status)),
+                if (item.isLocalOnly) ...[
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      'Ожидает синхронизации',
+                      style: theme.textTheme.labelMedium
+                          ?.copyWith(color: theme.colorScheme.tertiary),
+                    ),
+                  ),
+                ],
                 const Spacer(),
-                if (item.score != null)
-                  Text('Оценка: ${item.score}%',
+                if (score != null)
+                  Text('Оценка: $score%',
                       style: theme.textTheme.titleMedium),
               ],
             ),
@@ -174,9 +323,9 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen> {
               _row(Icons.place_outlined, 'Место работ', item.workplace!),
             _row(Icons.category_outlined, 'Типы чек-листов',
                 item.checklistTypes.map(AppConstants.checklistTypeLabel).join(', ')),
-            if (item.violationsCount != null)
+            if (violations != null)
               _row(Icons.warning_amber_outlined, 'Нарушений',
-                  '${item.violationsCount}'),
+                  '$violations'),
           ],
         ),
       ),

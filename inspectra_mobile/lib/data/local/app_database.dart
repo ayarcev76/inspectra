@@ -6,10 +6,14 @@ import 'package:drift/native.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../models/answer.dart';
+import '../models/checklist_question.dart';
 import '../models/checklist_type.dart';
 import '../models/inspection.dart';
 import '../models/organization.dart';
+import '../models/template.dart';
 import 'tables.dart';
+import 'template_questions.dart';
 
 part 'app_database.g.dart';
 
@@ -31,6 +35,15 @@ part 'app_database.g.dart';
     CachedQuestions,
     LocalAnswers,
     LocalPhotos,
+    CachedTemplates,
+    CachedTemplateSections,
+    CachedTemplateItems,
+    CachedTemplateItemFlags,
+    CachedTemplateItemRefs,
+    CachedTemplateItemEstimates,
+    CachedPhotos,
+    LocalIdMap,
+    SyncMeta,
     SyncQueue,
   ],
 )
@@ -44,7 +57,7 @@ class AppDatabase extends _$AppDatabase {
   String currentUserId = '';
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -60,6 +73,22 @@ class AppDatabase extends _$AppDatabase {
             await m.addColumn(localAnswers, localAnswers.serverUpdatedAt);
             await m.addColumn(localPhotos, localPhotos.userId);
             await m.addColumn(syncQueue, syncQueue.userId);
+          }
+          if (from < 3) {
+            await m.addColumn(cachedInspections, cachedInspections.serverUpdatedAt);
+            await m.addColumn(cachedInspections, cachedInspections.isDeleted);
+            await m.addColumn(cachedChecklists, cachedChecklists.templateId);
+            await m.addColumn(cachedChecklists, cachedChecklists.serverUpdatedAt);
+            await m.addColumn(cachedChecklists, cachedChecklists.isDeleted);
+            await m.createTable(cachedTemplates);
+            await m.createTable(cachedTemplateSections);
+            await m.createTable(cachedTemplateItems);
+            await m.createTable(cachedTemplateItemFlags);
+            await m.createTable(cachedTemplateItemRefs);
+            await m.createTable(cachedTemplateItemEstimates);
+            await m.createTable(cachedPhotos);
+            await m.createTable(localIdMap);
+            await m.createTable(syncMeta);
           }
         },
       );
@@ -86,12 +115,14 @@ class AppDatabase extends _$AppDatabase {
           ..where((t) => t.userId.equals(userId)))
         .get();
     for (final photo in photos) {
-      try {
-        final file = File(photo.localPath);
-        if (file.existsSync()) file.deleteSync();
-      } catch (_) {
-        // Файл мог быть уже удалён.
-      }
+      _deleteFile(photo.localPath);
+    }
+    final cached = await (select(cachedPhotos)
+          ..where((t) => t.userId.equals(userId)))
+        .get();
+    for (final photo in cached) {
+      if (photo.localPath != null) _deleteFile(photo.localPath!);
+      if (photo.thumbnailPath != null) _deleteFile(photo.thumbnailPath!);
     }
     await transaction(() async {
       await (delete(localPhotos)..where((t) => t.userId.equals(userId))).go();
@@ -103,8 +134,45 @@ class AppDatabase extends _$AppDatabase {
           .go();
       await (delete(cachedInspections)..where((t) => t.userId.equals(userId)))
           .go();
+      await (delete(cachedPhotos)..where((t) => t.userId.equals(userId))).go();
+      await (delete(localIdMap)..where((t) => t.userId.equals(userId))).go();
+      await (delete(syncMeta)..where((t) => t.userId.equals(userId))).go();
+      await (delete(cachedTemplateItemFlags)
+            ..where((t) => t.userId.equals(userId)))
+          .go();
+      await (delete(cachedTemplateItemRefs)
+            ..where((t) => t.userId.equals(userId)))
+          .go();
+      await (delete(cachedTemplateItemEstimates)
+            ..where((t) => t.userId.equals(userId)))
+          .go();
+      await (delete(cachedTemplateItems)
+            ..where((t) => t.userId.equals(userId)))
+          .go();
+      await (delete(cachedTemplateSections)
+            ..where((t) => t.userId.equals(userId)))
+          .go();
+      await (delete(cachedTemplates)
+            ..where((t) => t.userId.equals(userId)))
+          .go();
+      // Справочники общие для устройства — при смене пользователя их
+      // необходимо очистить, чтобы не показывать чужие scope-данные.
+      await delete(cachedOrganizations).go();
+      await delete(cachedEnterprises).go();
+      await delete(cachedDepartments).go();
+      await delete(cachedChecklistTypes).go();
     });
     if (currentUserId == userId) currentUserId = '';
+  }
+
+  void _deleteFile(String path) {
+    if (path.isEmpty) return;
+    try {
+      final file = File(path);
+      if (file.existsSync()) file.deleteSync();
+    } catch (_) {
+      // Файл мог быть уже удалён.
+    }
   }
 
   Future<void> clearCurrentUser() async {
@@ -195,6 +263,13 @@ class AppDatabase extends _$AppDatabase {
     });
   }
 
+  Future<void> clearReferenceData() async {
+    await delete(cachedOrganizations).go();
+    await delete(cachedEnterprises).go();
+    await delete(cachedDepartments).go();
+    await delete(cachedChecklistTypes).go();
+  }
+
   Future<List<CachedEnterprise>> allEnterprises() =>
       (select(cachedEnterprises)..orderBy([(t) => OrderingTerm.asc(t.name)]))
           .get();
@@ -213,6 +288,7 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> upsertInspection(Inspection inspection,
       {String syncState = 'synced'}) async {
+    final serverUpdatedAt = inspection.updatedAt;
     await into(cachedInspections).insert(
       CachedInspectionsCompanion.insert(
         id: inspection.id,
@@ -231,7 +307,9 @@ class AppDatabase extends _$AppDatabase {
         completedAt: Value(inspection.completedAt),
         createdAt: Value(inspection.createdAt),
         syncState: Value(syncState),
-        updatedAt: DateTime.now(),
+        serverUpdatedAt: Value(serverUpdatedAt),
+        isDeleted: const Value(false),
+        updatedAt: inspection.updatedAt ?? DateTime.now(),
       ),
       mode: InsertMode.insertOrReplace,
     );
@@ -242,32 +320,65 @@ class AppDatabase extends _$AppDatabase {
           id: cl.id,
           userId: Value(currentUserId),
           inspectionId: cl.inspectionId,
+          templateId: Value(cl.checklistId),
           checklistTypeCode: cl.checklistTypeCode,
           checklistName: Value(cl.checklistName),
           status: Value(cl.status),
-          updatedAt: DateTime.now(),
+          serverUpdatedAt: Value(serverUpdatedAt),
+          isDeleted: const Value(false),
+          updatedAt: inspection.updatedAt ?? DateTime.now(),
         ),
         mode: InsertMode.insertOrReplace,
       );
     }
   }
 
+  /// Локально сменить статус инспекции (оптимистично, до синхронизации).
+  Future<void> updateInspectionStatusLocal(
+    String id,
+    String status, {
+    DateTime? startedAt,
+    DateTime? completedAt,
+  }) async {
+    await (update(cachedInspections)
+          ..where((t) => t.id.equals(id) & t.userId.equals(currentUserId)))
+        .write(
+      CachedInspectionsCompanion(
+        status: Value(status),
+        startedAt:
+            startedAt == null ? const Value.absent() : Value(startedAt),
+        completedAt:
+            completedAt == null ? const Value.absent() : Value(completedAt),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+    await (update(cachedChecklists)
+          ..where(
+              (t) => t.inspectionId.equals(id) & t.userId.equals(currentUserId)))
+        .write(CachedChecklistsCompanion(status: Value(status)));
+  }
+
   Future<List<CachedInspection>> allInspections() =>
       (select(cachedInspections)
-            ..where((t) => t.userId.equals(currentUserId))
+            ..where((t) =>
+                t.userId.equals(currentUserId) & t.isDeleted.equals(false))
             ..orderBy([(t) => OrderingTerm.desc(t.updatedAt)]))
           .get();
 
   Future<CachedInspection?> getInspection(String id) =>
       (select(cachedInspections)
-            ..where((t) => t.id.equals(id) & t.userId.equals(currentUserId)))
+            ..where((t) =>
+                t.id.equals(id) &
+                t.userId.equals(currentUserId) &
+                t.isDeleted.equals(false)))
           .getSingleOrNull();
 
   Future<List<CachedChecklist>> checklistsOf(String inspectionId) =>
       (select(cachedChecklists)
             ..where((t) =>
                 t.inspectionId.equals(inspectionId) &
-                t.userId.equals(currentUserId)))
+                t.userId.equals(currentUserId) &
+                t.isDeleted.equals(false)))
           .get();
 
   Future<void> cacheQuestions(String checklistId, String payloadJson) async {
@@ -353,6 +464,16 @@ class AppDatabase extends _$AppDatabase {
                 t.localId.equals(localId) & t.userId.equals(currentUserId)))
           .getSingleOrNull();
 
+  Future<LocalAnswer?> getAnswerByServerId(String serverAnswerId) async {
+    final rows = await (select(localAnswers)
+          ..where((t) =>
+              t.userId.equals(currentUserId) &
+              t.serverAnswerId.equals(serverAnswerId))
+          ..limit(1))
+        .get();
+    return rows.isEmpty ? null : rows.first;
+  }
+
   Future<LocalAnswer?> getAnswerForItem(
           String inspectionChecklistId, String checklistItemId) =>
       (select(localAnswers)
@@ -369,14 +490,23 @@ class AppDatabase extends _$AppDatabase {
               t.userId.equals(currentUserId)))
         .get();
     for (final photo in photos) {
-      try {
-        final file = File(photo.localPath);
-        if (file.existsSync()) file.deleteSync();
-      } catch (_) {
-        // Файл мог быть уже удалён.
-      }
+      _deleteFile(photo.localPath);
+    }
+    final cached = await (select(cachedPhotos)
+          ..where((t) =>
+              t.answerLocalId.equals(localId) &
+              t.userId.equals(currentUserId)))
+        .get();
+    for (final photo in cached) {
+      if (photo.localPath != null) _deleteFile(photo.localPath!);
+      if (photo.thumbnailPath != null) _deleteFile(photo.thumbnailPath!);
     }
     await (delete(localPhotos)
+          ..where((t) =>
+              t.answerLocalId.equals(localId) &
+              t.userId.equals(currentUserId)))
+        .go();
+    await (delete(cachedPhotos)
           ..where((t) =>
               t.answerLocalId.equals(localId) &
               t.userId.equals(currentUserId)))
@@ -511,6 +641,819 @@ class AppDatabase extends _$AppDatabase {
                 t.localId.equals(localId) & t.userId.equals(currentUserId)))
           .go();
 
+  // ── Шаблоны чек-листов ─────────────────────────────────────────────
+
+  Future<void> _deleteTemplateChildren(String templateId) async {
+    final items = await (select(cachedTemplateItems)
+          ..where((t) =>
+              t.templateId.equals(templateId) &
+              t.userId.equals(currentUserId)))
+        .get();
+    final itemIds = items.map((e) => e.id).toList();
+    if (itemIds.isNotEmpty) {
+      await (delete(cachedTemplateItemFlags)
+            ..where((t) =>
+                t.userId.equals(currentUserId) & t.itemId.isIn(itemIds)))
+          .go();
+      await (delete(cachedTemplateItemRefs)
+            ..where((t) =>
+                t.userId.equals(currentUserId) & t.itemId.isIn(itemIds)))
+          .go();
+      await (delete(cachedTemplateItemEstimates)
+            ..where((t) =>
+                t.userId.equals(currentUserId) & t.itemId.isIn(itemIds)))
+          .go();
+    }
+    await (delete(cachedTemplateItems)
+          ..where((t) =>
+              t.templateId.equals(templateId) &
+              t.userId.equals(currentUserId)))
+        .go();
+    await (delete(cachedTemplateSections)
+          ..where((t) =>
+              t.templateId.equals(templateId) &
+              t.userId.equals(currentUserId)))
+        .go();
+  }
+
+  Future<void> deleteTemplate(String id) async {
+    await _deleteTemplateChildren(id);
+    await (delete(cachedTemplates)
+          ..where((t) => t.id.equals(id) & t.userId.equals(currentUserId)))
+        .go();
+  }
+
+  Future<void> clearTemplates() async {
+    await (delete(cachedTemplateItemFlags)
+          ..where((t) => t.userId.equals(currentUserId)))
+        .go();
+    await (delete(cachedTemplateItemRefs)
+          ..where((t) => t.userId.equals(currentUserId)))
+        .go();
+    await (delete(cachedTemplateItemEstimates)
+          ..where((t) => t.userId.equals(currentUserId)))
+        .go();
+    await (delete(cachedTemplateItems)
+          ..where((t) => t.userId.equals(currentUserId)))
+        .go();
+    await (delete(cachedTemplateSections)
+          ..where((t) => t.userId.equals(currentUserId)))
+        .go();
+    await (delete(cachedTemplates)
+          ..where((t) => t.userId.equals(currentUserId)))
+        .go();
+  }
+
+  Future<void> _insertTemplate(ChecklistTemplate t) async {
+    final now = DateTime.now();
+    await into(cachedTemplates).insert(
+      CachedTemplatesCompanion.insert(
+        id: t.id,
+        userId: Value(currentUserId),
+        name: t.name,
+        typeCode: t.typeCode,
+        version: Value(t.version),
+        isActive: Value(t.isActive),
+        enterpriseId: Value(t.enterpriseId),
+        serverUpdatedAt: Value(t.serverUpdatedAt),
+        cachedAt: now,
+      ),
+      mode: InsertMode.insertOrReplace,
+    );
+    for (final section in t.sections) {
+      await into(cachedTemplateSections).insert(
+        CachedTemplateSectionsCompanion.insert(
+          id: section.id,
+          userId: Value(currentUserId),
+          templateId: t.id,
+          name: section.name,
+          orderIndex: Value(section.orderIndex),
+          description: Value(section.description),
+        ),
+        mode: InsertMode.insertOrReplace,
+      );
+      for (final item in section.items) {
+        await into(cachedTemplateItems).insert(
+          CachedTemplateItemsCompanion.insert(
+            id: item.id,
+            userId: Value(currentUserId),
+            templateId: t.id,
+            sectionId: section.id,
+            question: item.question,
+            orderIndex: Value(item.orderIndex),
+            category: Value(item.category),
+          ),
+          mode: InsertMode.insertOrReplace,
+        );
+        final flags = item.flags;
+        if (flags != null) {
+          await into(cachedTemplateItemFlags).insert(
+            CachedTemplateItemFlagsCompanion.insert(
+              itemId: item.id,
+              userId: Value(currentUserId),
+              stopWork: Value(flags.stopWork),
+              grossViolation: Value(flags.grossViolation),
+              safetyRuleId: Value(flags.safetyRuleId),
+              photoRequiredYes: Value(flags.photoRequiredYes),
+              photoRequiredNo: Value(flags.photoRequiredNo),
+              allowNa: Value(flags.allowNa),
+            ),
+            mode: InsertMode.insertOrReplace,
+          );
+        }
+        for (final ref in item.normativeRefs) {
+          await into(cachedTemplateItemRefs).insert(
+            CachedTemplateItemRefsCompanion.insert(
+              id: ref.id,
+              userId: Value(currentUserId),
+              itemId: item.id,
+              normativeDoc: Value(ref.normativeDoc),
+              normativeClause: Value(ref.normativeClause),
+              normativeText: Value(ref.normativeText),
+            ),
+            mode: InsertMode.insertOrReplace,
+          );
+        }
+        final te = item.timeEstimate;
+        if (te != null) {
+          await into(cachedTemplateItemEstimates).insert(
+            CachedTemplateItemEstimatesCompanion.insert(
+              itemId: item.id,
+              userId: Value(currentUserId),
+              estimatedSeconds: Value(te.estimatedSeconds ?? 15),
+              weight: Value(te.weight ?? 1.0),
+            ),
+            mode: InsertMode.insertOrReplace,
+          );
+        }
+      }
+    }
+  }
+
+  Future<void> upsertTemplate(ChecklistTemplate t) async {
+    await _deleteTemplateChildren(t.id);
+    await _insertTemplate(t);
+  }
+
+  Future<void> upsertTemplates(List<ChecklistTemplate> templates) async {
+    for (final t in templates) {
+      await upsertTemplate(t);
+    }
+  }
+
+  Future<void> replaceTemplates(List<ChecklistTemplate> templates) async {
+    await clearTemplates();
+    for (final t in templates) {
+      await _insertTemplate(t);
+    }
+  }
+
+  Future<ChecklistTemplate> _buildTemplate(CachedTemplate t) async {
+    final sections = await (select(cachedTemplateSections)
+          ..where((s) =>
+              s.templateId.equals(t.id) &
+              s.userId.equals(currentUserId))
+          ..orderBy([(s) => OrderingTerm.asc(s.orderIndex)]))
+        .get();
+    final items = await (select(cachedTemplateItems)
+          ..where((i) =>
+              i.templateId.equals(t.id) &
+              i.userId.equals(currentUserId))
+          ..orderBy([(i) => OrderingTerm.asc(i.orderIndex)]))
+        .get();
+    final itemIds = items.map((e) => e.id).toList();
+    final flags = itemIds.isEmpty
+        ? <CachedTemplateItemFlag>[]
+        : await (select(cachedTemplateItemFlags)
+              ..where((f) =>
+                  f.userId.equals(currentUserId) & f.itemId.isIn(itemIds)))
+            .get();
+    final refs = itemIds.isEmpty
+        ? <CachedTemplateItemRef>[]
+        : await (select(cachedTemplateItemRefs)
+              ..where((r) =>
+                  r.userId.equals(currentUserId) & r.itemId.isIn(itemIds)))
+            .get();
+    final estimates = itemIds.isEmpty
+        ? <CachedTemplateItemEstimate>[]
+        : await (select(cachedTemplateItemEstimates)
+              ..where((e) =>
+                  e.userId.equals(currentUserId) & e.itemId.isIn(itemIds)))
+            .get();
+    final flagsByItem = {for (final f in flags) f.itemId: f};
+    final refsByItem = <String, List<NormativeRef>>{};
+    for (final r in refs) {
+      refsByItem.putIfAbsent(r.itemId, () => []).add(NormativeRef(
+            id: r.id,
+            normativeDoc: r.normativeDoc,
+            normativeClause: r.normativeClause,
+            normativeText: r.normativeText,
+          ));
+    }
+    final estimatesByItem = {for (final e in estimates) e.itemId: e};
+
+    TemplateItem toItem(CachedTemplateItem item) {
+      final f = flagsByItem[item.id];
+      final te = estimatesByItem[item.id];
+      return TemplateItem(
+        id: item.id,
+        question: item.question,
+        orderIndex: item.orderIndex,
+        category: item.category,
+        flags: f == null
+            ? null
+            : ItemFlags(
+                stopWork: f.stopWork,
+                grossViolation: f.grossViolation,
+                safetyRuleId: f.safetyRuleId,
+                photoRequiredYes: f.photoRequiredYes,
+                photoRequiredNo: f.photoRequiredNo,
+                allowNa: f.allowNa,
+              ),
+        normativeRefs: refsByItem[item.id] ?? const [],
+        timeEstimate: te == null
+            ? null
+            : TimeEstimate(
+                estimatedSeconds: te.estimatedSeconds,
+                weight: te.weight,
+              ),
+      );
+    }
+
+    final sectionModels = sections.map((s) {
+      final sectionItems = items
+          .where((i) => i.sectionId == s.id)
+          .map(toItem)
+          .toList();
+      return TemplateSection(
+        id: s.id,
+        name: s.name,
+        orderIndex: s.orderIndex,
+        description: s.description,
+        items: sectionItems,
+      );
+    }).toList();
+
+    return ChecklistTemplate(
+      id: t.id,
+      name: t.name,
+      typeCode: t.typeCode,
+      version: t.version,
+      isActive: t.isActive,
+      enterpriseId: t.enterpriseId,
+      serverUpdatedAt: t.serverUpdatedAt,
+      sections: sectionModels,
+    );
+  }
+
+  Future<ChecklistTemplate?> getTemplate(String id) async {
+    final rows = await (select(cachedTemplates)
+          ..where((t) => t.id.equals(id) & t.userId.equals(currentUserId)))
+        .get();
+    if (rows.isEmpty) return null;
+    return _buildTemplate(rows.first);
+  }
+
+  Future<List<ChecklistTemplate>> allTemplates() async {
+    final rows = await (select(cachedTemplates)
+          ..where((t) => t.userId.equals(currentUserId))
+          ..orderBy([
+            (t) => OrderingTerm.asc(t.name),
+            (t) => OrderingTerm.desc(t.version),
+          ]))
+        .get();
+    final result = <ChecklistTemplate>[];
+    for (final row in rows) {
+      result.add(await _buildTemplate(row));
+    }
+    return result;
+  }
+
+  Future<ChecklistTemplate?> findTemplateForChecklist({
+    String? templateId,
+    required String typeCode,
+  }) async {
+    if (templateId != null && templateId.isNotEmpty) {
+      final byId = await getTemplate(templateId);
+      if (byId != null) return byId;
+    }
+    final active = await (select(cachedTemplates)
+          ..where((t) =>
+              t.userId.equals(currentUserId) &
+              t.typeCode.equals(typeCode) &
+              t.isActive.equals(true))
+          ..orderBy([(t) => OrderingTerm.desc(t.version)])
+          ..limit(1))
+        .getSingleOrNull();
+    if (active != null) return _buildTemplate(active);
+    final any = await (select(cachedTemplates)
+          ..where((t) =>
+              t.userId.equals(currentUserId) & t.typeCode.equals(typeCode))
+          ..orderBy([(t) => OrderingTerm.desc(t.version)])
+          ..limit(1))
+        .getSingleOrNull();
+    if (any != null) return _buildTemplate(any);
+    return null;
+  }
+
+  // ── Кэш серверных фото ─────────────────────────────────────────────
+
+  Future<void> upsertCachedPhoto({
+    required String serverPhotoId,
+    required String answerId,
+    String? answerLocalId,
+    int? fileSize,
+    String? mimeType,
+    double? latitude,
+    double? longitude,
+    String? checksum,
+    DateTime? serverUpdatedAt,
+  }) async {
+    final existing = await (select(cachedPhotos)
+          ..where((t) =>
+              t.serverPhotoId.equals(serverPhotoId) &
+              t.userId.equals(currentUserId)))
+        .getSingleOrNull();
+    if (existing != null) {
+      await (update(cachedPhotos)
+            ..where((t) =>
+                t.serverPhotoId.equals(serverPhotoId) &
+                t.userId.equals(currentUserId)))
+          .write(CachedPhotosCompanion(
+        answerId: Value(answerId),
+        answerLocalId: answerLocalId == null
+            ? const Value.absent()
+            : Value(answerLocalId),
+        fileSize: Value(fileSize),
+        mimeType: Value(mimeType),
+        latitude: Value(latitude),
+        longitude: Value(longitude),
+        checksum: Value(checksum),
+        serverUpdatedAt: Value(serverUpdatedAt),
+        isDeleted: const Value(false),
+      ));
+    } else {
+      await into(cachedPhotos).insert(
+        CachedPhotosCompanion.insert(
+          serverPhotoId: serverPhotoId,
+          userId: Value(currentUserId),
+          answerId: answerId,
+          answerLocalId: Value(answerLocalId),
+          fileSize: Value(fileSize),
+          mimeType: Value(mimeType),
+          latitude: Value(latitude),
+          longitude: Value(longitude),
+          checksum: Value(checksum),
+          serverUpdatedAt: Value(serverUpdatedAt),
+        ),
+      );
+    }
+  }
+
+  Future<CachedPhoto?> getCachedPhoto(String serverPhotoId) =>
+      (select(cachedPhotos)
+            ..where((t) =>
+                t.serverPhotoId.equals(serverPhotoId) &
+                t.userId.equals(currentUserId)))
+          .getSingleOrNull();
+
+  Future<List<CachedPhoto>> cachedPhotosForAnswer({
+    String? answerId,
+    String? answerLocalId,
+  }) async {
+    final rows = await (select(cachedPhotos)
+          ..where((t) =>
+              t.userId.equals(currentUserId) & t.isDeleted.equals(false)))
+        .get();
+    return rows.where((p) {
+      if (answerId != null &&
+          answerId.isNotEmpty &&
+          p.answerId == answerId) {
+        return true;
+      }
+      if (answerLocalId != null &&
+          answerLocalId.isNotEmpty &&
+          p.answerLocalId == answerLocalId) {
+        return true;
+      }
+      return false;
+    }).toList();
+  }
+
+  Future<List<CachedPhoto>> allCachedPhotos() =>
+      (select(cachedPhotos)
+            ..where((t) =>
+                t.userId.equals(currentUserId) & t.isDeleted.equals(false)))
+          .get();
+
+  Future<void> setCachedPhotoLocalPath(
+    String serverPhotoId,
+    String localPath, {
+    String? thumbnailPath,
+  }) async {
+    await (update(cachedPhotos)
+          ..where((t) =>
+              t.serverPhotoId.equals(serverPhotoId) &
+              t.userId.equals(currentUserId)))
+        .write(CachedPhotosCompanion(
+      localPath: Value(localPath),
+      thumbnailPath: Value(thumbnailPath ?? localPath),
+      downloadedAt: Value(DateTime.now()),
+    ));
+  }
+
+  Future<void> deleteCachedPhoto(String serverPhotoId) async {
+    final cached = await getCachedPhoto(serverPhotoId);
+    if (cached != null) {
+      if (cached.localPath != null) _deleteFile(cached.localPath!);
+      if (cached.thumbnailPath != null) _deleteFile(cached.thumbnailPath!);
+      await (delete(cachedPhotos)
+            ..where((t) =>
+                t.serverPhotoId.equals(serverPhotoId) &
+                t.userId.equals(currentUserId)))
+          .go();
+    }
+    final locals = await (select(localPhotos)
+          ..where((t) =>
+              t.userId.equals(currentUserId) &
+              t.serverPhotoId.equals(serverPhotoId)))
+        .get();
+    for (final photo in locals) {
+      _deleteFile(photo.localPath);
+      await (delete(localPhotos)
+            ..where((t) =>
+                t.localId.equals(photo.localId) &
+                t.userId.equals(currentUserId)))
+          .go();
+    }
+  }
+
+  // ── Применение серверного состояния инспекции ──────────────────────
+
+  /// Применить инспекцию с сервера: обновить чек-листы, ответы (не затирая
+  /// локальные dirty-правки), метаданные фото и кэш вопросов.
+  Future<void> applyServerInspection(
+    Inspection inspection, {
+    bool fullSnapshot = false,
+  }) async {
+    await upsertInspection(inspection, syncState: 'synced');
+    final serverChecklistIds =
+        inspection.checklists.map((c) => c.id).toSet();
+    if (fullSnapshot) {
+      final localChecklists = await checklistsOf(inspection.id);
+      for (final cl in localChecklists) {
+        if (!serverChecklistIds.contains(cl.id)) {
+          await deleteChecklistCascade(cl.id);
+        }
+      }
+    }
+
+    for (final cl in inspection.checklists) {
+      final serverItemIds = <String>{};
+      final serverAnswersMap = <String, InspectionItemAnswer>{};
+      for (final ans in cl.answers) {
+        serverAnswersMap[ans.checklistItemId] = ans;
+        final fallbackLocalId = '${cl.id}:${ans.checklistItemId}';
+        final localId = (ans.clientAnswerId != null &&
+                ans.clientAnswerId!.isNotEmpty)
+            ? ans.clientAnswerId!
+            : fallbackLocalId;
+        final existing = await getAnswerByLocalId(localId) ??
+            await getAnswerForItem(cl.id, ans.checklistItemId);
+        final targetLocalId = existing?.localId ?? localId;
+        if (existing?.dirty == true) {
+          // Локальная неотправленная правка важнее снимка сервера.
+          serverItemIds.add(ans.checklistItemId);
+        } else {
+          await applyServerAnswer(
+            localId: targetLocalId,
+            inspectionChecklistId: cl.id,
+            checklistItemId: ans.checklistItemId,
+            status: ans.status,
+            naSubtype: ans.naSubtype,
+            comment: ans.comment,
+            serverAnswerId: ans.id,
+            serverUpdatedAt: ans.updatedAt,
+            serverAnsweredAt: ans.answeredAt?.toIso8601String(),
+          );
+          serverItemIds.add(ans.checklistItemId);
+        }
+        for (final photo in ans.photos) {
+          await upsertCachedPhoto(
+            serverPhotoId: photo.id,
+            answerId: ans.id,
+            answerLocalId: targetLocalId,
+            fileSize: photo.fileSize,
+            mimeType: photo.mimeType,
+            latitude: photo.latitude,
+            longitude: photo.longitude,
+            checksum: photo.checksum,
+            serverUpdatedAt: photo.updatedAt,
+          );
+        }
+      }
+      if (fullSnapshot) {
+        final locals = await answersOfChecklist(cl.id);
+        for (final local in locals) {
+          if (!local.dirty &&
+              !serverItemIds.contains(local.checklistItemId)) {
+            await deleteLocalAnswer(local.localId);
+          }
+        }
+      }
+      final template = await findTemplateForChecklist(
+        templateId: cl.checklistId,
+        typeCode: cl.checklistTypeCode,
+      );
+      if (template != null) {
+        final questions = buildQuestionsFromTemplate(
+          template: template,
+          checklistId: cl.id,
+          checklistName: cl.checklistName ?? template.name,
+          checklistTypeCode: cl.checklistTypeCode,
+          serverAnswers: serverAnswersMap,
+        );
+        await cacheQuestions(
+          cl.id,
+          jsonEncode(checklistQuestionsToJson(questions)),
+        );
+      }
+    }
+  }
+
+  Future<void> deleteChecklistCascade(String checklistId) async {
+    final answers = await (select(localAnswers)
+          ..where((t) =>
+              t.inspectionChecklistId.equals(checklistId) &
+              t.userId.equals(currentUserId)))
+        .get();
+    for (final a in answers) {
+      await deleteLocalAnswer(a.localId);
+      await markQueueDoneByEntity('answer', a.localId);
+    }
+    await (delete(cachedQuestions)
+          ..where((t) =>
+              t.checklistId.equals(checklistId) &
+              t.userId.equals(currentUserId)))
+        .go();
+    await (delete(cachedChecklists)
+          ..where((t) =>
+              t.id.equals(checklistId) & t.userId.equals(currentUserId)))
+        .go();
+  }
+
+  Future<void> deleteInspectionCascade(String inspectionId) async {
+    final checklists = await checklistsOf(inspectionId);
+    for (final cl in checklists) {
+      final answers = await (select(localAnswers)
+            ..where((t) =>
+                t.inspectionChecklistId.equals(cl.id) &
+                t.userId.equals(currentUserId)))
+          .get();
+      for (final a in answers) {
+        await deleteLocalAnswer(a.localId);
+        await markQueueDoneByEntity('answer', a.localId);
+      }
+      await (delete(cachedQuestions)
+            ..where((t) =>
+                t.checklistId.equals(cl.id) &
+                t.userId.equals(currentUserId)))
+          .go();
+      await (delete(cachedChecklists)
+            ..where((t) =>
+                t.id.equals(cl.id) & t.userId.equals(currentUserId)))
+          .go();
+    }
+    final queueItems = await (select(syncQueue)
+          ..where((t) =>
+              t.userId.equals(currentUserId) &
+              t.entityType.equals('inspection')))
+        .get();
+    for (final q in queueItems) {
+      if (q.entityId == inspectionId ||
+          q.entityId.startsWith('$inspectionId:') ||
+          q.payloadJson.contains(inspectionId)) {
+        await markQueueDone(q.id);
+      }
+    }
+    await (delete(cachedInspections)
+          ..where((t) =>
+              t.id.equals(inspectionId) & t.userId.equals(currentUserId)))
+        .go();
+  }
+
+  Future<void> deleteAnswerByTombstone({
+    String? serverAnswerId,
+    String? checklistId,
+    String? checklistItemId,
+    String? clientAnswerId,
+  }) async {
+    LocalAnswer? target;
+    if (clientAnswerId != null && clientAnswerId.isNotEmpty) {
+      target = await getAnswerByLocalId(clientAnswerId);
+    }
+    if (target == null &&
+        checklistId != null &&
+        checklistId.isNotEmpty &&
+        checklistItemId != null &&
+        checklistItemId.isNotEmpty) {
+      target = await getAnswerForItem(checklistId, checklistItemId);
+    }
+    if (target == null &&
+        serverAnswerId != null &&
+        serverAnswerId.isNotEmpty) {
+      final rows = await (select(localAnswers)
+            ..where((t) =>
+                t.userId.equals(currentUserId) &
+                t.serverAnswerId.equals(serverAnswerId)))
+          .get();
+      if (rows.isNotEmpty) target = rows.first;
+    }
+    if (target != null) {
+      await deleteLocalAnswer(target.localId);
+      await markQueueDoneByEntity('answer', target.localId);
+    }
+  }
+
+  // ── Маппинг локальных ID и метаданные синхронизации ─────────────────
+
+  Future<void> saveLocalIdMapping({
+    required String localId,
+    required String entityType,
+    required String serverId,
+  }) async {
+    await into(localIdMap).insert(
+      LocalIdMapCompanion.insert(
+        localId: localId,
+        userId: Value(currentUserId),
+        entityType: entityType,
+        serverId: serverId,
+        updatedAt: DateTime.now().toUtc(),
+      ),
+      mode: InsertMode.insertOrReplace,
+    );
+  }
+
+  Future<String?> lookupServerId(String localId) async {
+    final row = await (select(localIdMap)
+          ..where((t) =>
+              t.localId.equals(localId) & t.userId.equals(currentUserId)))
+        .getSingleOrNull();
+    return row?.serverId;
+  }
+
+  /// Переназначить локальные временные ID инспекции/чек-листов на серверные.
+  Future<void> remapInspectionIds({
+    required String oldInspectionId,
+    required String newInspectionId,
+    required Map<String, String> checklistIdMap,
+  }) async {
+    if (oldInspectionId == newInspectionId && checklistIdMap.values.isEmpty) {
+      return;
+    }
+    await saveLocalIdMapping(
+      localId: oldInspectionId,
+      entityType: 'inspection',
+      serverId: newInspectionId,
+    );
+    if (oldInspectionId != newInspectionId) {
+      final existing = await getInspection(oldInspectionId);
+      if (existing != null) {
+        await into(cachedInspections).insert(
+          CachedInspectionsCompanion(
+            id: Value(newInspectionId),
+            userId: Value(currentUserId),
+            inspectionNo: Value(existing.inspectionNo),
+            enterpriseId: Value(existing.enterpriseId),
+            departmentId: Value(existing.departmentId),
+            primaryInspectorId: Value(existing.primaryInspectorId),
+            status: Value(existing.status),
+            checklistTypesJson: Value(existing.checklistTypesJson),
+            workplace: Value(existing.workplace),
+            source: Value(existing.source),
+            score: Value(existing.score),
+            violationsCount: Value(existing.violationsCount),
+            startedAt: Value(existing.startedAt),
+            completedAt: Value(existing.completedAt),
+            createdAt: Value(existing.createdAt),
+            syncState: Value(existing.syncState),
+            serverUpdatedAt: Value(existing.serverUpdatedAt),
+            isDeleted: Value(existing.isDeleted),
+            updatedAt: Value(existing.updatedAt),
+          ),
+          mode: InsertMode.insertOrReplace,
+        );
+        await (delete(cachedInspections)
+              ..where((t) =>
+                  t.id.equals(oldInspectionId) &
+                  t.userId.equals(currentUserId)))
+            .go();
+      }
+      await (update(cachedChecklists)
+            ..where((t) =>
+                t.inspectionId.equals(oldInspectionId) &
+                t.userId.equals(currentUserId)))
+          .write(CachedChecklistsCompanion(
+        inspectionId: Value(newInspectionId),
+      ));
+      // Обновляем очередь статусов и payload'ов инспекции.
+      final queueItems = await (select(syncQueue)
+            ..where((t) =>
+                t.userId.equals(currentUserId) &
+                t.entityType.equals('inspection')))
+          .get();
+      for (final q in queueItems) {
+        var entityId = q.entityId;
+        var payload = q.payloadJson;
+        if (entityId == oldInspectionId ||
+            entityId.startsWith('$oldInspectionId:')) {
+          entityId = entityId.replaceFirst(oldInspectionId, newInspectionId);
+        }
+        if (payload.contains(oldInspectionId)) {
+          payload = payload.replaceAll(oldInspectionId, newInspectionId);
+        }
+        if (entityId != q.entityId || payload != q.payloadJson) {
+          await (update(syncQueue)..where((t) => t.id.equals(q.id)))
+              .write(SyncQueueCompanion(
+            entityId: Value(entityId),
+            payloadJson: Value(payload),
+          ));
+        }
+      }
+    }
+    for (final entry in checklistIdMap.entries) {
+      final oldId = entry.key;
+      final newId = entry.value;
+      if (oldId == newId) continue;
+      await saveLocalIdMapping(
+        localId: oldId,
+        entityType: 'checklist',
+        serverId: newId,
+      );
+      await (update(cachedChecklists)
+            ..where((t) =>
+                t.id.equals(oldId) & t.userId.equals(currentUserId)))
+          .write(CachedChecklistsCompanion(id: Value(newId)));
+      await (update(cachedQuestions)
+            ..where((t) =>
+                t.checklistId.equals(oldId) &
+                t.userId.equals(currentUserId)))
+          .write(CachedQuestionsCompanion(checklistId: Value(newId)));
+      await (update(localAnswers)
+            ..where((t) =>
+                t.inspectionChecklistId.equals(oldId) &
+                t.userId.equals(currentUserId)))
+          .write(LocalAnswersCompanion(inspectionChecklistId: Value(newId)));
+    }
+  }
+
+  Future<SyncMetaData?> getSyncMeta([String? userId]) {
+    final uid = userId ?? currentUserId;
+    return (select(syncMeta)..where((t) => t.userId.equals(uid)))
+        .getSingleOrNull();
+  }
+
+  Future<void> setBootstrapMeta({
+    required String syncVersion,
+    String? serverTime,
+  }) async {
+    final now = DateTime.now();
+    await into(syncMeta).insert(
+      SyncMetaCompanion.insert(
+        userId: currentUserId,
+        lastSyncAt: Value(now),
+        lastServerVersion: Value(syncVersion),
+        serverTime: Value(serverTime),
+        bootstrapCompletedAt: Value(now),
+      ),
+      mode: InsertMode.insertOrReplace,
+    );
+  }
+
+  Future<void> setLastSyncMeta({
+    required String syncVersion,
+    String? serverTime,
+  }) async {
+    final existing = await getSyncMeta();
+    final now = DateTime.now();
+    await into(syncMeta).insert(
+      SyncMetaCompanion.insert(
+        userId: currentUserId,
+        lastSyncAt: Value(now),
+        lastServerVersion: Value(syncVersion),
+        serverTime: Value(serverTime),
+        bootstrapCompletedAt:
+            Value(existing?.bootstrapCompletedAt ?? now),
+      ),
+      mode: InsertMode.insertOrReplace,
+    );
+  }
+
+  Future<bool> isBootstrapped() async {
+    final meta = await getSyncMeta();
+    return meta?.bootstrapCompletedAt != null;
+  }
+
   // ── Очередь синхронизации ──────────────────────────────────────────
 
   Future<int> enqueue({
@@ -579,6 +1522,69 @@ class AppDatabase extends _$AppDatabase {
         entityType: 'photo',
         entityId: localId,
         operation: 'upload',
+      );
+
+  Future<int> enqueuePhotoDelete(String serverPhotoId) => enqueueReplace(
+        entityType: 'photo',
+        entityId: serverPhotoId,
+        operation: 'delete',
+        payloadJson: jsonEncode({'server_photo_id': serverPhotoId}),
+      );
+
+  /// Отметить, что пользователь запросил синхронизацию (кнопки создания,
+  /// начала или завершения инспекции). Маркер сохраняется в БД, чтобы
+  /// отложенная синхронизация выполнилась и после перезапуска приложения.
+  Future<int> enqueueSyncRequest() => enqueueReplace(
+        entityType: 'sync_request',
+        entityId: 'current',
+        operation: 'run',
+      );
+
+  Future<bool> hasPendingSyncRequest() async {
+    final row = await (select(syncQueue)
+          ..where((t) =>
+              t.userId.equals(currentUserId) &
+              t.entityType.equals('sync_request') &
+              t.status.equals('pending'))
+          ..limit(1))
+        .getSingleOrNull();
+    return row != null;
+  }
+
+  Future<void> markSyncRequestsDone() =>
+      (update(syncQueue)
+            ..where((t) =>
+                t.userId.equals(currentUserId) &
+                t.entityType.equals('sync_request')))
+          .write(const SyncQueueCompanion(status: Value('done')));
+
+  /// Есть ли незавершённые операции синхронизации (ответы, фото, статусы).
+  Future<bool> hasPendingWork() async {
+    final row = await (select(syncQueue)
+          ..where((t) =>
+              t.userId.equals(currentUserId) &
+              t.entityType.isNotValue('sync_request') &
+              t.status.equals('pending'))
+          ..limit(1))
+        .getSingleOrNull();
+    return row != null;
+  }
+
+  /// Снять backoff у отложенных операций — вызывается при появлении связи,
+  /// чтобы синхронизация выполнилась сразу, а не через таймер задержки.
+  Future<void> resetQueueForRetry() =>
+      (update(syncQueue)
+            ..where((t) =>
+                t.userId.equals(currentUserId) &
+                t.entityType.isNotValue('sync_request') &
+                (t.status.equals('pending') | t.status.equals('failed'))))
+          .write(
+        const SyncQueueCompanion(
+          status: Value('pending'),
+          retryCount: Value(0),
+          nextAttemptAt: Value<DateTime?>(null),
+          lastError: Value<String?>(null),
+        ),
       );
 
   Future<List<SyncQueueData>> pendingQueue({int limit = 100}) {

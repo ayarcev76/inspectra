@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import logging
 import uuid
+from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Response
@@ -21,6 +22,7 @@ from ...schemas.inspection import PhotoOut
 from ...services.media_service import (
     ALLOWED_IMAGE_MIME, MediaService, detect_image_mime, validate_image_bytes,
 )
+from ...services.tombstone_service import add_tombstone
 
 logger = logging.getLogger(__name__)
 
@@ -172,6 +174,9 @@ async def upload_photo(
         raise
 
     await db.refresh(photo)
+    inspection = await _get_inspection_for_answer(db, answer)
+    if inspection is not None:
+        inspection.updated_at = datetime.now(timezone.utc)
     return photo
 
 
@@ -302,7 +307,21 @@ async def delete_photo(
     await _ensure_photo_access(db, photo, user)
 
     file_url = photo.file_url
+    answer = await db.get(InspectionItemAnswer, photo.answer_id)
+    inspection = await _get_inspection_for_answer(db, answer) if answer else None
+    await add_tombstone(
+        db,
+        "photo",
+        str(photo.id),
+        inspection=inspection,
+        payload={
+            "answer_id": str(photo.answer_id),
+            "inspection_id": str(inspection.id) if inspection else None,
+        },
+    )
     await db.delete(photo)
+    if inspection is not None:
+        inspection.updated_at = datetime.now(timezone.utc)
     await db.flush()
 
     media_service = MediaService()

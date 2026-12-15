@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:geolocator/geolocator.dart';
 import 'package:image/image.dart' as img;
@@ -44,6 +46,9 @@ class PhotoService {
     );
     if (picked == null) return null;
 
+    // Геолокация не должна задерживать появление снимка: используем
+    // последнюю известную позицию, а актуальную запрашиваем с коротким
+    // таймаутом.
     final geo = await currentLocation();
     final time = DateTime.now();
     final file = await stamp(
@@ -62,9 +67,10 @@ class PhotoService {
 
   /// Получить текущую геопозицию (или null-координаты при отказе/ошибке).
   Future<GeoPoint> currentLocation() async {
+    GeoPoint fallback = const GeoPoint(null, null);
     try {
       if (!await Geolocator.isLocationServiceEnabled()) {
-        return const GeoPoint(null, null);
+        return fallback;
       }
       var permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
@@ -72,21 +78,34 @@ class PhotoService {
       }
       if (permission == LocationPermission.denied ||
           permission == LocationPermission.deniedForever) {
-        return const GeoPoint(null, null);
+        return fallback;
       }
+
+      final last = await Geolocator.getLastKnownPosition();
+      if (last != null) {
+        fallback = GeoPoint(last.latitude, last.longitude);
+        if (DateTime.now().difference(last.timestamp) <
+            const Duration(minutes: 5)) {
+          return fallback;
+        }
+      }
+
       final position = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 10),
+          accuracy: LocationAccuracy.medium,
+          timeLimit: Duration(seconds: 4),
         ),
       );
       return GeoPoint(position.latitude, position.longitude);
     } catch (_) {
-      return const GeoPoint(null, null);
+      return fallback;
     }
   }
 
   /// Нанести на изображение штамп: дата, время, координаты.
+  ///
+  /// Декодирование/кодирование JPEG выполняется в отдельном изоляте,
+  /// чтобы не подвешивать UI во время обработки большого снимка.
   Future<File> stamp({
     required File file,
     required DateTime time,
@@ -94,53 +113,69 @@ class PhotoService {
     double? longitude,
   }) async {
     final bytes = await file.readAsBytes();
-    var image = img.decodeImage(bytes);
-    if (image == null) return file;
-
-    // Учитываем EXIF-ориентацию.
-    image = img.bakeOrientation(image);
-
     final dateLine = DateFormat('dd.MM.yyyy HH:mm:ss').format(time);
     final geoLine = (latitude != null && longitude != null)
         ? 'Координаты: ${latitude.toStringAsFixed(6)}, ${longitude.toStringAsFixed(6)}'
         : 'Координаты: недоступны';
 
-    final font = img.arial24;
-    final barHeight = 76;
-    final yTop = image.height - barHeight;
-
-    img.fillRect(
-      image,
-      x1: 0,
-      y1: yTop,
-      x2: image.width,
-      y2: image.height,
-      color: img.ColorRgba8(0, 0, 0, 160),
+    final stamped = await Isolate.run(
+      () => _buildStampedImage(bytes, dateLine, geoLine),
     );
-    img.drawString(
-      image,
-      dateLine,
-      font: font,
-      x: 12,
-      y: yTop + 10,
-      color: img.ColorRgb8(255, 255, 255),
-    );
-    img.drawString(
-      image,
-      geoLine,
-      font: font,
-      x: 12,
-      y: yTop + 42,
-      color: img.ColorRgb8(255, 255, 255),
-    );
+    if (stamped == null) return file;
 
     final dir = await getApplicationDocumentsDirectory();
     final photosDir = Directory(p.join(dir.path, 'photos'));
     if (!photosDir.existsSync()) photosDir.createSync(recursive: true);
-    final outPath =
-        p.join(photosDir.path, 'stamped_${time.millisecondsSinceEpoch}.jpg');
+    final outPath = p.join(
+      photosDir.path,
+      'stamped_${time.microsecondsSinceEpoch}.jpg',
+    );
     final out = File(outPath);
-    await out.writeAsBytes(img.encodeJpg(image, quality: 88));
+    await out.writeAsBytes(stamped, flush: true);
     return out;
   }
+}
+
+/// Декодировать изображение, нанести штамп и вернуть JPEG-байты.
+Uint8List? _buildStampedImage(
+  Uint8List bytes,
+  String dateLine,
+  String geoLine,
+) {
+  var image = img.decodeImage(bytes);
+  if (image == null) return null;
+
+  // Учитываем EXIF-ориентацию.
+  image = img.bakeOrientation(image);
+
+  final font = img.arial24;
+  const barHeight = 76;
+  final yTop = image.height - barHeight;
+
+  img.fillRect(
+    image,
+    x1: 0,
+    y1: yTop,
+    x2: image.width,
+    y2: image.height,
+    color: img.ColorRgba8(0, 0, 0, 160),
+  );
+  img.drawString(
+    image,
+    dateLine,
+    font: font,
+    x: 12,
+    y: yTop + 10,
+    color: img.ColorRgb8(255, 255, 255),
+  );
+  img.drawString(
+    image,
+    geoLine,
+    font: font,
+    x: 12,
+    y: yTop + 42,
+    color: img.ColorRgb8(255, 255, 255),
+  );
+
+  return img.encodeJpg(image, quality: 88);
 }

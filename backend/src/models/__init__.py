@@ -11,6 +11,7 @@ from .inspection import (
     Inspection, InspectionChecklist, InspectionItemAnswer, InspectionPhoto,
     Enterprise, SubDepartment,
 )
+from .sync import SyncTombstone
 
 __all__ = [
     # User
@@ -29,4 +30,6 @@ __all__ = [
     # Inspections
     "Inspection", "InspectionChecklist", "InspectionItemAnswer", "InspectionPhoto",
     "Enterprise", "SubDepartment",
+    # Sync
+    "SyncTombstone",
 ]

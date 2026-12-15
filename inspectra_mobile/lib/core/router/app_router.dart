@@ -1,6 +1,7 @@
 import 'package:go_router/go_router.dart';
 
 import '../../features/auth/auth_provider.dart';
+import '../../features/auth/bootstrap_screen.dart';
 import '../../features/auth/login_screen.dart';
 import '../../features/checklists/checklist_filler_screen.dart';
 import '../../features/inspections/inspection_create_screen.dart';
@@ -23,7 +24,10 @@ GoRouter buildRouter(AuthProvider auth) {
       if (!auth.isAuthenticated) {
         return isLogin ? null : '/login';
       }
-      if (isLogin || location == '/splash') {
+      if (auth.needsBootstrap) {
+        return location == '/bootstrap' ? null : '/bootstrap';
+      }
+      if (isLogin || location == '/splash' || location == '/bootstrap') {
         return '/';
       }
       return null;
@@ -32,6 +36,10 @@ GoRouter buildRouter(AuthProvider auth) {
       GoRoute(
         path: '/splash',
         builder: (context, state) => const SplashScreen(),
+      ),
+      GoRoute(
+        path: '/bootstrap',
+        builder: (context, state) => const BootstrapScreen(),
       ),
       GoRoute(
         path: '/login',

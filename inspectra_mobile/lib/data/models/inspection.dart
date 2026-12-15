@@ -64,6 +64,8 @@ class Inspection {
     this.violationsCount,
     this.source,
     this.workplace,
+    this.updatedAt,
+    this.syncState = 'synced',
     this.checklists = const [],
   });
 
@@ -82,7 +84,11 @@ class Inspection {
   final int? violationsCount;
   final String? source;
   final String? workplace;
+  final DateTime? updatedAt;
+  final String syncState;
   final List<InspectionChecklist> checklists;
+
+  bool get isLocalOnly => syncState == 'local';
 
   factory Inspection.fromJson(Map<String, dynamic> json) => Inspection(
         id: json['id'].toString(),
@@ -111,6 +117,9 @@ class Inspection {
         violationsCount: (json['violations_count'] as num?)?.toInt(),
         source: json['source']?.toString(),
         workplace: json['workplace']?.toString(),
+        updatedAt: json['updated_at'] != null
+            ? DateTime.tryParse(json['updated_at'].toString())
+            : null,
         checklists: (json['checklists'] as List?)
                 ?.map((e) =>
                     InspectionChecklist.fromJson(Map<String, dynamic>.from(e as Map)))
@@ -134,5 +143,6 @@ class Inspection {
         'violations_count': violationsCount,
         'source': source,
         'workplace': workplace,
+        'updated_at': updatedAt?.toIso8601String(),
       };
 }

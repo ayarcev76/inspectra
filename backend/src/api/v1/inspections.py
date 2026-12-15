@@ -1,9 +1,10 @@
 import asyncio
+import uuid
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
+from sqlalchemy import select, func, update
 from typing import List
 from uuid import UUID
 from datetime import datetime, timezone
@@ -31,6 +32,7 @@ from ...schemas.inspection import (
     AnswerSaveRequest, AnswerSaveResponse,
 )
 from ...services.media_service import MediaService
+from ...services.tombstone_service import add_tombstone
 from ...core.scoring import calculate_score
 
 router = APIRouter(prefix="/inspections")
@@ -46,6 +48,12 @@ def _photo_to_dict(p):
         "mime_type": p.mime_type,
         "latitude": p.latitude,
         "longitude": p.longitude,
+        "checksum": getattr(p, "checksum", None),
+        "updated_at": (
+            p.updated_at.isoformat()
+            if getattr(p, "updated_at", None)
+            else None
+        ),
     }
 
 
@@ -78,6 +86,15 @@ def _as_aware_utc(value: datetime | None) -> datetime | None:
     if value.tzinfo is None:
         return value.replace(tzinfo=timezone.utc)
     return value.astimezone(timezone.utc)
+
+
+def _to_naive_utc(value: datetime | None) -> datetime | None:
+    """Привести время к naive UTC для колонок TIMESTAMP WITHOUT TIME ZONE."""
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value
+    return value.astimezone(timezone.utc).replace(tzinfo=None)
 
 
 async def _recompute_inspection_totals(db: AsyncSession, inspection_id) -> tuple:
@@ -231,6 +248,12 @@ def _ic_to_dict(ic):
         "status": ic.status,
         "started_at": ic.started_at.isoformat() if ic.started_at else None,
         "completed_at": ic.completed_at.isoformat() if ic.completed_at else None,
+        "client_uuid": getattr(ic, "client_uuid", None),
+        "updated_at": (
+            getattr(ic, "updated_at", None).isoformat()
+            if getattr(ic, "updated_at", None)
+            else None
+        ),
         "answers": [_answer_to_dict(a) for a in ic.answers or []],
     }
 
@@ -250,6 +273,12 @@ def _inspection_to_dict(inspection):
         "completed_at": inspection.completed_at.isoformat() if inspection.completed_at else None,
         "submitted_at": inspection.submitted_at.isoformat() if inspection.submitted_at else None,
         "created_at": inspection.created_at.isoformat() if inspection.created_at else None,
+        "updated_at": (
+            inspection.updated_at.isoformat()
+            if getattr(inspection, "updated_at", None)
+            else None
+        ),
+        "client_uuid": getattr(inspection, "client_uuid", None),
         "score": inspection.score,
         "violations_count": inspection.violations_count,
         "source": inspection.source,
@@ -468,6 +497,8 @@ async def get_inspection(
         "completed_at": inspection.completed_at.isoformat() if inspection.completed_at else None,
         "submitted_at": inspection.submitted_at.isoformat() if inspection.submitted_at else None,
         "created_at": inspection.created_at.isoformat() if inspection.created_at else None,
+        "updated_at": inspection.updated_at.isoformat() if inspection.updated_at else None,
+        "client_uuid": getattr(inspection, "client_uuid", None),
         "score": inspection.score,
         "violations_count": inspection.violations_count,
         "source": inspection.source,
@@ -481,9 +512,39 @@ async def create_inspection(
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user_full),
 ):
-    """Создать инспекцию."""
+    """Создать инспекцию.
+
+    Поддерживает идемпотентное офлайн-создание по `client_uuid`: повторный
+    запрос с тем же ключом возвращает уже созданную инспекцию (200), не
+    создавая дубликат и новый номер.
+    """
     enterprise_id = UUID(body.enterprise_id)
     await ensure_enterprise_access(db, user, enterprise_id, write=True)
+
+    # Проверяем повторную отправку по клиентскому идентификатору.
+    if body.client_uuid:
+        replay_uuid = None
+        try:
+            replay_uuid = UUID(body.client_uuid)
+        except (ValueError, TypeError):
+            replay_uuid = None
+        replay_condition = Inspection.client_uuid == body.client_uuid
+        if replay_uuid is not None:
+            replay_condition = replay_condition | (Inspection.id == replay_uuid)
+        replay_stmt = (
+            select(Inspection)
+            .options(
+                selectinload(Inspection.checklists)
+                .selectinload(InspectionChecklist.answers)
+                .selectinload(InspectionItemAnswer.photos),
+            )
+            .where(replay_condition)
+        )
+        existing = (await db.execute(replay_stmt)).unique().scalar_one_or_none()
+        if existing is not None:
+            await ensure_inspection_access(db, user, existing, write=True)
+            return JSONResponse(content=_inspection_to_dict(existing), status_code=200)
+
     # Генерируем номер ДО добавления в сессию (autoflush бросает IntegrityError)
     # Ищем максимальный номер в текущем году, а не последнюю запись
     year = datetime.now(timezone.utc).year
@@ -513,7 +574,17 @@ async def create_inspection(
     if "workspace" not in checklist_types:
         checklist_types.append("workspace")
 
+    # Офлайн-клиент может передать собственный UUID инспекции — используем его
+    # как первичный ключ, чтобы локальные ссылки не требовали переназначения.
+    inspection_id = None
+    if body.client_uuid:
+        try:
+            inspection_id = UUID(body.client_uuid)
+        except (ValueError, TypeError):
+            inspection_id = None
+
     inspection = Inspection(
+        id=inspection_id if inspection_id is not None else uuid.uuid4(),
         enterprise_id=enterprise_id,
         department_id=UUID(body.department_id) if body.department_id else None,
         primary_inspector_id=user.id,
@@ -522,6 +593,7 @@ async def create_inspection(
         workplace=body.workplace,
         status=InspectionStatus.DRAFT,
         source=body.source or InspectionSource.WEB,
+        client_uuid=body.client_uuid,
     )
     db.add(inspection)
 
@@ -541,12 +613,22 @@ async def create_inspection(
         if latest:
             template_map[ct] = latest.id
 
+    client_checklist_ids = body.client_checklist_ids or {}
     for ct in checklist_types:
+        ic_client_uuid = client_checklist_ids.get(ct)
+        ic_id = None
+        if ic_client_uuid:
+            try:
+                ic_id = UUID(ic_client_uuid)
+            except (ValueError, TypeError):
+                ic_id = None
         ic = InspectionChecklist(
+            id=ic_id if ic_id is not None else uuid.uuid4(),
             inspection_id=inspection.id,
             checklist_id=template_map.get(ct),
             checklist_type_code=ct,
             status=InspectionStatus.DRAFT,
+            client_uuid=ic_client_uuid,
         )
         db.add(ic)
 
@@ -608,10 +690,23 @@ async def start_inspection(
     if not inspection:
         raise HTTPException(status_code=404, detail="Инспекция не найдена")
     await ensure_inspection_access(db, user, inspection, write=True)
-    if inspection.status != InspectionStatus.DRAFT.value:
+    if inspection.status == InspectionStatus.IN_PROGRESS.value:
+        # Идемпотентный повтор: инспекция уже начата — возвращаем текущее состояние.
+        pass
+    elif inspection.status != InspectionStatus.DRAFT.value:
         raise HTTPException(status_code=400, detail="Можно начать только из черновика")
-    inspection.status = InspectionStatus.IN_PROGRESS.value
-    inspection.started_at = inspection.started_at or datetime.now(timezone.utc).replace(tzinfo=None)
+    else:
+        inspection.status = InspectionStatus.IN_PROGRESS.value
+        inspection.started_at = inspection.started_at or datetime.now(timezone.utc).replace(tzinfo=None)
+    inspection.updated_at = datetime.now(timezone.utc)
+    ic_values = {"status": inspection.status}
+    if inspection.started_at:
+        ic_values["started_at"] = inspection.started_at
+    await db.execute(
+        update(InspectionChecklist)
+        .where(InspectionChecklist.inspection_id == inspection.id)
+        .values(**ic_values)
+    )
     await db.flush()
     await db.refresh(inspection)
 
@@ -644,13 +739,28 @@ async def complete_inspection(
     if not inspection:
         raise HTTPException(status_code=404, detail="Инспекция не найдена")
     await ensure_inspection_access(db, user, inspection, write=True)
-    if inspection.status != InspectionStatus.IN_PROGRESS.value:
+    if inspection.status in (
+        InspectionStatus.COMPLETED.value,
+        InspectionStatus.SUBMITTED.value,
+    ):
+        # Идемпотентный повтор завершения (например, после обрыва связи).
+        pass
+    elif inspection.status != InspectionStatus.IN_PROGRESS.value:
         raise HTTPException(status_code=409, detail="Можно завершить только инспекцию в статусе «В работе»")
+    else:
+        await _validate_inspection_completion(db, inspection)
 
-    await _validate_inspection_completion(db, inspection)
-
-    inspection.status = InspectionStatus.COMPLETED.value
-    inspection.completed_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        inspection.status = InspectionStatus.COMPLETED.value
+        inspection.completed_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        inspection.updated_at = datetime.now(timezone.utc)
+        await db.execute(
+            update(InspectionChecklist)
+            .where(InspectionChecklist.inspection_id == inspection.id)
+            .values(
+                status=InspectionStatus.COMPLETED.value,
+                completed_at=inspection.completed_at,
+            )
+        )
     await db.flush()
 
     # Пересчитать score и нарушения по всем чек-листам инспекции перед фиксацией
@@ -724,6 +834,13 @@ async def delete_inspection(
             # delete_photo не бросает исключений — сбой удаления файла не блокирует удаление инспекции
             await asyncio.to_thread(media_service.delete_photo, file_url)
 
+    await add_tombstone(
+        db,
+        "inspection",
+        str(inspection.id),
+        inspection=inspection,
+        payload={"inspection_id": str(inspection.id)},
+    )
     await db.delete(inspection)
     await db.flush()
 
@@ -1040,7 +1157,7 @@ async def save_checklist_answers(
                 existing.na_subtype = ans_data.na_subtype
                 existing.comment = ans_data.comment
                 existing.answered_at = (
-                    ans_data.client_updated_at
+                    _to_naive_utc(ans_data.client_updated_at)
                     or now_utc
                 )
                 existing.is_offline = ans_data.is_offline
@@ -1057,7 +1174,7 @@ async def save_checklist_answers(
                 status=ans_data.status,
                 na_subtype=ans_data.na_subtype,
                 comment=ans_data.comment,
-                answered_at=ans_data.client_updated_at or now_utc,
+                answered_at=_to_naive_utc(ans_data.client_updated_at) or now_utc,
                 is_offline=ans_data.is_offline,
                 synced_at=now_utc,
                 client_answer_id=ans_data.client_answer_id,
@@ -1069,6 +1186,22 @@ async def save_checklist_answers(
 
     # Соответствие checklist_item_id -> answer_id (для прикрепления фото на клиенте)
     answer_ids = {item_id: str(a.id) for item_id, a in answer_map.items() if a.id}
+
+    # Актуальные версии ответов с сервера — чтобы клиент не получал ложный
+    # конфликт из-за расхождения часов устройства и сервера.
+    answer_updated_at: Dict[str, str] = {}
+    if answer_ids:
+        version_rows = await db.execute(
+            select(
+                InspectionItemAnswer.id,
+                InspectionItemAnswer.updated_at,
+            ).where(InspectionItemAnswer.id.in_([a.id for a in answer_map.values() if a.id]))
+        )
+        versions = {row[0]: row[1] for row in version_rows.all()}
+        for item_id, answer in answer_map.items():
+            version = versions.get(answer.id)
+            if version is not None:
+                answer_updated_at[item_id] = version.isoformat()
 
     # 3. Пересчитать score и violations
     all_answers_stmt = select(InspectionItemAnswer).where(
@@ -1165,6 +1298,8 @@ async def save_checklist_answers(
     if inspection:
         inspection.score = insp_score
         inspection.violations_count = insp_violations
+        # Отмечаем изменение содержимого инспекции для delta-sync мобильных.
+        inspection.updated_at = datetime.now(timezone.utc)
 
     await db.flush()
 
@@ -1175,6 +1310,7 @@ async def save_checklist_answers(
         total_count=total_count,
         warnings=warnings,
         answer_ids=answer_ids,
+        answer_updated_at=answer_updated_at,
     )
 
 
@@ -1221,8 +1357,28 @@ async def delete_checklist_answer(
         select(InspectionPhoto).where(InspectionPhoto.answer_id == answer.id)
     )).scalars().all()
 
+    await add_tombstone(
+        db,
+        "answer",
+        str(answer.id),
+        inspection=inspection,
+        payload={
+            "inspection_id": str(inspection.id),
+            "inspection_checklist_id": str(ic.id),
+            "checklist_item_id": str(answer.checklist_item_id),
+            "client_answer_id": answer.client_answer_id,
+        },
+    )
+
     media_service = MediaService()
     for photo in photos:
+        await add_tombstone(
+            db,
+            "photo",
+            str(photo.id),
+            inspection=inspection,
+            payload={"answer_id": str(answer.id), "inspection_id": str(inspection.id)},
+        )
         await asyncio.to_thread(media_service.delete_photo, photo.file_url)
         await db.delete(photo)
     await db.delete(answer)
@@ -1231,5 +1387,6 @@ async def delete_checklist_answer(
     _, _, violations, score = await _recompute_inspection_totals(db, ic.inspection_id)
     inspection.score = score
     inspection.violations_count = violations
+    inspection.updated_at = datetime.now(timezone.utc)
     await db.flush()
 

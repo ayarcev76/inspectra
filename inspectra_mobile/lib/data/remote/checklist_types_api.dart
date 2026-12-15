@@ -8,10 +8,10 @@ class ChecklistTypesApi {
   final ApiClient _client;
 
   Future<List<ChecklistType>> getChecklistTypes() async {
-    final response = await _client.dio.get(
-      '/checklist-types/',
-      queryParameters: {'is_active': true},
-    );
+    final response = await _client.send(() => _client.dio.get(
+          '/checklist-types/',
+          queryParameters: {'is_active': true},
+        ));
     final data = response.data;
     final list = data is List ? data : (data['items'] as List? ?? const []);
     return list

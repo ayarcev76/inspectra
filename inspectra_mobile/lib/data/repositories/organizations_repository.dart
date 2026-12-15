@@ -18,14 +18,13 @@ class OrganizationsRepository {
   final ChecklistTypesApi _typesApi;
   final AppDatabase _db;
 
+  /// Справочники читаются из локальной БД (заполняются bootstrap/sync).
   Future<List<Organization>> getOrganizations({bool forceRefresh = false}) async {
     if (!forceRefresh) {
       final cached = await _db.select(_db.cachedOrganizations).get();
-      if (cached.isNotEmpty) {
-        return cached
-            .map((e) => Organization(id: e.id, name: e.name, isActive: e.isActive))
-            .toList();
-      }
+      return cached
+          .map((e) => Organization(id: e.id, name: e.name, isActive: e.isActive))
+          .toList();
     }
     final items = await _api.getOrganizations();
     await _db.upsertOrganizations(items);
@@ -35,17 +34,15 @@ class OrganizationsRepository {
   Future<List<Enterprise>> getEnterprises({bool forceRefresh = false}) async {
     if (!forceRefresh) {
       final cached = await _db.allEnterprises();
-      if (cached.isNotEmpty) {
-        return cached
-            .map((e) => Enterprise(
-                  id: e.id,
-                  name: e.name,
-                  address: e.address,
-                  organizationId: e.organizationId,
-                  isActive: e.isActive,
-                ))
-            .toList();
-      }
+      return cached
+          .map((e) => Enterprise(
+                id: e.id,
+                name: e.name,
+                address: e.address,
+                organizationId: e.organizationId,
+                isActive: e.isActive,
+              ))
+          .toList();
     }
     final items = await _api.getAllEnterprises();
     await _db.upsertEnterprises(items);
@@ -58,18 +55,16 @@ class OrganizationsRepository {
   }) async {
     if (!forceRefresh) {
       final cached = await _db.departmentsOf(enterpriseId);
-      if (cached.isNotEmpty) {
-        return cached
-            .map((e) => SubDepartment(
-                  id: e.id,
-                  name: e.name,
-                  enterpriseId: e.enterpriseId,
-                  parentId: e.parentId,
-                  orderIndex: e.orderIndex,
-                  isActive: e.isActive,
-                ))
-            .toList();
-      }
+      return cached
+          .map((e) => SubDepartment(
+                id: e.id,
+                name: e.name,
+                enterpriseId: e.enterpriseId,
+                parentId: e.parentId,
+                orderIndex: e.orderIndex,
+                isActive: e.isActive,
+              ))
+          .toList();
     }
     final items = await _api.getDepartments(enterpriseId);
     await _db.upsertDepartments(items);
@@ -79,17 +74,15 @@ class OrganizationsRepository {
   Future<List<ChecklistType>> getChecklistTypes({bool forceRefresh = false}) async {
     if (!forceRefresh) {
       final cached = await _db.allChecklistTypes();
-      if (cached.isNotEmpty) {
-        return cached
-            .map((e) => ChecklistType(
-                  id: e.id,
-                  code: e.code,
-                  name: e.name,
-                  description: e.description,
-                  isActive: e.isActive,
-                ))
-            .toList();
-      }
+      return cached
+          .map((e) => ChecklistType(
+                id: e.id,
+                code: e.code,
+                name: e.name,
+                description: e.description,
+                isActive: e.isActive,
+              ))
+          .toList();
     }
     final items = await _typesApi.getChecklistTypes();
     await _db.upsertChecklistTypes(items);

@@ -5,11 +5,13 @@ import '../../data/remote/auth_api.dart';
 import '../../data/remote/checklist_types_api.dart';
 import '../../data/remote/inspections_api.dart';
 import '../../data/remote/media_api.dart';
+import '../../data/remote/mobile_api.dart';
 import '../../data/remote/organizations_api.dart';
 import '../../data/repositories/auth_repository.dart';
 import '../../data/repositories/inspections_repository.dart';
 import '../../data/repositories/media_repository.dart';
 import '../../data/repositories/organizations_repository.dart';
+import '../../features/photos/photo_cache_service.dart';
 import '../auth/token_storage.dart';
 import '../network/api_client.dart';
 
@@ -30,6 +32,7 @@ class AppServices {
   late final ChecklistTypesApi checklistTypesApi = ChecklistTypesApi(apiClient);
   late final InspectionsApi inspectionsApi = InspectionsApi(apiClient);
   late final MediaApi mediaApi = MediaApi(apiClient);
+  late final MobileApi mobileApi = MobileApi(apiClient);
 
   late final AppDatabase database = AppDatabase();
 
@@ -54,9 +57,17 @@ class AppServices {
 
   late final MediaRepository mediaRepository = MediaRepository(api: mediaApi);
 
+  late final PhotoCacheService photoCacheService = PhotoCacheService(
+    media: mediaRepository,
+    db: database,
+  );
+
   late final SyncService syncService = SyncService(
     db: database,
     inspections: inspectionsRepository,
     media: mediaRepository,
+    connectivity: connectivity,
+    mobileApi: mobileApi,
+    photoCache: photoCacheService,
   );
 }

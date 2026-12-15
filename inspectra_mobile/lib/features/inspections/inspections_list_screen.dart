@@ -31,13 +31,13 @@ class _InspectionsListScreenState extends State<InspectionsListScreen> {
     _load();
   }
 
-  Future<void> _load({bool force = false}) async {
+  Future<void> _load() async {
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final items = await _repo.getInspections(forceRefresh: force);
+      final items = await _repo.getInspections();
       if (!mounted) return;
       setState(() {
         _items = items;
@@ -50,6 +50,18 @@ class _InspectionsListScreenState extends State<InspectionsListScreen> {
         _loading = false;
       });
     }
+  }
+
+  /// Явное обновление (pull-to-refresh): синхронизация с сервером и
+  /// перечитывание локальной БД.
+  Future<void> _syncAndReload() async {
+    try {
+      await AppServices.instance.syncService.requestSync();
+    } catch (_) {
+      // Нет сети/ошибка — показываем локальные данные.
+    }
+    if (!mounted) return;
+    await _load();
   }
 
   @override
@@ -86,20 +98,25 @@ class _InspectionsListScreenState extends State<InspectionsListScreen> {
           ),
         ),
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () async {
-          final created = await context.push<bool>('/inspections/new');
-          if (created == true) _load(force: true);
-        },
-        icon: const Icon(Icons.add),
-        label: const Text('Новая инспекция'),
+      floatingActionButton: Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewPaddingOf(context).bottom,
+        ),
+        child: FloatingActionButton.extended(
+          onPressed: () async {
+            final created = await context.push<bool>('/inspections/new');
+            if (created == true) _load();
+          },
+          icon: const Icon(Icons.add),
+          label: const Text('Новая инспекция'),
+        ),
       ),
       body: Column(
         children: [
           const _OfflineBanner(),
           Expanded(
             child: RefreshIndicator(
-              onRefresh: () => _load(force: true),
+              onRefresh: _syncAndReload,
               child: _buildBody(filtered),
             ),
           ),
@@ -109,11 +126,13 @@ class _InspectionsListScreenState extends State<InspectionsListScreen> {
   }
 
   Widget _buildBody(List<Inspection> items) {
+    final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
     if (_loading && _items.isEmpty) {
       return const Center(child: CircularProgressIndicator());
     }
     if (_error != null && _items.isEmpty) {
       return ListView(
+        padding: EdgeInsets.only(bottom: bottomInset + 24),
         children: [
           const SizedBox(height: 80),
           Icon(Icons.cloud_off_outlined,
@@ -123,7 +142,7 @@ class _InspectionsListScreenState extends State<InspectionsListScreen> {
           const SizedBox(height: 12),
           Center(
             child: OutlinedButton(
-              onPressed: () => _load(force: true),
+              onPressed: _syncAndReload,
               child: const Text('Повторить'),
             ),
           ),
@@ -132,6 +151,7 @@ class _InspectionsListScreenState extends State<InspectionsListScreen> {
     }
     if (items.isEmpty) {
       return ListView(
+        padding: EdgeInsets.only(bottom: bottomInset + 24),
         children: const [
           SizedBox(height: 100),
           Center(child: Text('Инспекций пока нет')),
@@ -139,7 +159,7 @@ class _InspectionsListScreenState extends State<InspectionsListScreen> {
       );
     }
     return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
+      padding: EdgeInsets.fromLTRB(12, 12, 12, 96 + bottomInset),
       itemCount: items.length,
       separatorBuilder: (_, _) => const SizedBox(height: 8),
       itemBuilder: (context, index) {
@@ -148,7 +168,7 @@ class _InspectionsListScreenState extends State<InspectionsListScreen> {
           inspection: item,
           onTap: () async {
             await context.push('/inspections/${item.id}');
-            _load(force: true);
+            _load();
           },
         );
       },
@@ -225,7 +245,10 @@ class _InspectionCard extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      inspection.inspectionNo ?? 'Инспекция',
+                      inspection.inspectionNo ??
+                          (inspection.isLocalOnly
+                              ? 'Ожидает синхронизации'
+                              : 'Инспекция'),
                       style: theme.textTheme.titleMedium
                           ?.copyWith(fontWeight: FontWeight.w600),
                     ),

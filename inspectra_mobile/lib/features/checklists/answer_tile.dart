@@ -67,6 +67,7 @@ class AnswerTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final flags = question.flags;
+    final answered = state.answered;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -88,8 +89,24 @@ class AnswerTile extends StatelessWidget {
             style: theme.textTheme.bodyMedium
                 ?.copyWith(fontWeight: FontWeight.w500),
           ),
+          const SizedBox(height: 12),
+          _answerButtons(context),
+          if (answered && !readOnly)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: onUndo,
+                icon: const Icon(Icons.close, size: 16),
+                label: const Text('Отмена'),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  minimumSize: const Size(0, 32),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+              ),
+            ),
           if (flags != null && _isFail && (flags.stopWork || flags.grossViolation)) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 4),
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -101,8 +118,6 @@ class AnswerTile extends StatelessWidget {
               ],
             ),
           ],
-          const SizedBox(height: 12),
-          _answerButtons(context),
           if (_isFail) ...[
             const SizedBox(height: 10),
             if (readOnly)
@@ -197,27 +212,48 @@ class AnswerTile extends StatelessWidget {
 
   Widget _answerButtons(BuildContext context) {
     final flags = question.flags;
-    final answered = state.answered;
-    final locked = answered || readOnly;
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        _button(context, 'Да', const Color(0xFF2E7D32), state.status == 'pass',
-            locked ? null : () => onStatusChanged('pass')),
-        _button(context, 'Нет', const Color(0xFFC62828), state.status == 'fail',
-            locked ? null : () => onStatusChanged('fail')),
-        if (flags?.allowNa ?? false)
-          _button(context, 'Не применимо', const Color(0xFF757575),
-              state.status == 'na', locked ? null : () => onStatusChanged('na')),
-        if (answered && !readOnly)
-          TextButton.icon(
-            onPressed: onUndo,
-            icon: const Icon(Icons.close, size: 16),
-            label: const Text('Отмена'),
+    final locked = state.answered || readOnly;
+    final allowNa = flags?.allowNa ?? false;
+    // Кнопки всегда занимают одну строку фиксированной высоты: выбор ответа
+    // меняет только цвет, поэтому карточка не «прыгает» под пальцем.
+    return SizedBox(
+      height: 44,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: _button(
+              context,
+              'Да',
+              const Color(0xFF2E7D32),
+              state.status == 'pass',
+              locked ? null : () => onStatusChanged('pass'),
+            ),
           ),
-      ],
+          const SizedBox(width: 8),
+          Expanded(
+            child: _button(
+              context,
+              'Нет',
+              const Color(0xFFC62828),
+              state.status == 'fail',
+              locked ? null : () => onStatusChanged('fail'),
+            ),
+          ),
+          if (allowNa) ...[
+            const SizedBox(width: 8),
+            Expanded(
+              child: _button(
+                context,
+                'Не применимо',
+                const Color(0xFF757575),
+                state.status == 'na',
+                locked ? null : () => onStatusChanged('na'),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 
@@ -238,23 +274,35 @@ class AnswerTile extends StatelessWidget {
     bool selected,
     VoidCallback? onTap,
   ) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-        decoration: BoxDecoration(
-          color: selected ? color : Colors.transparent,
-          border: Border.all(
-            color: selected ? color : Theme.of(context).colorScheme.outline,
-            width: 1.5,
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          decoration: BoxDecoration(
+            color: selected ? color : Colors.transparent,
+            border: Border.all(
+              color: selected ? color : Theme.of(context).colorScheme.outline,
+              width: 1.5,
+            ),
+            borderRadius: BorderRadius.circular(10),
           ),
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: selected ? Colors.white : Theme.of(context).colorScheme.onSurface,
-            fontWeight: FontWeight.w600,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              label,
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: 13,
+                color: selected
+                    ? Colors.white
+                    : Theme.of(context).colorScheme.onSurface,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           ),
         ),
       ),
