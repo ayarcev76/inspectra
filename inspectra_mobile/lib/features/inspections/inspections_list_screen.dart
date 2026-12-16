@@ -1,14 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
-import 'package:provider/provider.dart';
 
 import '../../core/di/app_services.dart';
-import '../../core/network/connectivity_service.dart';
+import '../../core/router/app_router.dart';
 import '../../core/router/route_observer.dart';
 import '../../data/models/inspection.dart';
 import '../../data/repositories/inspections_repository.dart';
-import '../../core/constants/app_constants.dart';
+import '../../widgets/app_bottom_nav.dart';
+import '../../widgets/inspection_requisites.dart';
+import '../../widgets/app_header.dart';
+import '../../widgets/offline_banner.dart';
+import '../../widgets/status_chip.dart';
 
 /// Список инспекций.
 class InspectionsListScreen extends StatefulWidget {
@@ -79,56 +82,45 @@ class _InspectionsListScreenState extends State<InspectionsListScreen>
         : _items.where((i) {
             final q = _filter.toLowerCase();
             return (i.inspectionNo ?? '').toLowerCase().contains(q) ||
-                (i.workplace ?? '').toLowerCase().contains(q);
+                (i.workplace ?? '').toLowerCase().contains(q) ||
+                (i.enterpriseName ?? '').toLowerCase().contains(q) ||
+                (i.departmentName ?? '').toLowerCase().contains(q) ||
+                (i.contractorOrganizationName ?? '').toLowerCase().contains(q);
           }).toList();
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Инспекции'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.person_outline),
-            onPressed: () => context.push('/profile'),
-          ),
-        ],
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(56),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: TextField(
-              decoration: const InputDecoration(
-                hintText: 'Поиск по номеру или месту работ',
-                prefixIcon: Icon(Icons.search),
-                isDense: true,
+      bottomNavigationBar: const AppBottomNav(current: kInspectionsPath),
+      body: SafeArea(
+        child: Column(
+          children: [
+            const OfflineBanner(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              child: const AppHeader(
+                icon: Icons.fact_check_outlined,
+                title: 'Инспекции',
+                subtitle: 'Управление инспекциями производственной безопасности.',
               ),
-              onChanged: (v) => setState(() => _filter = v),
             ),
-          ),
-        ),
-      ),
-      floatingActionButton: Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.viewPaddingOf(context).bottom,
-        ),
-        child: FloatingActionButton.extended(
-          onPressed: () async {
-            final created = await context.push<bool>('/inspections/new');
-            if (created == true) _load();
-          },
-          icon: const Icon(Icons.add),
-          label: const Text('Новая инспекция'),
-        ),
-      ),
-      body: Column(
-        children: [
-          const _OfflineBanner(),
-          Expanded(
-            child: RefreshIndicator(
-              onRefresh: _syncAndReload,
-              child: _buildBody(filtered),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              child: TextField(
+                decoration: const InputDecoration(
+                  hintText: 'Поиск по номеру или месту работ',
+                  prefixIcon: Icon(Icons.search),
+                  isDense: true,
+                ),
+                onChanged: (v) => setState(() => _filter = v),
+              ),
             ),
-          ),
-        ],
+            Expanded(
+              child: RefreshIndicator(
+                onRefresh: _syncAndReload,
+                child: _buildBody(filtered),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -160,18 +152,20 @@ class _InspectionsListScreenState extends State<InspectionsListScreen>
     if (items.isEmpty) {
       return ListView(
         padding: EdgeInsets.only(bottom: bottomInset + 24),
-        children: const [
-          SizedBox(height: 100),
-          Center(child: Text('Инспекций пока нет')),
+        children: [
+          _buildNewButton(),
+          const SizedBox(height: 60),
+          const Center(child: Text('Инспекций пока нет')),
         ],
       );
     }
     return ListView.separated(
-      padding: EdgeInsets.fromLTRB(12, 12, 12, 96 + bottomInset),
-      itemCount: items.length,
+      padding: EdgeInsets.fromLTRB(12, 12, 12, 24 + bottomInset),
+      itemCount: items.length + 1,
       separatorBuilder: (_, _) => const SizedBox(height: 8),
       itemBuilder: (context, index) {
-        final item = items[index];
+        if (index == 0) return _buildNewButton();
+        final item = items[index - 1];
         return _InspectionCard(
           inspection: item,
           onTap: () async {
@@ -182,32 +176,15 @@ class _InspectionsListScreenState extends State<InspectionsListScreen>
       },
     );
   }
-}
 
-/// Баннер «Нет соединения», виден только в офлайне.
-class _OfflineBanner extends StatelessWidget {
-  const _OfflineBanner();
-
-  @override
-  Widget build(BuildContext context) {
-    final offline = context.watch<ConnectivityService>().offline;
-    if (!offline) return const SizedBox.shrink();
-    return Container(
-      width: double.infinity,
-      color: Colors.amber.shade100,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Row(
-        children: [
-          const Icon(Icons.cloud_off_outlined, size: 18),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              'Нет соединения — данные сохраняются локально и отправятся позже',
-              style: TextStyle(color: Colors.orange.shade900, fontSize: 12),
-            ),
-          ),
-        ],
-      ),
+  Widget _buildNewButton() {
+    return FilledButton.icon(
+      onPressed: () async {
+        final created = await context.push<bool>('/inspections/new');
+        if (created == true) _load();
+      },
+      icon: const Icon(Icons.add),
+      label: const Text('Новая инспекция'),
     );
   }
 }
@@ -218,24 +195,9 @@ class _InspectionCard extends StatelessWidget {
   final Inspection inspection;
   final VoidCallback onTap;
 
-  Color _statusColor(BuildContext context, String status) {
-    switch (status) {
-      case 'in_progress':
-        return Colors.blue;
-      case 'completed':
-      case 'submitted':
-        return Colors.green;
-      case 'archived':
-        return Colors.grey;
-      default:
-        return Colors.orange;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final statusColor = _statusColor(context, inspection.status);
     final dateStr = inspection.createdAt != null
         ? DateFormat('dd.MM.yyyy HH:mm').format(inspection.createdAt!)
         : '';
@@ -243,7 +205,7 @@ class _InspectionCard extends StatelessWidget {
     return Card(
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(16),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -261,35 +223,17 @@ class _InspectionCard extends StatelessWidget {
                           ?.copyWith(fontWeight: FontWeight.w600),
                     ),
                   ),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: statusColor.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      AppConstants.statusLabel(inspection.status),
-                      style: TextStyle(
-                          color: statusColor,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 12),
-                    ),
-                  ),
+                  StatusChip(status: inspection.status),
                 ],
               ),
-              if (inspection.workplace != null &&
-                  inspection.workplace!.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    Icon(Icons.place_outlined,
-                        size: 16, color: theme.colorScheme.outline),
-                    const SizedBox(width: 4),
-                    Expanded(child: Text(inspection.workplace!)),
-                  ],
+              const SizedBox(height: 6),
+              InspectionRequisites(
+                inspection: inspection,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                  height: 1.35,
                 ),
-              ],
+              ),
               const SizedBox(height: 8),
               Row(
                 children: [

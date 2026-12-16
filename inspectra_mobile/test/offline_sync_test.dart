@@ -25,7 +25,7 @@ void main() {
     });
 
     test('schemaVersion равен 4', () {
-      expect(db.schemaVersion, 4);
+      expect(db.schemaVersion, 6);
     });
 
     test('данные пользователя изолированы и очищаются при смене', () async {

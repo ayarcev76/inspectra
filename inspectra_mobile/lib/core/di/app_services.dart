@@ -1,6 +1,7 @@
 import '../../data/local/app_database.dart';
 import '../../features/sync/sync_service.dart';
 import '../network/connectivity_service.dart';
+import '../network/server_probe_service.dart';
 import '../../data/remote/auth_api.dart';
 import '../../data/remote/checklist_types_api.dart';
 import '../../data/remote/inspections_api.dart';
@@ -26,6 +27,7 @@ class AppServices {
   late final TokenStorage tokenStorage = TokenStorage();
   late final ApiClient apiClient = ApiClient(tokenStorage: tokenStorage);
   late final ConnectivityService connectivity = ConnectivityService();
+  late final ServerProbeService serverProbe = ServerProbeService();
 
   late final AuthApi authApi = AuthApi(apiClient);
   late final OrganizationsApi organizationsApi = OrganizationsApi(apiClient);
@@ -41,6 +43,7 @@ class AppServices {
     storage: tokenStorage,
     api: authApi,
     db: database,
+    serverProbe: serverProbe,
   );
 
   late final OrganizationsRepository organizationsRepository =

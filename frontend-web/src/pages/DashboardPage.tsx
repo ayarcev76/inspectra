@@ -24,6 +24,10 @@ import {
   TrendingUp,
 } from '@mui/icons-material';
 import StatusBadge from '@/components/StatusBadge';
+import PageHeader from '@/components/PageHeader';
+import {
+  Dashboard as DashboardIcon,
+} from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 
 const statCards = [
@@ -63,9 +67,11 @@ export default function DashboardPage() {
 
   return (
     <Box>
-      <Typography variant="h5" sx={{ fontWeight: 600, mb: 3 }}>
-        Дашборд
-      </Typography>
+      <PageHeader
+        icon={<DashboardIcon sx={{ fontSize: 32 }} />}
+        title="Дашборд"
+        subtitle="Сводка по инспекциям и состоянию производственной безопасности."
+      />
 
       {isLoading && (
         <Box sx={{ display: 'flex', justifyContent: 'center', mb: 3 }}>
@@ -88,7 +94,8 @@ export default function DashboardPage() {
                   sx={{
                     height: '100%',
                     background: `linear-gradient(135deg, white 0%, ${card.color}08 100%)`,
-                    borderRadius: 2,
+                    borderRadius: 3,
+                    boxShadow: '0 2px 20px rgba(0,0,0,0.08)',
                   }}
                 >
                   <CardContent>
@@ -127,7 +134,7 @@ export default function DashboardPage() {
 
           <Grid container spacing={3}>
             <Grid item xs={12} md={8}>
-              <Paper sx={{ borderRadius: 2, overflow: 'hidden' }}>
+              <Paper sx={{ borderRadius: 3, overflow: 'hidden', boxShadow: '0 2px 20px rgba(0,0,0,0.08)' }}>
                 <Box sx={{ px: 2, py: 2, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <Typography variant="h6" sx={{ fontWeight: 600 }}>
                     Последние инспекции
@@ -214,7 +221,7 @@ export default function DashboardPage() {
             </Grid>
 
             <Grid item xs={12} md={4}>
-              <Paper sx={{ borderRadius: 2, p: 2 }}>
+              <Paper sx={{ borderRadius: 3, p: 2, boxShadow: '0 2px 20px rgba(0,0,0,0.08)' }}>
                 <Typography variant="h6" sx={{ fontWeight: 600, mb: 2 }}>
                   Статус инспекций
                 </Typography>
@@ -260,6 +267,78 @@ export default function DashboardPage() {
               </Paper>
             </Grid>
           </Grid>
+
+          <Paper
+            sx={{
+              mt: 3,
+              borderRadius: 3,
+              overflow: 'hidden',
+              boxShadow: '0 2px 20px rgba(0,0,0,0.08)',
+            }}
+          >
+            <Box sx={{ px: 2.5, py: 2 }}>
+              <Typography variant="h6" sx={{ fontWeight: 600 }}>
+                Рейтинг подрядных организаций
+              </Typography>
+              <Typography variant="caption" color="text.secondary">
+                Рейтинг = количество инспекций подрядчика / количество нарушений × 100%
+              </Typography>
+            </Box>
+            <Divider />
+            <TableContainer>
+              <Table size="small">
+                <TableHead>
+                  <TableRow>
+                    <TableCell>Подрядная организация</TableCell>
+                    <TableCell align="right">Инспекций</TableCell>
+                    <TableCell align="right">Нарушений</TableCell>
+                    <TableCell align="right">Рейтинг</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {stats.contractorRatings.map((contractor) => (
+                    <TableRow key={contractor.id} hover>
+                      <TableCell>
+                        <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                          {contractor.name}
+                        </Typography>
+                      </TableCell>
+                      <TableCell align="right">{contractor.inspections_count}</TableCell>
+                      <TableCell align="right">{contractor.violations_count}</TableCell>
+                      <TableCell align="right">
+                        <Typography
+                          variant="body2"
+                          sx={{
+                            fontWeight: 700,
+                            color:
+                              contractor.rating >= 100
+                                ? 'success.main'
+                                : contractor.rating >= 50
+                                  ? 'warning.main'
+                                  : 'error.main',
+                          }}
+                        >
+                          {Number.isInteger(contractor.rating)
+                            ? contractor.rating
+                            : contractor.rating.toFixed(1)}
+                          %
+                        </Typography>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                  {stats.contractorRatings.length === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={4} align="center">
+                        <Typography variant="body2" color="text.secondary">
+                          Нет данных по подрядным организациям
+                        </Typography>
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          </Paper>
         </>
       )}
     </Box>

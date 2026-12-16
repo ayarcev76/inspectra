@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../core/config/app_config.dart';
-import '../../core/di/app_services.dart';
 import '../../core/network/connectivity_service.dart';
+import '../../widgets/brand_shield.dart';
 import 'auth_provider.dart';
 
 /// Экран входа (email + пароль).
@@ -18,21 +17,12 @@ class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
-  final _serverUrlController = TextEditingController();
   bool _obscure = true;
-  bool _showServerUrl = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _serverUrlController.text = AppConfig.baseUrl.value;
-  }
 
   @override
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
-    _serverUrlController.dispose();
     super.dispose();
   }
 
@@ -40,19 +30,6 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!_formKey.currentState!.validate()) return;
     final auth = context.read<AuthProvider>();
     await auth.login(_emailController.text, _passwordController.text);
-  }
-
-  void _saveServerUrl() {
-    var url = _serverUrlController.text.trim();
-    if (url.isEmpty) return;
-    if (!url.startsWith('http')) url = 'http://$url';
-    AppServices.instance.tokenStorage.saveApiBaseUrl(url);
-    AppConfig.baseUrl.value = url;
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Адрес сервера сохранён')),
-      );
-    }
   }
 
   @override
@@ -73,30 +50,18 @@ class _LoginScreenState extends State<LoginScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Container(
-                      width: 72,
-                      height: 72,
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [
-                            theme.colorScheme.primary,
-                            theme.colorScheme.primary.withValues(alpha: 0.7),
-                          ],
-                        ),
-                        borderRadius: BorderRadius.circular(18),
-                      ),
-                      child: const Icon(Icons.fact_check_outlined,
-                          color: Colors.white, size: 40),
-                    ),
+                    const Center(child: BrandShield(size: 76)),
                     const SizedBox(height: 20),
                     Text(
-                      'Inspectra',
+                      'Инспектра',
+                      textAlign: TextAlign.center,
                       style: theme.textTheme.headlineMedium
-                          ?.copyWith(fontWeight: FontWeight.bold),
+                          ?.copyWith(fontWeight: FontWeight.w800),
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Инспекции промышленной безопасности',
+                      'Система инспекций производственной безопасности',
+                      textAlign: TextAlign.center,
                       style: theme.textTheme.bodyMedium
                           ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                     ),
@@ -139,72 +104,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           : null,
                       onFieldSubmitted: (_) => _submit(),
                     ),
-                    const SizedBox(height: 16),
-                    // Адрес сервера
-                    InkWell(
-                      onTap: () => setState(() => _showServerUrl = !_showServerUrl),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.dns_outlined,
-                            size: 20,
-                            color: Theme.of(context).colorScheme.onSurfaceVariant,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            'Адрес сервера',
-                            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                              color: Theme.of(context).colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                          const Spacer(),
-                          Icon(
-                            _showServerUrl
-                                ? Icons.arrow_drop_up_outlined
-                                : Icons.arrow_drop_down_outlined,
-                            color: Theme.of(context).colorScheme.onSurfaceVariant,
-                          ),
-                        ],
-                      ),
-                    ),
-                    AnimatedCrossFade(
-                      firstChild: const SizedBox.shrink(),
-                      secondChild: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          const SizedBox(height: 8),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: TextFormField(
-                                  controller: _serverUrlController,
-                                  keyboardType: TextInputType.url,
-                                  autocorrect: false,
-                                  decoration: const InputDecoration(
-                                    hintText: 'http://192.168.0.10:8000/api/v1',
-                                    helperText: 'Полный URL с префиксом /api/v1',
-                                    border: OutlineInputBorder(),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              SizedBox(
-                                width: 100,
-                                child: FilledButton.tonalIcon(
-                                  onPressed: _saveServerUrl,
-                                  icon: const Icon(Icons.save, size: 18),
-                                  label: const Text('Сохранить'),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                      crossFadeState: _showServerUrl
-                          ? CrossFadeState.showSecond
-                          : CrossFadeState.showFirst,
-                      duration: const Duration(milliseconds: 200),
-                    ),
+                    const SizedBox(height: 24),
                     Consumer<AuthProvider>(
                       builder: (context, auth, _) => Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -8,6 +8,7 @@ import '../../core/scoring.dart';
 import '../../data/local/app_database.dart';
 import '../../data/models/inspection.dart';
 import '../../data/repositories/inspections_repository.dart';
+import '../../widgets/app_header.dart';
 
 /// Детали инспекции: чек-листы и действия start/complete.
 class InspectionDetailScreen extends StatefulWidget {
@@ -24,6 +25,8 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen>
   late final InspectionsRepository _repo;
   late final AppDatabase _db;
   Inspection? _inspection;
+  String _enterpriseName = 'Не указано';
+  String _departmentName = 'Не указано';
   Map<String, List<LocalAnswer>> _localAnswers = {};
   bool _loading = true;
   bool _busy = false;
@@ -59,13 +62,52 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen>
     super.dispose();
   }
 
+  Future<(String, String)> _resolvePlaceNames(Inspection item) async {
+    var enterpriseName = (item.enterpriseName ?? '').trim();
+    if (enterpriseName.isEmpty) enterpriseName = '—';
+    var departmentName = (item.departmentName ?? '').trim();
+    if (departmentName.isEmpty) departmentName = '—';
+    if (enterpriseName == '—') {
+      try {
+        final enterprises = await _db.allEnterprises();
+        for (final e in enterprises) {
+          if (e.id == item.enterpriseId) {
+            enterpriseName = e.name;
+            break;
+          }
+        }
+      } catch (_) {
+        // Справочник может быть ещё не загружен.
+      }
+    }
+    if (departmentName == '—' && item.departmentId != null) {
+      try {
+        final departments = await _db.departmentsOf(item.enterpriseId);
+        for (final d in departments) {
+          if (d.id == item.departmentId) {
+            departmentName = d.name;
+            break;
+          }
+        }
+      } catch (_) {
+        // Справочник может быть ещё не загружен.
+      }
+    }
+    return (enterpriseName, departmentName);
+  }
+
   Future<void> _onSyncChanged() async {
     if (!mounted || _busy) return;
     try {
       final item = await _repo.getInspection(widget.inspectionId);
       await _refreshLocalAnswers(item);
+      final names = await _resolvePlaceNames(item);
       if (!mounted) return;
-      setState(() => _inspection = item);
+      setState(() {
+        _inspection = item;
+        _enterpriseName = names.$1;
+        _departmentName = names.$2;
+      });
     } catch (_) {
       // Локальной записи ещё нет — ничего не меняем.
     }
@@ -89,9 +131,12 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen>
     try {
       final item = await _repo.getInspection(widget.inspectionId);
       await _refreshLocalAnswers(item);
+      final names = await _resolvePlaceNames(item);
       if (!mounted) return;
       setState(() {
         _inspection = item;
+        _enterpriseName = names.$1;
+        _departmentName = names.$2;
         _loading = false;
         _error = null;
       });
@@ -215,7 +260,28 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen>
                           16 + MediaQuery.viewPaddingOf(context).bottom,
                         ),
                         children: [
+                          AppHeader(
+                            icon: Icons.fact_check_outlined,
+                            title: item.inspectionNo ?? 'Инспекция',
+                            subtitleLines: [
+                              _enterpriseName,
+                              _departmentName,
+                              item.workplace != null && item.workplace!.isNotEmpty
+                                  ? item.workplace!
+                                  : '—',
+                              if (item.contractorOrganizationId != null)
+                                item.contractorOrganizationName != null &&
+                                        item.contractorOrganizationName!.isNotEmpty
+                                    ? item.contractorOrganizationName!
+                                    : '—',
+                            ],
+                          ),
+                          const SizedBox(height: 16),
                           _infoCard(context, item),
+                          if (item.workPermits.isNotEmpty) ...[
+                            const SizedBox(height: 16),
+                            _workPermitsCard(context, item),
+                          ],
                           const SizedBox(height: 16),
                           if (_busy) const LinearProgressIndicator(),
                           if (item.status == 'draft')
@@ -346,6 +412,97 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen>
             if (violations != null)
               _row(Icons.warning_amber_outlined, 'Нарушений',
                   '$violations'),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _formatPermitDate(String? value) {
+    if (value == null || value.isEmpty) return '—';
+    final date = DateTime.tryParse(value);
+    if (date == null) return value;
+    final d = date.day.toString().padLeft(2, '0');
+    final m = date.month.toString().padLeft(2, '0');
+    return '$d.$m.${date.year}';
+  }
+
+  Widget _workPermitsCard(BuildContext context, Inspection item) {
+    final theme = Theme.of(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Наряды-допуски',
+              style: theme.textTheme.titleMedium
+                  ?.copyWith(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 12),
+            ...item.workPermits.map((permit) {
+              final absent = permit.isAbsent;
+              return Container(
+                width: double.infinity,
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: absent ? const Color(0xFFFFF8E7) : const Color(0xFFF5F8FC),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: absent ? const Color(0xFFF0D9A0) : const Color(0xFFDCE6F2),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            AppConstants.workPermitTypeLabel(
+                              permit.checklistTypeCode,
+                            ),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ),
+                        if (absent)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFE0B2),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const Text(
+                              'Наряд-допуск отсутствует',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF7A4E00),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Номер наряда-допуска: ${permit.permitNumber ?? '—'}',
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Дата выдачи: ${_formatPermitDate(permit.permitIssuedAt)}',
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                  ],
+                ),
+              );
+            }),
           ],
         ),
       ),

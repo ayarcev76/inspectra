@@ -69,27 +69,40 @@ export default function MobileAppPage() {
   return (
     <Box>
       {/* Header */}
-      <Box sx={{ mb: 4 }}>
-        <Stack direction="row" alignItems="center" gap={2} sx={{ mb: 1 }}>
+      <Box
+        sx={{
+          mb: 4,
+          p: { xs: 2, md: 3 },
+          borderRadius: 3,
+          background: 'linear-gradient(135deg, #1565c0 0%, #1e88e5 50%, #42a5f5 100%)',
+          color: '#fff',
+          boxShadow: '0 8px 24px rgba(21, 101, 192, 0.30)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 2,
+          flexWrap: 'wrap',
+        }}
+      >
+        <Stack direction="row" alignItems="center" gap={2}>
           <Box
             sx={{
               width: 56,
               height: 56,
               borderRadius: 2,
-              background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
+              background: 'rgba(255,255,255,0.18)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              boxShadow: '0 4px 12px rgba(16,185,129,0.3)',
             }}
           >
             <PhoneAndroidIcon sx={{ fontSize: 32, color: 'white' }} />
           </Box>
           <Box>
-            <Typography variant="h4" sx={{ fontWeight: 800, fontFamily: "'Manrope', sans-serif" }}>
+            <Typography variant="h4" sx={{ fontWeight: 800, color: '#fff', fontFamily: "'Manrope', sans-serif" }}>
               Мобильное приложение
             </Typography>
-            <Typography variant="body2" sx={{ color: '#64748b', mt: 0.25 }}>
+            <Typography variant="body2" sx={{ color: 'rgba(255,255,255,0.85)', mt: 0.25 }}>
               Инспектируйте прямо на месте — чек-листы, фото, offline-режим
             </Typography>
           </Box>
@@ -98,10 +111,11 @@ export default function MobileAppPage() {
           label={isApkAvailable ? "Android" : "Скоро будет доступно"}
           size="small"
           sx={{
-            backgroundColor: isApkAvailable ? alpha('#10b981', 0.1) : alpha('#f59e0b', 0.1),
-            color: isApkAvailable ? '#059669' : '#d97706',
+            backgroundColor: isApkAvailable ? 'rgba(255,255,255,0.2)' : alpha('#f59e0b', 0.2),
+            color: isApkAvailable ? '#fff' : '#d97706',
             fontWeight: 600,
             fontSize: '0.75rem',
+            border: isApkAvailable ? '1px solid rgba(255,255,255,0.5)' : undefined,
           }}
         />
       </Box>
@@ -109,7 +123,7 @@ export default function MobileAppPage() {
       <Grid container spacing={3}>
         {/* Download Card */}
         <Grid item xs={12} md={7}>
-          <Card sx={{ height: '100%' }}>
+          <Card sx={{ height: '100%', borderRadius: 3, boxShadow: '0 2px 20px rgba(0,0,0,0.08)' }}>
             <CardContent sx={{ p: 4 }}>
               <Typography variant="h6" sx={{ fontWeight: 700, mb: 2, fontFamily: "'Manrope', sans-serif" }}>
                 Скачать для Android
@@ -188,7 +202,7 @@ export default function MobileAppPage() {
 
         {/* QR Code Card */}
         <Grid item xs={12} md={5}>
-          <Card sx={{ height: '100%' }}>
+          <Card sx={{ height: '100%', borderRadius: 3, boxShadow: '0 2px 20px rgba(0,0,0,0.08)' }}>
             <CardContent sx={{ p: 4, textAlign: 'center' }}>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2, justifyContent: 'center' }}>
                 <QrCode2Icon sx={{ color: '#10b981' }} />
@@ -259,7 +273,7 @@ export default function MobileAppPage() {
       </Grid>
 
       {/* Installation Instructions */}
-      <Card sx={{ mt: 3 }}>
+      <Card sx={{ mt: 3, borderRadius: 3, boxShadow: '0 2px 20px rgba(0,0,0,0.08)' }}>
         <CardContent sx={{ p: 4 }}>
           <Typography variant="h6" sx={{ fontWeight: 700, mb: 3, fontFamily: "'Manrope', sans-serif" }}>
             Инструкция по установке

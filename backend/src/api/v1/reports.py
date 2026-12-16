@@ -17,6 +17,7 @@ from ...api.deps import (
 from ...models.inspection import (
     Inspection, InspectionChecklist, InspectionItemAnswer, InspectionPhoto,
 )
+from ...models.organization import ContractorOrganization
 from ...models.checklist import ChecklistItem, ChecklistNormativeRef
 from ...core.constants import AnswerStatus
 
@@ -238,11 +239,51 @@ async def get_dashboard_summary(
     result = await db.execute(recent_stmt)
     recent_inspections = result.scalars().all()
 
+    # Рейтинг подрядных организаций:
+    # (количество инспекций / количество нарушений) * 100%.
+    ratings_stmt = (
+        select(
+            ContractorOrganization.id,
+            ContractorOrganization.name,
+            func.count(Inspection.id),
+            func.coalesce(func.sum(Inspection.violations_count), 0),
+        )
+        .outerjoin(
+            Inspection,
+            Inspection.contractor_organization_id == ContractorOrganization.id,
+        )
+        .group_by(ContractorOrganization.id, ContractorOrganization.name)
+        .order_by(ContractorOrganization.name)
+    )
+    rating_rows = (await db.execute(ratings_stmt)).all()
+    contractor_ratings = []
+    for contractor_id, name, inspections_count, contractor_violations in rating_rows:
+        inspections_count = int(inspections_count or 0)
+        contractor_violations = int(contractor_violations or 0)
+        if inspections_count == 0:
+            rating = 0.0
+        elif contractor_violations == 0:
+            rating = 100.0
+        else:
+            rating = min(
+                100.0,
+                round(inspections_count / contractor_violations * 100, 1),
+            )
+        contractor_ratings.append({
+            "id": str(contractor_id),
+            "name": name,
+            "inspections_count": inspections_count,
+            "violations_count": contractor_violations,
+            "rating": rating,
+        })
+    contractor_ratings.sort(key=lambda r: (-r["rating"], r["name"]))
+
     return {
         "inspections_by_status": status_stats,
         "total_inspections": int(total_inspections or 0),
         "violations_count": int(violations_count or 0),
         "avg_score": round(float(avg_score), 2) if avg_score is not None else 0,
+        "contractor_ratings": contractor_ratings,
         "recent_inspections": [
             {
                 "id": str(i.id),

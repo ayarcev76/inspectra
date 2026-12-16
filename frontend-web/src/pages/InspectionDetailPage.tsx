@@ -22,6 +22,7 @@ import {
   Edit as EditIcon,
   CheckCircle as CheckCircleIcon,
   Visibility as VisibilityIcon,
+  FactCheck as FactCheckIcon,
 } from '@mui/icons-material';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
@@ -33,15 +34,26 @@ import type { AnswerSaveResponse } from '@/types/inspection';
 import StatusBadge from '@/components/StatusBadge';
 import ChecklistFiller from '@/components/ChecklistFiller';
 import PhotoUploader from '@/components/PhotoUploader';
+import PageHeader from '@/components/PageHeader';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 
-const inspectionStatusMap: Record<string, { label: string }> = {
-  draft: { label: 'Черновик' },
-  in_progress: { label: 'В процессе' },
-  completed: { label: 'Завершена' },
-  submitted: { label: 'Отправлена' },
-  archived: { label: 'Архив' },
+const workPermitTypeLabels: Record<string, string> = {
+  repair: 'Ремонтные работы',
+  hot_work: 'Огневые работы',
+  gas_dangerous: 'Газоопасные работы',
+  work_at_height: 'Работы на высоте',
+  earth_work: 'Земляные работы',
+  lifting: 'Погрузочно-разгрузочные работы',
+  electrical: 'Электромонтажные работы',
+  workspace: 'Рабочее место',
 };
+
+function formatPermitDate(value?: string | null): string {
+  if (!value) return '—';
+  const parts = value.slice(0, 10).split('-');
+  if (parts.length !== 3) return value;
+  return `${parts[2]}.${parts[1]}.${parts[0]}`;
+}
 
 export default function InspectionDetailPage() {
   const navigate = useNavigate();
@@ -117,7 +129,6 @@ export default function InspectionDetailPage() {
     );
   }
 
-  const statusInfo = inspectionStatusMap[inspection.status];
   const checklists = (inspection as any).checklists || [];
   const inspectionNo = (inspection as any).inspection_no || '';
   const inspectionDate = inspection.started_at
@@ -313,132 +324,104 @@ export default function InspectionDetailPage() {
         </Alert>
       )}
       {/* Header */}
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
-        <Box>
-          <Typography variant="h5" sx={{ fontWeight: 600, mb: 1 }}>
-            {inspectionNo || 'Без номера'}
-          </Typography>
-          <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', flexWrap: 'wrap' }}>
-            <StatusBadge status={inspection.status} />
-            {statusInfo && <Chip label={statusInfo.label} size="small" variant="outlined" />}
+      <PageHeader
+        icon={<FactCheckIcon sx={{ fontSize: 32 }} />}
+        title={inspectionNo || 'Без номера'}
+        subtitleLines={[
+          inspection.enterprise_name || '—',
+          inspection.department_name ||
+            (inspection.department_path && inspection.department_path.length > 0
+              ? inspection.department_path.join(' / ')
+              : '—'),
+          inspection.workplace || '—',
+          ...(inspection.contractor_organization_id
+            ? [inspection.contractor_organization_name || '—']
+            : []),
+        ]}
+        backText="Назад"
+        onBack={() => navigate('/inspections')}
+        action={
+          <Box sx={{ display: 'flex', gap: 1 }}>
+            {inspection.status === 'draft' && (
+              <Button
+                variant="contained"
+                startIcon={<SaveIcon />}
+                onClick={handleSave}
+                disabled={saveLoading}
+                sx={{
+                  background: 'linear-gradient(135deg, rgba(255,255,255,0.25) 0%, rgba(255,255,255,0.05) 100%)',
+                  color: '#fff',
+                  border: '1px solid rgba(255,255,255,0.5)',
+                  '&:hover': { bgcolor: 'rgba(255,255,255,0.15)' },
+                }}
+              >
+                {saveLoading ? 'Сохранение...' : 'Сохранить'}
+              </Button>
+            )}
+            {inspection.status === 'draft' && !fillMode && (
+              <Button
+                variant="contained"
+                startIcon={<CheckCircleIcon />}
+                onClick={handleStartInspection}
+                disabled={saveLoading}
+                sx={{
+                  background: 'linear-gradient(135deg, #f9a825 0%, #f57f17 100%)',
+                  boxShadow: '0 6px 16px rgba(245, 127, 23, 0.35)',
+                }}
+              >
+                Начать инспекцию
+              </Button>
+            )}
+            {inspection.status === 'in_progress' && !fillMode && (
+              <Button
+                variant="contained"
+                startIcon={<CheckCircleIcon />}
+                onClick={handleComplete}
+                disabled={saveLoading || !allChecklistsComplete}
+                sx={{
+                  background: 'linear-gradient(135deg, #2e7d32 0%, #1b5e20 100%)',
+                  boxShadow: '0 6px 16px rgba(46, 125, 50, 0.35)',
+                }}
+              >
+                {saveLoading ? 'Завершение...' : 'Завершить инспекцию'}
+              </Button>
+            )}
           </Box>
-          {(inspection.enterprise_name || (inspection.department_path?.length ?? 0) > 0) && (
-            <Box
-              sx={{
-                mt: 2,
-                pl: 2,
-                py: 0.5,
-                borderLeft: '2px solid',
-                borderColor: 'primary.main',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 0.75,
-              }}
-            >
-              {inspection.enterprise_name && (
-                <Box
-                  sx={{
-                    display: 'grid',
-                    gridTemplateColumns: { xs: '1fr', sm: '180px 1fr' },
-                    columnGap: 2,
-                    rowGap: 0.25,
-                    alignItems: 'baseline',
-                  }}
-                >
-                  <Typography
-                    variant="caption"
-                    sx={{
-                      color: 'text.secondary',
-                      fontWeight: 600,
-                      letterSpacing: '0.04em',
-                      textTransform: 'uppercase',
-                    }}
-                  >
-                    Предприятие
-                  </Typography>
-                  <Typography variant="body1" sx={{ fontWeight: 600, lineHeight: 1.3 }}>
-                    {inspection.enterprise_name}
-                  </Typography>
-                </Box>
-              )}
-              {(inspection.department_path || []).map((name, idx, arr) => (
-                <Box
-                  key={`${name}-${idx}`}
-                  sx={{
-                    display: 'grid',
-                    gridTemplateColumns: { xs: '1fr', sm: '180px 1fr' },
-                    columnGap: 2,
-                    rowGap: 0.25,
-                    alignItems: 'baseline',
-                  }}
-                >
-                  <Typography
-                    variant="caption"
-                    sx={{
-                      color: 'text.secondary',
-                      fontWeight: 600,
-                      letterSpacing: '0.04em',
-                      textTransform: 'uppercase',
-                    }}
-                  >
-                    {idx === 0 ? 'Подразделение' : 'Дочернее подразделение'}
-                  </Typography>
-                  <Typography
-                    variant="body1"
-                    sx={{ fontWeight: idx === arr.length - 1 ? 600 : 400, lineHeight: 1.3 }}
-                  >
-                    {name}
-                  </Typography>
-                </Box>
-              ))}
-            </Box>
-          )}
-        </Box>
-        <Box sx={{ display: 'flex', gap: 1 }}>
-          <Button variant="outlined" onClick={async () => { await loadInspection(); navigate('/inspections'); }}>
-            Назад
-          </Button>
-          {inspection.status === 'draft' && (
-            <Button
-              variant="contained"
-              startIcon={<SaveIcon />}
-              onClick={handleSave}
-              disabled={saveLoading}
-              sx={{
-                background: `linear-gradient(135deg, #1976d2 0%, #1565c0 100%)`,
-              }}
-            >
-              {saveLoading ? 'Сохранение...' : 'Сохранить'}
-            </Button>
-          )}
-          {inspection.status === 'draft' && !fillMode && (
-            <Button
-              variant="contained"
-              startIcon={<CheckCircleIcon />}
-              onClick={handleStartInspection}
-              disabled={saveLoading}
-              sx={{
-                background: `linear-gradient(135deg, #f9a825 0%, #f57f17 100%)`,
-              }}
-            >
-              Начать инспекцию
-            </Button>
-          )}
-          {inspection.status === 'in_progress' && !fillMode && (
-            <Button
-              variant="contained"
-              startIcon={<CheckCircleIcon />}
-              onClick={handleComplete}
-              disabled={saveLoading || !allChecklistsComplete}
-              sx={{
-                background: `linear-gradient(135deg, #2e7d32 0%, #1b5e20 100%)`,
-              }}
-            >
-              {saveLoading ? 'Завершение...' : 'Завершить инспекцию'}
-            </Button>
-          )}
-        </Box>
+        }
+      />
+
+      <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', flexWrap: 'wrap', mb: 2 }}>
+        <StatusBadge status={inspection.status} />
       </Box>
+
+      {(inspection.department_path?.length ?? 0) > 0 && inspection.department_path && (
+        <Box
+          sx={{
+            mb: 3,
+            pl: 2,
+            py: 1,
+            borderLeft: '2px solid',
+            borderColor: 'primary.main',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 0.75,
+          }}
+        >
+          {inspection.department_path.map((name, idx) => (
+            <Box key={`${name}-${idx}`} sx={{ display: 'flex', alignItems: 'baseline', gap: 1 }}>
+              <Typography
+                variant="caption"
+                sx={{ color: 'text.secondary', fontWeight: 600, letterSpacing: '0.04em', textTransform: 'uppercase', minWidth: 180 }}
+              >
+                {idx === 0 ? 'Подразделение' : 'Дочернее подразделение'}
+              </Typography>
+              <Typography variant="body1" sx={{ fontWeight: 600, lineHeight: 1.3 }}>
+                {name}
+              </Typography>
+            </Box>
+          ))}
+        </Box>
+      )}
 
       {inspection.status === 'in_progress' && !allChecklistsComplete && (
         <Alert severity="warning" sx={{ mb: 3 }}>
@@ -475,7 +458,7 @@ export default function InspectionDetailPage() {
       {/* Summary Cards */}
       <Grid container spacing={2} sx={{ mb: 3 }}>
         <Grid item xs={12} sm={4}>
-          <Card>
+          <Card sx={{ borderRadius: 3, boxShadow: '0 2px 20px rgba(0,0,0,0.08)' }}>
             <CardContent>
               <Typography variant="body2" color="text.secondary">
                 Место производства работ
@@ -519,7 +502,7 @@ export default function InspectionDetailPage() {
           </Card>
         </Grid>
         <Grid item xs={12} sm={4}>
-          <Card>
+          <Card sx={{ borderRadius: 3, boxShadow: '0 2px 20px rgba(0,0,0,0.08)' }}>
             <CardContent>
               <Typography variant="body2" color="text.secondary">
                 Дата проведения
@@ -531,7 +514,7 @@ export default function InspectionDetailPage() {
           </Card>
         </Grid>
         <Grid item xs={12} sm={4}>
-          <Card>
+          <Card sx={{ borderRadius: 3, boxShadow: '0 2px 20px rgba(0,0,0,0.08)' }}>
             <CardContent>
               <Typography variant="body2" color="text.secondary">
                 Оценка
@@ -556,7 +539,7 @@ export default function InspectionDetailPage() {
           </Card>
         </Grid>
         <Grid item xs={12} sm={4}>
-          <Card>
+          <Card sx={{ borderRadius: 3, boxShadow: '0 2px 20px rgba(0,0,0,0.08)' }}>
             <CardContent>
               <Typography variant="body2" color="text.secondary">
                 Нарушения
@@ -567,12 +550,100 @@ export default function InspectionDetailPage() {
             </CardContent>
           </Card>
         </Grid>
+        <Grid item xs={12} sm={4}>
+          <Card sx={{ borderRadius: 3, boxShadow: '0 2px 20px rgba(0,0,0,0.08)' }}>
+            <CardContent>
+              <Typography variant="body2" color="text.secondary">
+                Инспектор
+              </Typography>
+              <Typography variant="h6" sx={{ fontWeight: 600 }}>
+                {inspection.primary_inspector_name || '—'}
+              </Typography>
+            </CardContent>
+          </Card>
+        </Grid>
       </Grid>
+
+      {/* Наряды-допуски */}
+      {Array.isArray(inspection.work_permits) && inspection.work_permits.length > 0 && (
+        <Paper
+          sx={{
+            mb: 3,
+            borderRadius: 3,
+            overflow: 'hidden',
+            boxShadow: '0 2px 20px rgba(0,0,0,0.08)',
+          }}
+        >
+          <Box sx={{ px: 2, py: 2 }}>
+            <Typography variant="h6" sx={{ fontWeight: 600 }}>
+              Наряды-допуски
+            </Typography>
+          </Box>
+          <Divider />
+          <Box
+            sx={{
+              p: 2,
+              display: 'grid',
+              gridTemplateColumns: { xs: '1fr', md: 'repeat(2, 1fr)' },
+              gap: 1.5,
+            }}
+          >
+            {inspection.work_permits.map((permit) => (
+              <Card
+                key={permit.id || permit.checklist_type_code}
+                variant="outlined"
+                sx={{
+                  borderRadius: 2,
+                  borderColor: permit.is_absent ? '#f0d9a0' : undefined,
+                  bgcolor: permit.is_absent ? '#fffaf0' : undefined,
+                }}
+              >
+                <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
+                  <Box
+                    sx={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 1,
+                      mb: 1,
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                      {workPermitTypeLabels[permit.checklist_type_code] ||
+                        permit.checklist_type_code}
+                    </Typography>
+                    {permit.is_absent && (
+                      <Chip
+                        label="Наряд-допуск отсутствует"
+                        size="small"
+                        color="warning"
+                      />
+                    )}
+                  </Box>
+                  <Typography variant="body2" color="text.secondary">
+                    Номер наряда-допуска:{' '}
+                    <Box component="span" sx={{ color: 'text.primary', fontWeight: 600 }}>
+                      {permit.permit_number || '—'}
+                    </Box>
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                    Дата выдачи:{' '}
+                    <Box component="span" sx={{ color: 'text.primary', fontWeight: 600 }}>
+                      {formatPermitDate(permit.permit_issued_at)}
+                    </Box>
+                  </Typography>
+                </CardContent>
+              </Card>
+            ))}
+          </Box>
+        </Paper>
+      )}
 
       {/* Main Content */}
       <Grid container spacing={3}>
         <Grid item xs={12} md={8}>
-          <Paper sx={{ borderRadius: 2, overflow: 'hidden' }}>
+          <Paper sx={{ borderRadius: 3, overflow: 'hidden', boxShadow: '0 2px 20px rgba(0,0,0,0.08)' }}>
             <Box sx={{ px: 2, py: 2, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <Typography variant="h6" sx={{ fontWeight: 600 }}>
                 {inspectionNo ? `Инспекция ${inspectionNo}` : 'Заполнение чек-листа'}
@@ -692,7 +763,7 @@ export default function InspectionDetailPage() {
 
         {/* Violations sidebar */}
         <Grid item xs={12} md={4}>
-          <Paper sx={{ borderRadius: 2, overflow: 'hidden' }}>
+          <Paper sx={{ borderRadius: 3, overflow: 'hidden', boxShadow: '0 2px 20px rgba(0,0,0,0.08)' }}>
             <Box sx={{ px: 2, py: 2 }}>
               <Typography variant="h6" sx={{ fontWeight: 600 }}>
                 Нарушения

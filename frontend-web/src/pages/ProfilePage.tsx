@@ -191,21 +191,33 @@ export default function ProfilePage() {
     setSaveError(null);
   }, []);
 
-  const avatarGradient = `linear-gradient(135deg, ${theme.palette.primary.main} 0%, ${theme.palette.primary.dark} 100%)`;
-
   return (
     <Box>
       {/* Шапка профиля */}
-      <Box sx={{ mb: 3, display: 'flex', alignItems: 'center', gap: 2 }}>
+      <Box
+        sx={{
+          mb: 3,
+          display: 'flex',
+          alignItems: 'center',
+          gap: 2,
+          p: { xs: 2, md: 3 },
+          borderRadius: 3,
+          background: 'linear-gradient(135deg, #1565c0 0%, #1e88e5 50%, #42a5f5 100%)',
+          color: '#fff',
+          boxShadow: '0 8px 24px rgba(21, 101, 192, 0.30)',
+          flexWrap: 'wrap',
+        }}
+      >
         <Avatar
           sx={{
             width: 72,
             height: 72,
-            bgcolor: avatarGradient,
+            bgcolor: 'rgba(255,255,255,0.2)',
+            border: '2px solid rgba(255,255,255,0.4)',
             color: 'white',
             fontSize: '1.5rem',
             fontWeight: 700,
-            boxShadow: `0 4px 12px ${alpha(theme.palette.primary.main, 0.3)}`,
+            boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
           }}
         >
           {user?.full_name
@@ -216,7 +228,7 @@ export default function ProfilePage() {
             .slice(0, 2)}
         </Avatar>
         <Box>
-          <Typography variant="h5" sx={{ fontWeight: 700, fontFamily: "'Manrope', sans-serif" }}>
+          <Typography variant="h5" sx={{ fontWeight: 700, color: '#fff', fontFamily: "'Manrope', sans-serif" }}>
             {user?.full_name || 'Пользователь'}
           </Typography>
           <Box sx={{ display: 'flex', gap: 1, mt: 0.5, flexWrap: 'wrap' }}>
@@ -225,16 +237,19 @@ export default function ProfilePage() {
               size="small"
               variant="outlined"
               icon={<EmailIcon sx={{ fontSize: 14 }} />}
-              sx={{ fontSize: '0.75rem' }}
+              sx={{ fontSize: '0.75rem', color: '#fff', borderColor: 'rgba(255,255,255,0.5)' }}
             />
             {user?.roles?.map((role) => (
               <Chip
                 key={role}
                 label={roleLabels[role]}
                 size="small"
-                color={role === 'admin' ? 'secondary' : 'default'}
-                variant={role === 'admin' ? 'filled' : 'outlined'}
-                sx={{ fontSize: '0.75rem' }}
+                sx={{
+                  fontSize: '0.75rem',
+                  bgcolor: 'rgba(255,255,255,0.2)',
+                  color: '#fff',
+                  borderColor: 'rgba(255,255,255,0.5)',
+                }}
               />
             ))}
           </Box>
@@ -245,10 +260,11 @@ export default function ProfilePage() {
       <Paper
         elevation={0}
         sx={{
-          borderRadius: 2,
+          borderRadius: 3,
           border: `1px solid ${theme.palette.divider}`,
           overflow: 'hidden',
           background: 'white',
+          boxShadow: '0 2px 20px rgba(0,0,0,0.08)',
         }}
       >
         <Box sx={{ borderBottom: 1, borderColor: 'divider' }}>

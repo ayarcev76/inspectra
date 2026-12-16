@@ -1,7 +1,7 @@
 from pydantic import BaseModel, Field
 from typing import Optional, List, Any, Dict, Literal
 from uuid import UUID
-from datetime import datetime
+from datetime import datetime, date
 
 from .checklist import NormativeRefOut, ItemFlagsOut, TimeEstimateOut, ChecklistDependencyOut
 
@@ -138,11 +138,33 @@ class InspectionChecklistOut(BaseModel):
 
 # === Inspection ===
 
+class InspectionWorkPermitIn(BaseModel):
+    checklist_type_code: str
+    permit_number: Optional[str] = None
+    permit_issued_at: Optional[date] = None
+    is_absent: bool = False
+
+
+class InspectionWorkPermitOut(BaseModel):
+    id: UUID
+    checklist_type_code: str
+    permit_number: Optional[str] = None
+    permit_issued_at: Optional[date] = None
+    is_absent: bool = False
+
+    model_config = {"from_attributes": True}
+
+
 class InspectionCreate(BaseModel):
     enterprise_id: str
     department_id: Optional[str] = None
     checklist_types: List[str]
     workplace: Optional[str] = None
+    # Подрядная организация, выполняющая работы (NULL — работы выполняются
+    # без подрядчика).
+    contractor_organization_id: Optional[str] = None
+    # Наряды-допуски по видам работ, требующим их оформления.
+    work_permits: List[InspectionWorkPermitIn] = []
     source: Optional[str] = "web"
     # Клиентский идемпотентный идентификатор инспекции (офлайн-создание).
     client_uuid: Optional[str] = None
@@ -154,6 +176,7 @@ class InspectionUpdate(BaseModel):
     status: Optional[str] = None
     department_id: Optional[str] = None
     workplace: Optional[str] = None
+    contractor_organization_id: Optional[str] = None
     source: Optional[str] = None
 
 
@@ -163,6 +186,7 @@ class InspectionOut(BaseModel):
     enterprise_id: UUID
     department_id: Optional[UUID] = None
     primary_inspector_id: UUID
+    primary_inspector_name: Optional[str] = None
     checklist_types: List[str]
     status: str
     started_at: Optional[datetime] = None
@@ -173,6 +197,9 @@ class InspectionOut(BaseModel):
     violations_count: Optional[int] = Field(default=None)
     source: Optional[str] = None
     workplace: Optional[str] = None
+    contractor_organization_id: Optional[UUID] = None
+    contractor_organization_name: Optional[str] = None
+    work_permits: List[InspectionWorkPermitOut] = []
     checklists: List[InspectionChecklistOut] = []
 
     model_config = {"from_attributes": True}

@@ -1,34 +1,115 @@
 import 'package:flutter/material.dart';
 
-/// Заставка на время восстановления сессии.
-class SplashScreen extends StatelessWidget {
+import '../../widgets/brand_shield.dart';
+
+/// Фирменная стартовая заставка: логотип появляется и плавно «устанавливается»,
+/// пока загружаются и восстанавливаются данные приложения.
+class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
 
   @override
+  State<SplashScreen> createState() => _SplashScreenState();
+}
+
+class _SplashScreenState extends State<SplashScreen>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _logoScale;
+  late final Animation<double> _fadeIn;
+  late final Animation<double> _textSlide;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      // ~2.4s полного проигрывания: логотип вырастает, затем «приземляется».
+      duration: const Duration(milliseconds: 2400),
+    );
+    // Появление+увеличение логотипа с лёгкой «пружиной».
+    _logoScale = CurvedAnimation(
+      parent: _controller,
+      curve: const Interval(0.0, 0.55, curve: Curves.easeOutBack),
+    );
+    _fadeIn = CurvedAnimation(
+      parent: _controller,
+      curve: const Interval(0.2, 0.6, curve: Curves.easeOut),
+    );
+    // Текст и индикатор подъезжают снизу после появления логотипа.
+    _textSlide = CurvedAnimation(
+      parent: _controller,
+      curve: const Interval(0.5, 0.85, curve: Curves.easeOut),
+    );
+    _controller.forward();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
+      backgroundColor: dark ? const Color(0xFF0F172A) : Colors.white,
+      body: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, _) {
+          // Пульсация после приземления (для живости до конца загрузки).
+          final idle = (1 - (_controller.value - 0.8).clamp(0.0, 0.2) / 0.2);
+          final pulse = 1.0 + 0.03 * (1 - idle);
+          return Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(
-                  Icons.fact_check_outlined,
-                  size: 72,
-                  color: Theme.of(context).colorScheme.primary,
+                Opacity(
+                  opacity: _fadeIn.value,
+                  child: Transform.scale(
+                    scale: _logoScale.value * pulse,
+                    child: const BrandShield(size: 84),
+                  ),
                 ),
-                const SizedBox(height: 16),
-                const Text('Inspectra',
-                    style:
-                        TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 24),
-                const CircularProgressIndicator(),
+                const SizedBox(height: 22),
+                Opacity(
+                  opacity: _textSlide.value.clamp(0.0, 1.0),
+                  child: Transform.translate(
+                    offset: Offset(0, 24 * (1 - _textSlide.value)),
+                    child: Column(
+                      children: [
+                        Text(
+                          'Инспектра',
+                          style: TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w800,
+                            color:
+                                dark ? Colors.white : const Color(0xFF0F172A),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Система инспекций производственной безопасности',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: dark ? Colors.white70 : const Color(0xFF64748B),
+                          ),
+                        ),
+                        const SizedBox(height: 30),
+                        const SizedBox(
+                          width: 26,
+                          height: 26,
+                          child: CircularProgressIndicator(strokeWidth: 3),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ],
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }

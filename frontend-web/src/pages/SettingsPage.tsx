@@ -12,13 +12,14 @@ import {
   CircularProgress,
 } from '@mui/material';
 import {
-  Settings as SettingsIcon,
   Save as SaveIcon,
   Web as WebIcon,
   MobileFriendly as MobileIcon,
   Assessment as ReportIcon,
 } from '@mui/icons-material';
 import { useSettings, useUpdateSettingsBulk } from '@/hooks/useSettings';
+import PageHeader from '@/components/PageHeader';
+import { Tune as TuneIcon } from '@mui/icons-material';
 
 // ── Символическая метаданные настроек ──────────────────────────────────
 
@@ -159,7 +160,7 @@ function SettingsSection({
   onChange: (key: string, val: boolean | number) => void;
 }) {
   return (
-    <Paper sx={{ borderRadius: 2, overflow: 'hidden', mb: 3 }}>
+    <Paper sx={{ borderRadius: 3, overflow: 'hidden', mb: 3, boxShadow: '0 2px 20px rgba(0,0,0,0.08)' }}>
       <Box
         sx={{
           px: 2,
@@ -167,7 +168,8 @@ function SettingsSection({
           display: 'flex',
           alignItems: 'center',
           gap: 1,
-          backgroundColor: '#f5f5f5',
+          background: 'linear-gradient(135deg, #f0f5ff 0%, #f8fafc 100%)',
+          borderBottom: '1px solid #e2e8f0',
         }}
       >
         {icon}
@@ -267,22 +269,27 @@ export default function SettingsPage() {
 
   return (
     <Box>
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          <SettingsIcon />
-          <Typography variant="h5" sx={{ fontWeight: 600 }}>
-            Настройки
-          </Typography>
-        </Box>
-        <Button
-          variant="contained"
-          startIcon={saving ? <CircularProgress size={20} /> : <SaveIcon />}
-          onClick={handleSave}
-          disabled={!hasChanges || saving}
-        >
-          Сохранить
-        </Button>
-      </Box>
+      <PageHeader
+        icon={<TuneIcon sx={{ fontSize: 32 }} />}
+        title="Настройки"
+        subtitle="Конфигурация веб-интерфейса, отчётности и мобильного приложения."
+        action={
+          <Button
+            variant="contained"
+            startIcon={saving ? <CircularProgress size={20} /> : <SaveIcon />}
+            onClick={handleSave}
+            disabled={!hasChanges || saving}
+            sx={{
+              background: 'linear-gradient(135deg, rgba(255,255,255,0.25) 0%, rgba(255,255,255,0.05) 100%)',
+              color: '#fff',
+              border: '1px solid rgba(255,255,255,0.5)',
+              '&:hover': { bgcolor: 'rgba(255,255,255,0.15)' },
+            }}
+          >
+            Сохранить
+          </Button>
+        }
+      />
 
       {/* Status messages */}
       {saveSuccess && (

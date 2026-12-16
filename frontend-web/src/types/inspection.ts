@@ -56,6 +56,7 @@ export interface Inspection extends BaseEntity {
   department_name?: string | null;
   department_path?: string[];
   primary_inspector_id: string;
+  primary_inspector_name?: string | null;
   secondary_inspector_id?: string | null;
   work_order_no?: string | null;
   inspection_no: string;
@@ -69,9 +70,20 @@ export interface Inspection extends BaseEntity {
   violations_count?: number;
   source?: string;
   workplace?: string | null;
+  contractor_organization_id?: string | null;
+  contractor_organization_name?: string | null;
+  work_permits?: InspectionWorkPermit[];
   title?: string;
   description?: string;
   checklists?: InspectionChecklist[];
+}
+
+export interface InspectionWorkPermit {
+  id?: string;
+  checklist_type_code: string;
+  permit_number?: string | null;
+  permit_issued_at?: string | null;
+  is_absent: boolean;
 }
 
 export interface InspectionCreate {
@@ -79,6 +91,8 @@ export interface InspectionCreate {
   department_id?: string;
   checklist_types: string[];
   workplace?: string | null;
+  contractor_organization_id?: string | null;
+  work_permits?: InspectionWorkPermit[];
 }
 
 // === Checklist Filler Types ===

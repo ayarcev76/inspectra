@@ -44,6 +44,7 @@ import {
   Cancel as CancelIcon,
   Visibility as VisibilityIcon,
   Pending as PendingIcon,
+  ManageAccounts as ManageAccountsIcon,
 } from '@mui/icons-material';
 import { toastStore } from '@/stores/toastStore';
 import { UserRole, UserRoleEntry } from '@/types/common';
@@ -59,6 +60,7 @@ import { getUsers, createUser, updateUser, deleteUser } from '@/api/users';
 import { getOrganizationsTree } from '@/api/organizations';
 import type { OrganizationTreeItem, DepartmentTreeItem } from '@/types/organization';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import PageHeader from '@/components/PageHeader';
 
 const ALL_ROLES: UserRole[] = ['admin', 'inspector', 'coordinator', 'scheduler'];
 
@@ -419,18 +421,21 @@ export default function UsersPage() {
 
   return (
     <Box>
-      <Typography variant="h5" sx={{ fontWeight: 600, mb: 3, fontFamily: "'Manrope', sans-serif" }}>
-        Управление пользователями
-      </Typography>
+      <PageHeader
+        icon={<ManageAccountsIcon sx={{ fontSize: 32 }} />}
+        title="Управление пользователями"
+        subtitle="Пользователи системы и заявки на регистрацию."
+      />
 
       {/* Табы */}
       <Paper
         elevation={0}
         sx={{
-          borderRadius: 2,
+          borderRadius: 3,
           border: `1px solid ${theme.palette.divider}`,
           overflow: 'hidden',
           background: 'white',
+          boxShadow: '0 2px 20px rgba(0,0,0,0.08)',
         }}
       >
         <Box sx={{ borderBottom: 1, borderColor: 'divider' }}>
@@ -495,7 +500,7 @@ export default function UsersPage() {
               </Button>
             </Box>
 
-            <Paper sx={{ borderRadius: 2, overflow: 'hidden', border: `1px solid ${theme.palette.divider}` }}>
+            <Paper sx={{ borderRadius: 3, overflow: 'hidden', boxShadow: '0 2px 20px rgba(0,0,0,0.08)', border: `1px solid ${theme.palette.divider}` }}>
               <Box sx={{ px: 2, py: 2, display: 'flex', gap: 2, flexWrap: 'wrap' }}>
                 <TextField
                   placeholder="Поиск по имени или email..."
@@ -784,7 +789,7 @@ export default function UsersPage() {
           {/* Статистика */}
           <Grid container spacing={2} sx={{ mb: 3 }}>
             <Grid item xs={12} sm={4}>
-              <Card elevation={0} sx={{ border: `1px solid ${theme.palette.divider}`, borderRadius: 2 }}>
+              <Card elevation={0} sx={{ border: `1px solid ${theme.palette.divider}`, borderRadius: 2, boxShadow: '0 2px 20px rgba(0,0,0,0.08)' }}>
                 <CardContent>
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
                     <PendingIcon color="warning" />
@@ -795,7 +800,7 @@ export default function UsersPage() {
               </Card>
             </Grid>
             <Grid item xs={12} sm={4}>
-              <Card elevation={0} sx={{ border: `1px solid ${theme.palette.divider}`, borderRadius: 2 }}>
+              <Card elevation={0} sx={{ border: `1px solid ${theme.palette.divider}`, borderRadius: 2, boxShadow: '0 2px 20px rgba(0,0,0,0.08)' }}>
                 <CardContent>
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
                     <Chip label="Ожидает" size="small" color="warning" sx={{ textTransform: 'capitalize' }} />
@@ -806,7 +811,7 @@ export default function UsersPage() {
               </Card>
             </Grid>
             <Grid item xs={12} sm={4}>
-              <Card elevation={0} sx={{ border: `1px solid ${theme.palette.divider}`, borderRadius: 2 }}>
+              <Card elevation={0} sx={{ border: `1px solid ${theme.palette.divider}`, borderRadius: 2, boxShadow: '0 2px 20px rgba(0,0,0,0.08)' }}>
                 <CardContent>
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
                     <Chip label="Одобрена" size="small" color="success" sx={{ textTransform: 'capitalize' }} />
@@ -827,7 +832,7 @@ export default function UsersPage() {
               </Typography>
             </Box>
 
-            <Paper sx={{ borderRadius: 2, overflow: 'hidden', border: `1px solid ${theme.palette.divider}` }}>
+            <Paper sx={{ borderRadius: 3, overflow: 'hidden', boxShadow: '0 2px 20px rgba(0,0,0,0.08)', border: `1px solid ${theme.palette.divider}` }}>
               <Box sx={{ px: 2, py: 2, display: 'flex', gap: 2, flexWrap: 'wrap' }}>
                 <TextField
                   placeholder="Поиск по имени или email..."

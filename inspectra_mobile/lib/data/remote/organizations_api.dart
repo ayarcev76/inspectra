@@ -40,6 +40,42 @@ class OrganizationsApi {
         .toList();
   }
 
+  /// Подрядные организации (`GET /contractors/`).
+  Future<List<ContractorOrganization>> getContractors() async {
+    final response =
+        await _client.send(() => _client.dio.get('/contractors/'));
+    final data = response.data;
+    final list = data is List ? data : (data['items'] as List? ?? const []);
+    return list
+        .map((e) => ContractorOrganization.fromJson(
+            Map<String, dynamic>.from(e as Map)))
+        .toList();
+  }
+
+  /// Добавить подрядную организацию (`POST /contractors/`).
+  Future<ContractorOrganization> createContractor({
+    required String name,
+    String? address,
+    String? inn,
+    String? responsiblePerson,
+    String? phone,
+    String? email,
+  }) async {
+    final response = await _client.send(() => _client.dio.post(
+          '/contractors/',
+          data: {
+            'name': name,
+            'address': address,
+            'inn': inn,
+            'responsible_person': responsiblePerson,
+            'phone': phone,
+            'email': email,
+          },
+        ));
+    return ContractorOrganization.fromJson(
+        Map<String, dynamic>.from(response.data as Map));
+  }
+
   /// Подразделения предприятия (`GET /organizations/enterprises/{id}/departments`).
   Future<List<SubDepartment>> getDepartments(String enterpriseId) async {
     final response = await _client.send(() => _client.dio

@@ -90,6 +90,8 @@ class _RecordingInspectionsRepository extends InspectionsRepository {
     required String clientUuid,
     required String enterpriseId,
     String? departmentId,
+    String? contractorOrganizationId,
+    List<InspectionWorkPermit> workPermits = const [],
     required List<String> checklistTypes,
     Map<String, String>? clientChecklistIds,
     String? workplace,

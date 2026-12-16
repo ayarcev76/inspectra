@@ -16,7 +16,6 @@ class TokenStorage {
   static const _kRefreshToken = 'refresh_token';
   static const _kAccessExpiry = 'access_expiry';
   static const _kUser = 'user_json';
-  static const _kApiBaseUrl = 'api_base_url';
   static const _kBiometricDeviceId = 'biometric_device_id';
   static const _kBiometricEnabled = 'biometric_enabled';
 
@@ -24,7 +23,6 @@ class TokenStorage {
   String? _cachedRefreshToken;
   DateTime? _cachedAccessExpiry;
   Map<String, dynamic>? _cachedUser;
-  String? _cachedApiBaseUrl;
   String? _cachedBiometricDeviceId;
   bool _cachedBiometricEnabled = false;
 
@@ -54,9 +52,6 @@ class TokenStorage {
     await _storage.delete(key: _kBiometricDeviceId);
     await _storage.delete(key: _kBiometricEnabled);
   }
-
-  /// Сохранённый пользователем адрес бэкенда (переопределяет значение сборки).
-  String? get apiBaseUrl => _cachedApiBaseUrl;
 
   /// Access-токен считается валидным, если он есть и не истекает в течение минуты.
   bool get hasValidAccessToken {
@@ -91,22 +86,9 @@ class TokenStorage {
         _cachedUser = null;
       }
     }
-    _cachedApiBaseUrl = await _storage.read(key: _kApiBaseUrl);
     _cachedBiometricDeviceId = await _storage.read(key: _kBiometricDeviceId);
     _cachedBiometricEnabled =
         (await _storage.read(key: _kBiometricEnabled)) == 'true';
-  }
-
-  /// Сохранить адрес бэкенда (переопределяет значение сборки).
-  Future<void> saveApiBaseUrl(String url) async {
-    _cachedApiBaseUrl = url;
-    await _storage.write(key: _kApiBaseUrl, value: url);
-  }
-
-  /// Сбросить адрес бэкенда к значению сборки.
-  Future<void> clearApiBaseUrl() async {
-    _cachedApiBaseUrl = null;
-    await _storage.delete(key: _kApiBaseUrl);
   }
 
   /// Сохранить токены (и, опционально, профиль пользователя).

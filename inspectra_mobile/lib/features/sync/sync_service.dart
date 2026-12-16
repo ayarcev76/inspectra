@@ -124,6 +124,9 @@ class SyncService extends ChangeNotifier {
     final departments = _parseList(payload['departments'])
         .map((e) => SubDepartment.fromJson(e))
         .toList();
+    final contractors = _parseList(payload['contractors'])
+        .map((e) => ContractorOrganization.fromJson(e))
+        .toList();
     final types = _parseList(payload['checklist_types'])
         .map((e) => ChecklistType.fromJson(e))
         .toList();
@@ -148,6 +151,7 @@ class SyncService extends ChangeNotifier {
       await _db.upsertOrganizations(orgs);
       await _db.upsertEnterprises(enterprises);
       await _db.upsertDepartments(departments);
+      await _db.upsertContractors(contractors);
       await _db.upsertChecklistTypes(types);
       await _db.replaceTemplates(templates);
 
@@ -205,6 +209,9 @@ class SyncService extends ChangeNotifier {
     final departments = _parseList(payload['departments'])
         .map((e) => SubDepartment.fromJson(e))
         .toList();
+    final contractors = _parseList(payload['contractors'])
+        .map((e) => ContractorOrganization.fromJson(e))
+        .toList();
     final types = _parseList(payload['checklist_types'])
         .map((e) => ChecklistType.fromJson(e))
         .toList();
@@ -223,6 +230,12 @@ class SyncService extends ChangeNotifier {
       if (orgs.isNotEmpty) await _db.upsertOrganizations(orgs);
       if (enterprises.isNotEmpty) await _db.upsertEnterprises(enterprises);
       if (departments.isNotEmpty) await _db.upsertDepartments(departments);
+      if (payload.containsKey('contractors')) {
+        await _db.clearContractors();
+        if (contractors.isNotEmpty) {
+          await _db.upsertContractors(contractors);
+        }
+      }
       if (types.isNotEmpty) await _db.upsertChecklistTypes(types);
       if (templates.isNotEmpty) await _db.upsertTemplates(templates);
 
@@ -699,11 +712,25 @@ class SyncService extends ChangeNotifier {
         for (final cl in localChecklists) cl.checklistTypeCode: cl.id,
       };
       final types = decodeChecklistTypes(local.checklistTypesJson);
+      var workPermits = const <InspectionWorkPermit>[];
+      try {
+        final rawPermits = jsonDecode(local.workPermitsJson);
+        if (rawPermits is List) {
+          workPermits = rawPermits
+              .map((e) => InspectionWorkPermit.fromJson(
+                  Map<String, dynamic>.from(e as Map)))
+              .toList();
+        }
+      } catch (_) {
+        workPermits = const [];
+      }
 
       final serverInspection = await _inspections.createInspectionOnServer(
         clientUuid: localInspectionId,
         enterpriseId: local.enterpriseId,
         departmentId: local.departmentId,
+        contractorOrganizationId: local.contractorOrganizationId,
+        workPermits: workPermits,
         checklistTypes: types,
         clientChecklistIds: byType,
         workplace: local.workplace,

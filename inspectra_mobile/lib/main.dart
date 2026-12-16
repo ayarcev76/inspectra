@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -39,6 +41,9 @@ void main() {
   connectivity.start();
 
   // Восстанавливаем сохранённую сессию после старта UI.
+  // Параллельно автоопределяем сервер: пробуем адреса из фиксированного списка
+  // и выбираем первый живой. Если ни один не отвечает — остаёмся офлайн.
+  unawaited(services.serverProbe.probe());
   authProvider.bootstrap().then((_) {
     services.syncService.onConnectivityRestored();
   });

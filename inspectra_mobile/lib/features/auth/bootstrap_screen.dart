@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../widgets/brand_shield.dart';
 import 'auth_provider.dart';
 
 /// Экран первичной загрузки данных для автономной работы.
@@ -28,11 +29,7 @@ class BootstrapScreen extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Icon(
-                    Icons.fact_check_outlined,
-                    size: 64,
-                    color: theme.colorScheme.primary,
-                  ),
+                  const Center(child: BrandShield(size: 68)),
                   const SizedBox(height: 16),
                   Text(
                     'Загрузка данных для работы офлайн…',

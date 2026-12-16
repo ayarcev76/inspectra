@@ -32,6 +32,7 @@ import {
   Edit as EditIcon,
   Add as AddIcon,
   Delete as DeleteIcon,
+  ListAlt as ListAltIcon,
 } from '@mui/icons-material';
 import { getChecklists, deleteChecklist } from '@/api/checklists';
 import { getApiErrorMessage } from '@/api/client';
@@ -39,6 +40,7 @@ import type { Checklist } from '@/types/checklist';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import SafetyRulesPage from './SafetyRulesPage';
 import ChecklistTypesPage from './ChecklistTypesPage'; // v1.9
+import PageHeader from '@/components/PageHeader';
 
 type TabValue = 'checklists' | 'safety-rules' | 'types'; // rebuild
 
@@ -98,11 +100,13 @@ export default function ChecklistsPage() {
 
   return (
     <Box>
-      <Typography variant="h5" sx={{ fontWeight: 600, mb: 2 }}>
-        Чек-листы
-      </Typography>
+      <PageHeader
+        icon={<ListAltIcon sx={{ fontSize: 32 }} />}
+        title="Чек-листы"
+        subtitle="Шаблоны чек-листов, ключевые правила безопасности и типы работ."
+      />
 
-      <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 3 }}>
+      <Box sx={{ backgroundColor: '#ffffff', borderRadius: 3, boxShadow: '0 2px 20px rgba(0,0,0,0.08)', px: 2, mb: 3 }}>
         <Tabs value={tab} onChange={handleTabChange} aria-label="checklists tabs">
           <Tab label="Чек-листы" value="checklists" />
           <Tab label="Ключевые правила" value="safety-rules" />
@@ -117,7 +121,7 @@ export default function ChecklistsPage() {
       )}
 
       {tab === 'checklists' && (
-        <Paper sx={{ borderRadius: 2, overflow: 'hidden' }}>
+        <Paper sx={{ borderRadius: 3, overflow: 'hidden', boxShadow: '0 2px 20px rgba(0,0,0,0.08)' }}>
           <Box sx={{ px: 2, py: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <TextField
               fullWidth

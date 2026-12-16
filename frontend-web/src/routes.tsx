@@ -11,6 +11,7 @@ import InspectionsPage from './pages/InspectionsPage';
 import InspectionDetailPage from './pages/InspectionDetailPage';
 import InspectionCreatePage from './pages/InspectionCreatePage';
 import OrganizationsPage from './pages/OrganizationsPage';
+import ContractorsPage from './pages/ContractorsPage';
 import UsersPage from './pages/UsersPage';
 import ProfilePage from './pages/ProfilePage';
 import SettingsPage from './pages/SettingsPage';
@@ -41,6 +42,14 @@ export function Routes() {
         <Route path="checklists/:id/edit" element={<ChecklistEditorPage />} />
         <Route path="checklists/:id" element={<ChecklistEditorPage />} />
         <Route path="organizations" element={<OrganizationsPage />} />
+        <Route
+          path="contractors"
+          element={
+            <RouteGuard requiredRole="admin">
+              <ContractorsPage />
+            </RouteGuard>
+          }
+        />
         <Route
           path="users"
           element={

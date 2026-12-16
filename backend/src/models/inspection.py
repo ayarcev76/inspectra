@@ -1,12 +1,13 @@
-from sqlalchemy import Column, String, DateTime, Boolean, Text, ForeignKey, ARRAY, Integer, Float, UniqueConstraint
+from sqlalchemy import Column, String, DateTime, Date, Boolean, Text, ForeignKey, ARRAY, Integer, Float, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship, Mapped, mapped_column
 import uuid
+from datetime import date
 
 from .base import Base, UUIDMixin, TimestampMixin, pg_enum
 from ..core.constants import InspectionStatus, AnswerStatus, NAType, InspectionSource
 
-from .organization import Organization  # noqa: F401
+from .organization import Organization, ContractorOrganization  # noqa: F401
 from .checklist_type import ChecklistType as ChecklistTypeModel  # noqa: F401
 
 class Inspection(Base, UUIDMixin, TimestampMixin):
@@ -15,6 +16,9 @@ class Inspection(Base, UUIDMixin, TimestampMixin):
     enterprise_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     organization_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     department_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    contractor_organization_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("contractor_organizations.id"), nullable=True
+    )
     primary_inspector_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     secondary_inspector_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     work_order_no: Mapped[str | None] = mapped_column(String(100), nullable=True)
@@ -32,6 +36,37 @@ class Inspection(Base, UUIDMixin, TimestampMixin):
 
     checklists: Mapped[list["InspectionChecklist"]] = relationship(
         "InspectionChecklist", back_populates="inspection", cascade="all, delete-orphan"
+    )
+    work_permits: Mapped[list["InspectionWorkPermit"]] = relationship(
+        "InspectionWorkPermit",
+        back_populates="inspection",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
+
+    model_config = {"from_attributes": True}
+
+
+class InspectionWorkPermit(Base, UUIDMixin, TimestampMixin):
+    __tablename__ = "inspection_work_permits"
+    __table_args__ = (
+        UniqueConstraint(
+            "inspection_id",
+            "checklist_type_code",
+            name="uq_inspection_work_permits_inspection_type",
+        ),
+    )
+
+    inspection_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("inspections.id", ondelete="CASCADE"), nullable=False
+    )
+    checklist_type_code: Mapped[str] = mapped_column(String(50), nullable=False)
+    permit_number: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    permit_issued_at: Mapped[date | None] = mapped_column(Date, nullable=True)
+    is_absent: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+    inspection: Mapped["Inspection"] = relationship(
+        "Inspection", back_populates="work_permits"
     )
 
     model_config = {"from_attributes": True}

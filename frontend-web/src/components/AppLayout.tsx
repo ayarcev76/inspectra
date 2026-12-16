@@ -34,6 +34,7 @@ import {
   Schedule as ScheduleIcon,
   Settings as SettingsIcon,
   PhoneAndroid as PhoneAndroidIcon,
+  Engineering as EngineeringIcon,
 } from '@mui/icons-material';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { authStore } from '@/stores/authStore';
@@ -86,6 +87,7 @@ const navItems: NavItem[] = [
 
 const adminNavItems: NavItem[] = [
   { label: 'Пользователи', icon: <PeopleIcon />, path: '/users' },
+  { label: 'Подрядные организации', icon: <EngineeringIcon />, path: '/contractors' },
   { label: 'Настройки', icon: <SettingsIcon />, path: '/settings' },
 ];
 
@@ -587,13 +589,12 @@ export default function AppLayout({ children }: AppLayoutProps) {
         sx={{
           flexGrow: 1,
           minHeight: '100vh',
-          pt: 7,
           overflow: 'auto',
           backgroundColor: '#f8fafc',
         }}
       >
-        <Toolbar sx={{ height: 0 }} />
-        <Box sx={{ p: { xs: 2, sm: 3 }, maxWidth: 1400, mx: 'auto' }}>
+        <Toolbar />
+        <Box sx={{ px: { xs: 2, sm: 3 }, pt: 0, pb: { xs: 2, sm: 3 }, maxWidth: 1400, mx: 'auto' }}>
           {children}
         </Box>
       </Box>

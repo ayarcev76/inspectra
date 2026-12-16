@@ -29,6 +29,7 @@ part 'app_database.g.dart';
     CachedOrganizations,
     CachedEnterprises,
     CachedDepartments,
+    CachedContractors,
     CachedChecklistTypes,
     CachedInspections,
     CachedChecklists,
@@ -58,7 +59,7 @@ class AppDatabase extends _$AppDatabase {
   String currentUserId = '';
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -94,6 +95,15 @@ class AppDatabase extends _$AppDatabase {
           if (from < 4) {
             await m.addColumn(localAnswers, localAnswers.isAuto);
             await m.createTable(cachedTemplateDependencies);
+          }
+          if (from < 5) {
+            await m.createTable(cachedContractors);
+            await m.addColumn(
+                cachedInspections, cachedInspections.contractorOrganizationId);
+          }
+          if (from < 6) {
+            await m.addColumn(
+                cachedInspections, cachedInspections.workPermitsJson);
           }
         },
       );
@@ -168,6 +178,7 @@ class AppDatabase extends _$AppDatabase {
       await delete(cachedOrganizations).go();
       await delete(cachedEnterprises).go();
       await delete(cachedDepartments).go();
+      await delete(cachedContractors).go();
       await delete(cachedChecklistTypes).go();
     });
     if (currentUserId == userId) currentUserId = '';
@@ -251,6 +262,34 @@ class AppDatabase extends _$AppDatabase {
     });
   }
 
+  Future<void> upsertContractors(
+      List<ContractorOrganization> items) async {
+    final now = DateTime.now();
+    await batch((b) {
+      for (final c in items) {
+        b.insert(
+          cachedContractors,
+          CachedContractorsCompanion.insert(
+            id: c.id,
+            name: c.name,
+            address: Value(c.address),
+            isActive: Value(c.isActive),
+            updatedAt: now,
+          ),
+          mode: InsertMode.insertOrReplace,
+        );
+      }
+    });
+  }
+
+  Future<void> clearContractors() async {
+    await delete(cachedContractors).go();
+  }
+
+  Future<List<CachedContractor>> allContractors() =>
+      (select(cachedContractors)..orderBy([(t) => OrderingTerm.asc(t.name)]))
+          .get();
+
   Future<void> upsertChecklistTypes(List<ChecklistType> items) async {
     final now = DateTime.now();
     await batch((b) {
@@ -275,6 +314,7 @@ class AppDatabase extends _$AppDatabase {
     await delete(cachedOrganizations).go();
     await delete(cachedEnterprises).go();
     await delete(cachedDepartments).go();
+    await delete(cachedContractors).go();
     await delete(cachedChecklistTypes).go();
   }
 
@@ -285,6 +325,11 @@ class AppDatabase extends _$AppDatabase {
   Future<List<CachedDepartment>> departmentsOf(String enterpriseId) =>
       (select(cachedDepartments)
             ..where((t) => t.enterpriseId.equals(enterpriseId))
+            ..orderBy([(t) => OrderingTerm.asc(t.orderIndex)]))
+          .get();
+
+  Future<List<CachedDepartment>> allDepartments() =>
+      (select(cachedDepartments)
             ..orderBy([(t) => OrderingTerm.asc(t.orderIndex)]))
           .get();
 
@@ -304,9 +349,15 @@ class AppDatabase extends _$AppDatabase {
         inspectionNo: Value(inspection.inspectionNo),
         enterpriseId: inspection.enterpriseId,
         departmentId: Value(inspection.departmentId),
+        contractorOrganizationId: Value(inspection.contractorOrganizationId),
         primaryInspectorId: inspection.primaryInspectorId,
         status: inspection.status,
         checklistTypesJson: Value(_encodeList(inspection.checklistTypes)),
+        workPermitsJson: Value(
+            inspection.workPermits.map((e) => e.toJson()).toList().isEmpty
+                ? '[]'
+                : jsonEncode(
+                    inspection.workPermits.map((e) => e.toJson()).toList())),
         workplace: Value(inspection.workplace),
         source: Value(inspection.source),
         score: Value(inspection.score),
@@ -1381,9 +1432,12 @@ class AppDatabase extends _$AppDatabase {
             inspectionNo: Value(existing.inspectionNo),
             enterpriseId: Value(existing.enterpriseId),
             departmentId: Value(existing.departmentId),
+            contractorOrganizationId:
+                Value(existing.contractorOrganizationId),
             primaryInspectorId: Value(existing.primaryInspectorId),
             status: Value(existing.status),
             checklistTypesJson: Value(existing.checklistTypesJson),
+            workPermitsJson: Value(existing.workPermitsJson),
             workplace: Value(existing.workplace),
             source: Value(existing.source),
             score: Value(existing.score),

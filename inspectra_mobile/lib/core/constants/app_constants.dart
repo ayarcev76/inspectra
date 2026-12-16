@@ -26,6 +26,18 @@ class AppConstants {
     'workspace': 'Рабочее место',
   };
 
+  /// Названия нарядов-допусков по видам работ (как в веб-интерфейсе).
+  static const Map<String, String> workPermitTypeLabels = {
+    'repair': 'Ремонтные работы',
+    'hot_work': 'Огневые работы',
+    'gas_dangerous': 'Газоопасные работы',
+    'work_at_height': 'Работы на высоте',
+    'earth_work': 'Земляные работы',
+    'lifting': 'Погрузочно-разгрузочные работы',
+    'electrical': 'Электромонтажные работы',
+    'workspace': 'Рабочее место',
+  };
+
   static const Map<String, String> inspectionStatusLabels = {
     'draft': 'Черновик',
     'in_progress': 'В работе',
@@ -48,6 +60,9 @@ class AppConstants {
 
   static String checklistTypeLabel(String code) =>
       checklistTypeLabels[code] ?? code;
+
+  static String workPermitTypeLabel(String code) =>
+      workPermitTypeLabels[code] ?? checklistTypeLabel(code);
 
   static String statusLabel(String status) =>
       inspectionStatusLabels[status] ?? status;

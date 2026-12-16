@@ -1,10 +1,19 @@
 import api from './client';
 
+export interface ContractorRating {
+  id: string;
+  name: string;
+  inspections_count: number;
+  violations_count: number;
+  rating: number;
+}
+
 export interface DashboardSummary {
   inspections_by_status: Record<string, number>;
   total_inspections: number;
   violations_count: number;
   avg_score: number;
+  contractor_ratings?: ContractorRating[];
   recent_inspections: Array<{
     id: string;
     status: string;

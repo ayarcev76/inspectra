@@ -9,8 +9,9 @@ from .checklist import (
 )
 from .inspection import (
     Inspection, InspectionChecklist, InspectionItemAnswer, InspectionPhoto,
-    Enterprise, SubDepartment,
+    InspectionWorkPermit, Enterprise, SubDepartment,
 )
+from .organization import ContractorOrganization
 from .sync import SyncTombstone
 
 __all__ = [
@@ -29,7 +30,9 @@ __all__ = [
     "ChecklistItemTimeEstimate", "ChecklistNormativeRef", "GlobalSafetyRule",
     # Inspections
     "Inspection", "InspectionChecklist", "InspectionItemAnswer", "InspectionPhoto",
-    "Enterprise", "SubDepartment",
+    "InspectionWorkPermit", "Enterprise", "SubDepartment",
+    # Contractor organizations
+    "ContractorOrganization",
     # Sync
     "SyncTombstone",
 ]

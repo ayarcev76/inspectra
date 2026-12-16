@@ -39,7 +39,7 @@ from ...models.inspection import (
     InspectionPhoto,
     SubDepartment,
 )
-from ...models.organization import Organization
+from ...models.organization import Organization, ContractorOrganization
 from ...models.sync import SyncTombstone
 from ...services.auth_service import AuthService
 from .checklists import _load_dependencies_by_checklist
@@ -178,6 +178,20 @@ def _organization_payload(o: Organization) -> Dict[str, Any]:
         "address": getattr(o, "address", None),
         "is_active": o.is_active,
         "updated_at": _iso(getattr(o, "updated_at", None)),
+    }
+
+
+def _contractor_payload(c: ContractorOrganization) -> Dict[str, Any]:
+    return {
+        "id": str(c.id),
+        "name": c.name,
+        "address": c.address,
+        "inn": getattr(c, "inn", None),
+        "responsible_person": getattr(c, "responsible_person", None),
+        "phone": getattr(c, "phone", None),
+        "email": getattr(c, "email", None),
+        "is_active": c.is_active,
+        "updated_at": _iso(getattr(c, "updated_at", None)),
     }
 
 
@@ -598,12 +612,23 @@ async def _build_payload(
         ).scalars().all()
     )
 
+    contractors = list(
+        (
+            await db.execute(
+                select(ContractorOrganization)
+                .where(ContractorOrganization.is_active == True)
+                .order_by(ContractorOrganization.name.asc())
+            )
+        ).scalars().all()
+    )
+
     payload: Dict[str, Any] = {
         "sync_version": _iso(server_time),
         "server_time": _iso(server_time),
         "organizations": [_organization_payload(o) for o in organizations],
         "enterprises": [_enterprise_payload(e) for e in enterprises],
         "departments": [_department_payload(d) for d in departments],
+        "contractors": [_contractor_payload(c) for c in contractors],
         "checklist_types": [_checklist_type_payload(t) for t in checklist_types],
         "templates": [
             _template_to_dict(t, deps_by_template.get(t.id, []))

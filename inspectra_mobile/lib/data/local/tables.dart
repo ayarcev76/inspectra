@@ -24,6 +24,18 @@ class CachedEnterprises extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+/// Справочник подрядных организаций (кэш).
+class CachedContractors extends Table {
+  TextColumn get id => text()();
+  TextColumn get name => text()();
+  TextColumn get address => text().nullable()();
+  BoolColumn get isActive => boolean().withDefault(const Constant(true))();
+  DateTimeColumn get updatedAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
 /// Справочник подразделений (кэш).
 class CachedDepartments extends Table {
   TextColumn get id => text()();
@@ -59,9 +71,12 @@ class CachedInspections extends Table {
   TextColumn get inspectionNo => text().nullable()();
   TextColumn get enterpriseId => text()();
   TextColumn get departmentId => text().nullable()();
+  /// Подрядная организация, выполняющая работы (NULL — без подрядчика).
+  TextColumn get contractorOrganizationId => text().nullable()();
   TextColumn get primaryInspectorId => text()();
   TextColumn get status => text()();
   TextColumn get checklistTypesJson => text().withDefault(const Constant('[]'))();
+  TextColumn get workPermitsJson => text().withDefault(const Constant('[]'))();
   TextColumn get workplace => text().nullable()();
   TextColumn get source => text().nullable()();
   IntColumn get score => integer().nullable()();

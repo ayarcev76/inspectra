@@ -21,8 +21,10 @@ from ...api.deps import (
 )
 from ...models.inspection import (
     Inspection, InspectionChecklist, InspectionItemAnswer, InspectionPhoto,
-    Enterprise, SubDepartment,
+    InspectionWorkPermit, Enterprise, SubDepartment,
 )
+from ...models.organization import ContractorOrganization
+from ...models.user import User
 from ...models.checklist import (
     Checklist, ChecklistSection, ChecklistItem, ChecklistNormativeRef,
     ChecklistItemFlags, ChecklistItemTimeEstimate, ChecklistItemDependency,
@@ -409,6 +411,25 @@ def _inspection_to_dict(inspection):
         "score": inspection.score,
         "violations_count": inspection.violations_count,
         "source": inspection.source,
+        "contractor_organization_id": (
+            str(inspection.contractor_organization_id)
+            if getattr(inspection, "contractor_organization_id", None)
+            else None
+        ),
+        "work_permits": [
+            {
+                "id": str(wp.id),
+                "checklist_type_code": wp.checklist_type_code,
+                "permit_number": wp.permit_number,
+                "permit_issued_at": (
+                    wp.permit_issued_at.isoformat()
+                    if wp.permit_issued_at
+                    else None
+                ),
+                "is_absent": bool(wp.is_absent),
+            }
+            for wp in (getattr(inspection, "work_permits", None) or [])
+        ],
         "checklists": [_ic_to_dict(c) for c in inspection.checklists],
     }
 
@@ -489,10 +510,37 @@ async def list_inspections(
         path.reverse()
         return path
 
+    contractor_names: dict = {}
+    contractor_ids = list({
+        i.contractor_organization_id
+        for i in inspections
+        if getattr(i, "contractor_organization_id", None)
+    })
+    if contractor_ids:
+        cont_result = await db.execute(
+            select(ContractorOrganization.id, ContractorOrganization.name).where(
+                ContractorOrganization.id.in_(contractor_ids)
+            )
+        )
+        contractor_names = {cid: name for cid, name in cont_result.all()}
+
+    inspector_names: dict = {}
+    inspector_ids = list({
+        i.primary_inspector_id for i in inspections if i.primary_inspector_id
+    })
+    if inspector_ids:
+        user_result = await db.execute(
+            select(User.id, User.full_name).where(User.id.in_(inspector_ids))
+        )
+        inspector_names = {uid: name for uid, name in user_result.all()}
+
     items = []
     for i in inspections:
         item = _inspection_to_dict(i)
         item["enterprise_name"] = enterprise_names.get(i.enterprise_id) if i.enterprise_id else None
+        item["primary_inspector_name"] = inspector_names.get(i.primary_inspector_id)
+        contractor_id = getattr(i, "contractor_organization_id", None)
+        item["contractor_organization_name"] = contractor_names.get(contractor_id) if contractor_id else None
         department_path = _department_path(i.department_id) if i.department_id else []
         item["department_name"] = department_path[-1] if department_path else None
         item["department_path"] = department_path or None
@@ -524,6 +572,12 @@ async def get_inspection(
 
     await ensure_inspection_access(db, user, inspection)
     enterprise_name, department_path = await _resolve_place(db, inspection)
+    contractor_name = None
+    if getattr(inspection, "contractor_organization_id", None):
+        contractor = await db.get(ContractorOrganization, inspection.contractor_organization_id)
+        contractor_name = contractor.name if contractor else None
+    inspector = await db.get(User, inspection.primary_inspector_id)
+    inspector_name = inspector.full_name if inspector else None
 
     # Load template data for each checklist and enrich answers
     enriched_checklists = []
@@ -616,6 +670,7 @@ async def get_inspection(
         "department_name": department_path[-1] if department_path else None,
         "department_path": department_path,
         "primary_inspector_id": str(inspection.primary_inspector_id),
+        "primary_inspector_name": inspector_name,
         "inspection_no": inspection.inspection_no,
         "workplace": inspection.workplace,
         "checklist_types": list(inspection.checklist_types) if inspection.checklist_types else [],
@@ -629,6 +684,26 @@ async def get_inspection(
         "score": inspection.score,
         "violations_count": inspection.violations_count,
         "source": inspection.source,
+        "contractor_organization_id": (
+            str(inspection.contractor_organization_id)
+            if getattr(inspection, "contractor_organization_id", None)
+            else None
+        ),
+        "contractor_organization_name": contractor_name,
+        "work_permits": [
+            {
+                "id": str(wp.id),
+                "checklist_type_code": wp.checklist_type_code,
+                "permit_number": wp.permit_number,
+                "permit_issued_at": (
+                    wp.permit_issued_at.isoformat()
+                    if wp.permit_issued_at
+                    else None
+                ),
+                "is_absent": bool(wp.is_absent),
+            }
+            for wp in (getattr(inspection, "work_permits", None) or [])
+        ],
         "checklists": enriched_checklists,
     })
 
@@ -646,7 +721,28 @@ async def create_inspection(
     создавая дубликат и новый номер.
     """
     enterprise_id = UUID(body.enterprise_id)
-    await ensure_enterprise_access(db, user, enterprise_id, write=True)
+    # Создавать инспекции могут инспектор и координатор в пределах своего scope.
+    # ensure_enterprise_access(..., write=True) предназначен для редактирования
+    # самого предприятия и запрещён инспектору, поэтому здесь проверяем доступ
+    # к предприятию на чтение (scope) и роль создателя.
+    if not is_admin(user):
+        roles = {r.role for r in (user.user_roles or [])}
+        if not ({"inspector", "coordinator"} & roles):
+            raise HTTPException(
+                status_code=403,
+                detail="Создание инспекции доступно инспектору или координатору",
+            )
+    await ensure_enterprise_access(db, user, enterprise_id, write=False)
+
+    contractor_id = None
+    if body.contractor_organization_id:
+        try:
+            contractor_id = UUID(body.contractor_organization_id)
+        except (ValueError, TypeError):
+            raise HTTPException(status_code=422, detail="Некорректный идентификатор подрядной организации")
+        contractor = await db.get(ContractorOrganization, contractor_id)
+        if contractor is None:
+            raise HTTPException(status_code=404, detail="Подрядная организация не найдена")
 
     # Проверяем повторную отправку по клиентскому идентификатору.
     if body.client_uuid:
@@ -714,6 +810,7 @@ async def create_inspection(
         id=inspection_id if inspection_id is not None else uuid.uuid4(),
         enterprise_id=enterprise_id,
         department_id=UUID(body.department_id) if body.department_id else None,
+        contractor_organization_id=contractor_id,
         primary_inspector_id=user.id,
         inspection_no=next_inspection_no,
         checklist_types=checklist_types,
@@ -725,6 +822,32 @@ async def create_inspection(
     db.add(inspection)
 
     await db.flush()
+
+    # Наряды-допуски по видам работ повышенной опасности.
+    seen_permit_types: set[str] = set()
+    for wp in (body.work_permits or []):
+        code = (wp.checklist_type_code or "").strip()
+        if not code or code in seen_permit_types:
+            continue
+        seen_permit_types.add(code)
+        is_absent = bool(wp.is_absent)
+        permit_number = (
+            "Не представлен"
+            if is_absent
+            else ((wp.permit_number or "").strip() or None)
+        )
+        permit_issued_at = None if is_absent else wp.permit_issued_at
+        db.add(
+            InspectionWorkPermit(
+                inspection_id=inspection.id,
+                checklist_type_code=code,
+                permit_number=permit_number,
+                permit_issued_at=permit_issued_at,
+                is_absent=is_absent,
+            )
+        )
+    if body.work_permits:
+        await db.flush()
 
     # Создаём InspectionChecklist для каждого типа
     # Сначала найдём активные шаблоны по type_code
@@ -791,6 +914,20 @@ async def update_inspection(
     for field, value in body.model_dump(exclude_none=True).items():
         if field == "status" and value == InspectionStatus.IN_PROGRESS.value:
             inspection.started_at = inspection.started_at or datetime.now(timezone.utc).replace(tzinfo=None)
+        if field == "contractor_organization_id":
+            try:
+                contractor_id = UUID(value) if value else None
+            except (ValueError, TypeError):
+                raise HTTPException(status_code=422, detail="Некорректный идентификатор подрядной организации")
+            if contractor_id is not None:
+                contractor = await db.get(ContractorOrganization, contractor_id)
+                if contractor is None:
+                    raise HTTPException(status_code=404, detail="Подрядная организация не найдена")
+            setattr(inspection, field, contractor_id)
+            continue
+        if field == "department_id" and value:
+            setattr(inspection, field, UUID(value))
+            continue
         setattr(inspection, field, value)
 
     await db.flush()

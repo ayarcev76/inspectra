@@ -35,7 +35,15 @@ class InspectionsRepository {
       return items;
     }
     final cached = await _db.allInspections();
-    return Future.wait(cached.map(_cachedToInspection));
+    final lookups = await _loadLookupMaps();
+    return Future.wait(
+      cached.map((c) => _cachedToInspection(
+            c,
+            enterpriseNames: lookups.$1,
+            departmentNames: lookups.$2,
+            contractorNames: lookups.$3,
+          )),
+    );
   }
 
   Future<Inspection> getInspection(String id, {bool forceRefresh = false}) async {
@@ -48,7 +56,29 @@ class InspectionsRepository {
     if (cached == null) {
       throw StateError('Инспекция не найдена в локальном хранилище');
     }
-    return _cachedToInspection(cached);
+    final lookups = await _loadLookupMaps();
+    return _cachedToInspection(
+      cached,
+      enterpriseNames: lookups.$1,
+      departmentNames: lookups.$2,
+      contractorNames: lookups.$3,
+    );
+  }
+
+  Future<
+      (
+        Map<String, String>,
+        Map<String, String>,
+        Map<String, String>,
+      )> _loadLookupMaps() async {
+    final enterprises = await _db.allEnterprises();
+    final departments = await _db.allDepartments();
+    final contractors = await _db.allContractors();
+    return (
+      {for (final e in enterprises) e.id: e.name},
+      {for (final d in departments) d.id: d.name},
+      {for (final c in contractors) c.id: c.name},
+    );
   }
 
   /// Создать инспекцию локально из сохранённых шаблонов.
@@ -58,6 +88,9 @@ class InspectionsRepository {
   Future<Inspection> createInspection({
     required String enterpriseId,
     String? departmentId,
+    String? contractorOrganizationId,
+    String? contractorOrganizationName,
+    List<InspectionWorkPermit> workPermits = const [],
     required List<String> checklistTypes,
     String? workplace,
   }) async {
@@ -97,6 +130,9 @@ class InspectionsRepository {
       id: inspectionId,
       enterpriseId: enterpriseId,
       departmentId: departmentId,
+      contractorOrganizationId: contractorOrganizationId,
+      contractorOrganizationName: contractorOrganizationName,
+      workPermits: workPermits,
       primaryInspectorId: _db.currentUserId,
       checklistTypes: types,
       status: 'draft',
@@ -139,6 +175,8 @@ class InspectionsRepository {
     required String clientUuid,
     required String enterpriseId,
     String? departmentId,
+    String? contractorOrganizationId,
+    List<InspectionWorkPermit> workPermits = const [],
     required List<String> checklistTypes,
     Map<String, String>? clientChecklistIds,
     String? workplace,
@@ -146,6 +184,8 @@ class InspectionsRepository {
     return _api.createInspection(
       enterpriseId: enterpriseId,
       departmentId: departmentId,
+      contractorOrganizationId: contractorOrganizationId,
+      workPermits: workPermits.map((e) => e.toJson()).toList(),
       checklistTypes: checklistTypes,
       workplace: workplace,
       clientUuid: clientUuid,
@@ -275,13 +315,44 @@ class InspectionsRepository {
     return _api.deleteAnswer(inspectionChecklistId, itemId);
   }
 
-  Future<Inspection> _cachedToInspection(CachedInspection c) async {
+  List<InspectionWorkPermit> _decodeWorkPermits(String? raw) {
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      return decoded
+          .map((e) => InspectionWorkPermit.fromJson(
+              Map<String, dynamic>.from(e as Map)))
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<Inspection> _cachedToInspection(
+    CachedInspection c, {
+    Map<String, String>? enterpriseNames,
+    Map<String, String>? departmentNames,
+    Map<String, String>? contractorNames,
+  }) async {
     final checklists = await _db.checklistsOf(c.id);
+    final enterpriseMap = enterpriseNames ?? const <String, String>{};
+    final departmentMap = departmentNames ?? const <String, String>{};
+    final contractorMap = contractorNames ?? const <String, String>{};
     return Inspection(
       id: c.id,
       inspectionNo: c.inspectionNo,
       enterpriseId: c.enterpriseId,
+      enterpriseName: enterpriseMap[c.enterpriseId],
       departmentId: c.departmentId,
+      departmentName: c.departmentId != null
+          ? departmentMap[c.departmentId]
+          : null,
+      contractorOrganizationId: c.contractorOrganizationId,
+      contractorOrganizationName: c.contractorOrganizationId != null
+          ? contractorMap[c.contractorOrganizationId]
+          : null,
+      workPermits: _decodeWorkPermits(c.workPermitsJson),
       primaryInspectorId: c.primaryInspectorId,
       checklistTypes: decodeChecklistTypes(c.checklistTypesJson),
       status: c.status,

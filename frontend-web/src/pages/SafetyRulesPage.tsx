@@ -28,6 +28,7 @@ import {
   Add as AddIcon,
   Edit as EditIcon,
   Delete as DeleteIcon,
+  GppMaybe as GppMaybeIcon,
 } from '@mui/icons-material';
 import {
   getSafetyRules,
@@ -198,14 +199,54 @@ export default function SafetyRulesPage() {
 
   return (
     <Box>
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
-        <Typography variant="h5" sx={{ fontWeight: 600 }}>
-          Ключевые правила безопасности
-        </Typography>
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 2,
+          mb: 3,
+          p: { xs: 2, md: 3 },
+          borderRadius: 3,
+          background: 'linear-gradient(135deg, #1565c0 0%, #1e88e5 50%, #42a5f5 100%)',
+          color: '#fff',
+          boxShadow: '0 8px 24px rgba(21, 101, 192, 0.30)',
+          flexWrap: 'wrap',
+        }}
+      >
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+          <Box
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              width: 44,
+              height: 44,
+              borderRadius: 2,
+              bgcolor: 'rgba(255,255,255,0.18)',
+            }}
+          >
+            <GppMaybeIcon sx={{ fontSize: 26 }} />
+          </Box>
+          <Box>
+            <Typography variant="h5" sx={{ fontWeight: 700, color: '#fff' }}>
+              Ключевые правила безопасности
+            </Typography>
+            <Typography variant="body2" sx={{ color: 'rgba(255,255,255,0.85)' }}>
+              Правила, нарушение которых требует остановки работ.
+            </Typography>
+          </Box>
+        </Box>
         <Button
           variant="contained"
           startIcon={<AddIcon />}
           onClick={handleOpenCreate}
+          sx={{
+            background: 'linear-gradient(135deg, rgba(255,255,255,0.25) 0%, rgba(255,255,255,0.05) 100%)',
+            color: '#fff',
+            border: '1px solid rgba(255,255,255,0.5)',
+            '&:hover': { bgcolor: 'rgba(255,255,255,0.15)' },
+          }}
         >
           Добавить правило
         </Button>
@@ -223,7 +264,7 @@ export default function SafetyRulesPage() {
         </Alert>
       )}
 
-      <Paper sx={{ borderRadius: 2, overflow: 'hidden' }}>
+      <Paper sx={{ borderRadius: 3, overflow: 'hidden', boxShadow: '0 2px 20px rgba(0,0,0,0.08)' }}>
         {loading ? (
           <Box sx={{ display: 'flex', justifyContent: 'center', p: 4 }}>
             <CircularProgress />

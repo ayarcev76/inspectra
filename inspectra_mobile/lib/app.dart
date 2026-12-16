@@ -20,7 +20,7 @@ class _InspectraAppState extends State<InspectraApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp.router(
-      title: 'Inspectra',
+      title: 'Инспектра',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),

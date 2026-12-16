@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { getDashboardSummary } from '@/api/reports';
 import type { Inspection } from '@/types/inspection';
+import type { ContractorRating } from '@/api/reports';
 
 export interface DashboardStats {
   totalInspections: number;
@@ -9,6 +10,7 @@ export interface DashboardStats {
   violations: number;
   complianceScore: number;
   statusCounts: Record<string, number>;
+  contractorRatings: ContractorRating[];
   recentInspections: Inspection[];
 }
 
@@ -26,6 +28,7 @@ export function useDashboard() {
         violations: summary.violations_count ?? 0,
         complianceScore: Math.round(summary.avg_score ?? 0),
         statusCounts: byStatus,
+        contractorRatings: summary.contractor_ratings ?? [],
         recentInspections: (summary.recent_inspections ?? []).slice(0, 5) as unknown as Inspection[],
       };
     },

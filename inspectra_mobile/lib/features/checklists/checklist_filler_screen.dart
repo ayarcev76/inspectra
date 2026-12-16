@@ -12,6 +12,7 @@ import '../../core/scoring.dart';
 import '../../data/local/app_database.dart';
 import '../../data/models/checklist_question.dart';
 import '../../data/repositories/inspections_repository.dart';
+import '../../widgets/app_header.dart';
 import '../photos/photo_section.dart';
 import 'answer_tile.dart';
 
@@ -670,6 +671,16 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen>
         120 + MediaQuery.viewPaddingOf(context).bottom,
       ),
       children: [
+        if (_data != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: AppHeader(
+              icon: Icons.checklist_rtl,
+              title: _data!.checklistName,
+              subtitle:
+                  'Прогресс сохраняется локально и синхронизируется автоматически.',
+            ),
+          ),
         if (_fromCache)
           Container(
             margin: const EdgeInsets.only(bottom: 12),

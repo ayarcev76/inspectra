@@ -2,11 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
-import '../../core/config/app_config.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/di/app_services.dart';
 import '../../core/network/connectivity_service.dart';
 import '../../data/local/app_database.dart';
+import '../../widgets/app_header.dart';
 import '../auth/auth_provider.dart';
 
 /// Экран профиля: данные пользователя, уровень доступа, выход.
@@ -30,6 +30,12 @@ class ProfileScreen extends StatelessWidget {
                 16 + MediaQuery.viewPaddingOf(context).bottom,
               ),
               children: [
+                const AppHeader(
+                  icon: Icons.person_outline,
+                  title: 'Профиль',
+                  subtitle: 'Личные данные и настройки учётной записи.',
+                ),
+                const SizedBox(height: 16),
                 Center(
                   child: CircleAvatar(
                     radius: 40,
@@ -78,23 +84,7 @@ class ProfileScreen extends StatelessWidget {
                 const SizedBox(height: 16),
                 const Card(child: _SyncStatusTile()),
                 const SizedBox(height: 16),
-                Card(
-                  child: Column(
-                    children: [
-                      ValueListenableBuilder<String>(
-                        valueListenable: AppConfig.baseUrl,
-                        builder: (context, url, _) => ListTile(
-                          leading: const Icon(Icons.dns_outlined),
-                          title: const Text('Адрес сервера'),
-                          subtitle: Text(url),
-                          trailing: const Icon(Icons.edit_outlined),
-                          onTap: () => _editServerUrl(context),
-                        ),
-                      ),
-                      const _BiometricSettingTile(),
-                    ],
-                  ),
-                ),
+                const Card(child: _BiometricSettingTile()),
                 const SizedBox(height: 24),
                 OutlinedButton.icon(
                   onPressed: () async {
@@ -127,65 +117,6 @@ class ProfileScreen extends StatelessWidget {
               ],
             ),
     );
-  }
-
-  Future<void> _editServerUrl(BuildContext context) async {
-    final services = context.read<AppServices>();
-    final controller =
-        TextEditingController(text: AppConfig.baseUrl.value);
-    final result = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Адрес сервера'),
-        content: TextField(
-          controller: controller,
-          keyboardType: TextInputType.url,
-          autocorrect: false,
-          decoration: const InputDecoration(
-            hintText: 'http://192.168.0.10:8000/api/v1',
-            helperText: 'Полный URL с префиксом /api/v1',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Отмена'),
-          ),
-          TextButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-            },
-            child: const Text('По умолчанию'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
-            child: const Text('Сохранить'),
-          ),
-        ],
-      ),
-    );
-    if (result == null || result.isEmpty) {
-      // «По умолчанию»: сбрасываем к значению сборки.
-      if (result != null) {
-        await services.tokenStorage.clearApiBaseUrl();
-        AppConfig.baseUrl.value = AppConfig.apiBaseUrl;
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Адрес сервера сброшен')),
-          );
-        }
-      }
-      return;
-    }
-    var url = result;
-    if (!url.startsWith('http')) url = 'http://$url';
-    await services.tokenStorage.saveApiBaseUrl(url);
-    AppConfig.baseUrl.value = url;
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Адрес сервера сохранён')),
-      );
-    }
   }
 
   String _initials(String name) {

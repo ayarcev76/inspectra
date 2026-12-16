@@ -4,9 +4,9 @@ import 'package:uuid/uuid.dart';
 
 import '../../core/auth/biometric_service.dart';
 import '../../core/auth/token_storage.dart';
-import '../../core/config/app_config.dart';
 import '../../core/network/api_client.dart';
 import '../../core/network/api_exception.dart';
+import '../../core/network/server_probe_service.dart';
 import '../local/app_database.dart';
 import '../models/user.dart';
 import '../remote/auth_api.dart';
@@ -19,10 +19,12 @@ class AuthRepository {
     required AuthApi api,
     AppDatabase? db,
     BiometricService? biometric,
+    ServerProbeService? serverProbe,
   })  : _client = client,
         _storage = storage,
         _api = api,
         _db = db,
+        _probe = serverProbe,
         _biometric = biometric ?? BiometricService() {
     _client.onRefreshToken = refreshSession;
     _client.onAuthFailed = () => onSessionExpired?.call();
@@ -32,6 +34,7 @@ class AuthRepository {
   final TokenStorage _storage;
   final AuthApi _api;
   final AppDatabase? _db;
+  final ServerProbeService? _probe;
   final BiometricService _biometric;
   static const _uuid = Uuid();
 
@@ -53,10 +56,6 @@ class AuthRepository {
   /// продолжать работу с локальными данными до появления связи.
   Future<User?> restore() async {
     await _storage.load();
-    final savedUrl = _storage.apiBaseUrl;
-    if (savedUrl != null && savedUrl.isNotEmpty) {
-      AppConfig.baseUrl.value = savedUrl;
-    }
     if (_storage.accessToken == null && _storage.refreshToken == null) {
       return null;
     }
@@ -84,6 +83,7 @@ class AuthRepository {
   }
 
   Future<User> login(String email, String password) async {
+    await _ensureServer();
     final pair = await _api.login(email, password);
     await _storage.saveTokens(
       accessToken: pair.accessToken,
@@ -108,6 +108,7 @@ class AuthRepository {
       await _storage.clear();
       return false;
     }
+    await _ensureServer();
     try {
       final pair = await _api.refresh(refreshToken);
       await _storage.saveTokens(
@@ -231,6 +232,16 @@ class AuthRepository {
       await _db?.switchUser(user.id);
     }
     return pair;
+  }
+
+  /// Определяет доступный сервер перед сетевым запросом.
+  ///
+  /// Если сервер уже выбран (baseUrl указывает на живой адрес) — повторный
+  /// прозвон не выполняется. Если ни один адрес из списка не отвечает,
+  /// baseUrl остаётся прежним и следующий сетевой вызов завершится сетевой
+  /// ошибкой (офлайн-режим).
+  Future<void> _ensureServer() async {
+    await _probe?.probe();
   }
 }
 

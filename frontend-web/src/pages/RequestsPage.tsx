@@ -37,6 +37,7 @@ import {
   Delete as DeleteIcon,
   Visibility as VisibilityIcon,
   Pending as PendingIcon,
+  HowToReg as HowToRegIcon,
 } from '@mui/icons-material';
 import {
   getRegistrationRequests,
@@ -47,6 +48,7 @@ import {
 } from '@/api/registration';
 import { toastStore } from '@/stores/toastStore';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import PageHeader from '@/components/PageHeader';
 
 const statusLabels: Record<string, string> = {
   pending: 'Ожидает',
@@ -175,10 +177,16 @@ export default function RequestsPage() {
 
   return (
     <Box>
+      <PageHeader
+        icon={<HowToRegIcon sx={{ fontSize: 32 }} />}
+        title="Заявки на регистрацию"
+        subtitle="Заявки пользователей на вступление в систему."
+      />
+
       {/* Статистика */}
       <Grid container spacing={2} sx={{ mb: 3 }}>
         <Grid item xs={12} sm={4}>
-          <Card>
+          <Card sx={{ borderRadius: 3, boxShadow: '0 2px 20px rgba(0,0,0,0.08)' }}>
             <CardContent>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
                 <PendingIcon color="warning" />
@@ -193,7 +201,7 @@ export default function RequestsPage() {
           </Card>
         </Grid>
         <Grid item xs={12} sm={4}>
-          <Card>
+          <Card sx={{ borderRadius: 3, boxShadow: '0 2px 20px rgba(0,0,0,0.08)' }}>
             <CardContent>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
                 <Chip label="pending" size="small" color="warning" sx={{ textTransform: 'capitalize' }} />
@@ -208,7 +216,7 @@ export default function RequestsPage() {
           </Card>
         </Grid>
         <Grid item xs={12} sm={4}>
-          <Card>
+          <Card sx={{ borderRadius: 3, boxShadow: '0 2px 20px rgba(0,0,0,0.08)' }}>
             <CardContent>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
                 <Chip label="approved" size="small" color="success" sx={{ textTransform: 'capitalize' }} />
@@ -224,14 +232,7 @@ export default function RequestsPage() {
         </Grid>
       </Grid>
 
-      {/* Заголовок и фильтры */}
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
-        <Typography variant="h5" sx={{ fontWeight: 600 }}>
-          Заявки на регистрацию
-        </Typography>
-      </Box>
-
-      <Paper sx={{ borderRadius: 2, overflow: 'hidden' }}>
+      <Paper sx={{ borderRadius: 3, overflow: 'hidden', boxShadow: '0 2px 20px rgba(0,0,0,0.08)' }}>
         <Box sx={{ px: 2, py: 2, display: 'flex', gap: 2, flexWrap: 'wrap' }}>
           <TextField
             placeholder="Поиск по имени или email..."

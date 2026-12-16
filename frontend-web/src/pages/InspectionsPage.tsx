@@ -27,7 +27,7 @@ import {
   DialogActions,
 } from '@mui/material';
 import { Delete as DeleteIcon, Edit as EditIcon } from '@mui/icons-material';
-import { Search as SearchIcon, Add as AddIcon } from '@mui/icons-material';
+import { Search as SearchIcon, Add as AddIcon, FactCheck as FactCheckIcon } from '@mui/icons-material';
 import {
   useInspections,
   useIsAdmin,
@@ -38,11 +38,12 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { toastStore } from '@/stores/toastStore';
 import type { Inspection } from '@/types/inspection';
+import PageHeader from '@/components/PageHeader';
 
 const inspectionStatusMap: Record<string, { label: string; color: string }> = {
   draft: { label: 'Черновик', color: 'default' },
   in_progress: { label: 'В процессе', color: 'warning' },
-  completed: { label: 'Завершена', color: 'success' },
+  completed: { label: 'Завершено', color: 'success' },
   submitted: { label: 'Отправлена', color: 'info' },
   archived: { label: 'Архив', color: 'default' },
 };
@@ -71,7 +72,12 @@ export default function InspectionsPage() {
     const searchLower = search.toLowerCase();
     const inspNo = (insp.inspection_no || '').toLowerCase();
     const workOrder = (insp.work_order_no || '').toLowerCase();
-    return inspNo.includes(searchLower) || workOrder.includes(searchLower);
+    const inspector = (insp.primary_inspector_name || '').toLowerCase();
+    return (
+      inspNo.includes(searchLower) ||
+      workOrder.includes(searchLower) ||
+      inspector.includes(searchLower)
+    );
   });
 
   const handleStatusChange = (e: SelectChangeEvent) => {
@@ -110,35 +116,45 @@ export default function InspectionsPage() {
 
   return (
     <Box>
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
-        <Typography variant="h5" sx={{ fontWeight: 600 }}>
-          Инспекции
-        </Typography>
-        <Box sx={{ display: 'flex', gap: 1.5 }}>
-          {isFullAdmin && (
+      <PageHeader
+        icon={<FactCheckIcon sx={{ fontSize: 32 }} />}
+        title="Инспекции"
+        subtitle="Управление инспекциями производственной безопасности и их статусами."
+        action={
+          <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
+            {isFullAdmin && (
+              <Button
+                variant="outlined"
+                color="error"
+                startIcon={<DeleteIcon />}
+                onClick={() => setDeleteAllDialogOpen(true)}
+                sx={{
+                  color: '#fff',
+                  borderColor: 'rgba(255,255,255,0.6)',
+                  '&:hover': { borderColor: '#fff', bgcolor: 'rgba(255,255,255,0.12)' },
+                }}
+              >
+                Удалить все
+              </Button>
+            )}
             <Button
-              variant="outlined"
-              color="error"
-              startIcon={<DeleteIcon />}
-              onClick={() => setDeleteAllDialogOpen(true)}
+              variant="contained"
+              startIcon={<AddIcon />}
+              onClick={() => navigate('/inspections/new')}
+              sx={{
+                background: `linear-gradient(135deg, rgba(255,255,255,0.25) 0%, rgba(255,255,255,0.05) 100%)`,
+                color: '#fff',
+                border: '1px solid rgba(255,255,255,0.5)',
+                '&:hover': { bgcolor: 'rgba(255,255,255,0.15)' },
+              }}
             >
-              Удалить все
+              Новая инспекция
             </Button>
-          )}
-          <Button
-            variant="contained"
-            startIcon={<AddIcon />}
-            onClick={() => navigate('/inspections/new')}
-            sx={{
-              background: `linear-gradient(135deg, #1976d2 0%, #1565c0 100%)`,
-            }}
-          >
-            Новая инспекция
-          </Button>
-        </Box>
-      </Box>
+          </Box>
+        }
+      />
 
-      <Paper sx={{ borderRadius: 2, overflow: 'hidden' }}>
+      <Paper sx={{ borderRadius: 3, overflow: 'hidden', boxShadow: '0 2px 20px rgba(0,0,0,0.08)' }}>
         <Box sx={{ px: 2, py: 2, display: 'flex', gap: 2, flexWrap: 'wrap' }}>
           <TextField
             placeholder="Поиск..."
@@ -186,6 +202,7 @@ export default function InspectionsPage() {
                 <TableRow>
                   <TableCell>№</TableCell>
                   <TableCell>Подразделение</TableCell>
+                  <TableCell>Инспектор</TableCell>
                   <TableCell>Статус</TableCell>
                   <TableCell>Дата создания</TableCell>
                   <TableCell>Источник</TableCell>
@@ -205,6 +222,11 @@ export default function InspectionsPage() {
                     <TableCell>
                       <Typography variant="body2">
                         {(insp as any).department_name || '—'}
+                      </Typography>
+                    </TableCell>
+                    <TableCell>
+                      <Typography variant="body2">
+                        {insp.primary_inspector_name || '—'}
                       </Typography>
                     </TableCell>
                     <TableCell>
@@ -285,7 +307,7 @@ export default function InspectionsPage() {
                 ))}
                 {filtered.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={8} align="center">
+                    <TableCell colSpan={9} align="center">
                       <Typography variant="body2" color="text.secondary">
                         Инспекции не найдены
                       </Typography>

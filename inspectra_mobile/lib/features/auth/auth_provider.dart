@@ -16,6 +16,10 @@ class AuthProvider extends ChangeNotifier {
   final AuthRepository _repository;
   final SyncService? _sync;
 
+  /// Верхний предел ожидания восстановления сессии — чтобы анимированная
+  /// заставка не зависала из-за долгого прозвона сервера в офлайн-режиме.
+  static const Duration _restoreTimeout = Duration(seconds: 6);
+
   User? _user;
   bool _initializing = true;
   bool _busy = false;
@@ -45,8 +49,18 @@ class AuthProvider extends ChangeNotifier {
   Future<void> bootstrap() async {
     _initializing = true;
     notifyListeners();
-    _user = await _repository.restore();
-    _initializing = false;
+    try {
+      // Ограничиваем время восстановления: если сервер долго не отвечает
+      // (офлайн), переходим на сохранённый профиль либо остаёмся без сессии,
+      // чтобы сплэш-анимация гарантированно доиграла и не висла.
+      _user = await _repository.restore().timeout(_restoreTimeout);
+    } on TimeoutException {
+      _user = _repository.currentUser;
+    } catch (_) {
+      _user = null;
+    } finally {
+      _initializing = false;
+    }
     if (_user != null) {
       final alreadyDone = _sync == null || await _sync.isBootstrapped();
       _needsBootstrap = !alreadyDone;

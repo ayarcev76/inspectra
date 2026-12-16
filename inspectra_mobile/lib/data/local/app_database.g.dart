@@ -1202,6 +1202,369 @@ class CachedDepartmentsCompanion extends UpdateCompanion<CachedDepartment> {
   }
 }
 
+class $CachedContractorsTable extends CachedContractors
+    with TableInfo<$CachedContractorsTable, CachedContractor> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $CachedContractorsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _addressMeta = const VerificationMeta(
+    'address',
+  );
+  @override
+  late final GeneratedColumn<String> address = GeneratedColumn<String>(
+    'address',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _isActiveMeta = const VerificationMeta(
+    'isActive',
+  );
+  @override
+  late final GeneratedColumn<bool> isActive = GeneratedColumn<bool>(
+    'is_active',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_active" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    name,
+    address,
+    isActive,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'cached_contractors';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<CachedContractor> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('address')) {
+      context.handle(
+        _addressMeta,
+        address.isAcceptableOrUnknown(data['address']!, _addressMeta),
+      );
+    }
+    if (data.containsKey('is_active')) {
+      context.handle(
+        _isActiveMeta,
+        isActive.isAcceptableOrUnknown(data['is_active']!, _isActiveMeta),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  CachedContractor map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return CachedContractor(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      address: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}address'],
+      ),
+      isActive: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_active'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $CachedContractorsTable createAlias(String alias) {
+    return $CachedContractorsTable(attachedDatabase, alias);
+  }
+}
+
+class CachedContractor extends DataClass
+    implements Insertable<CachedContractor> {
+  final String id;
+  final String name;
+  final String? address;
+  final bool isActive;
+  final DateTime updatedAt;
+  const CachedContractor({
+    required this.id,
+    required this.name,
+    this.address,
+    required this.isActive,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['name'] = Variable<String>(name);
+    if (!nullToAbsent || address != null) {
+      map['address'] = Variable<String>(address);
+    }
+    map['is_active'] = Variable<bool>(isActive);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  CachedContractorsCompanion toCompanion(bool nullToAbsent) {
+    return CachedContractorsCompanion(
+      id: Value(id),
+      name: Value(name),
+      address: address == null && nullToAbsent
+          ? const Value.absent()
+          : Value(address),
+      isActive: Value(isActive),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory CachedContractor.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return CachedContractor(
+      id: serializer.fromJson<String>(json['id']),
+      name: serializer.fromJson<String>(json['name']),
+      address: serializer.fromJson<String?>(json['address']),
+      isActive: serializer.fromJson<bool>(json['isActive']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'name': serializer.toJson<String>(name),
+      'address': serializer.toJson<String?>(address),
+      'isActive': serializer.toJson<bool>(isActive),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  CachedContractor copyWith({
+    String? id,
+    String? name,
+    Value<String?> address = const Value.absent(),
+    bool? isActive,
+    DateTime? updatedAt,
+  }) => CachedContractor(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    address: address.present ? address.value : this.address,
+    isActive: isActive ?? this.isActive,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  CachedContractor copyWithCompanion(CachedContractorsCompanion data) {
+    return CachedContractor(
+      id: data.id.present ? data.id.value : this.id,
+      name: data.name.present ? data.name.value : this.name,
+      address: data.address.present ? data.address.value : this.address,
+      isActive: data.isActive.present ? data.isActive.value : this.isActive,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CachedContractor(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('address: $address, ')
+          ..write('isActive: $isActive, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, name, address, isActive, updatedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is CachedContractor &&
+          other.id == this.id &&
+          other.name == this.name &&
+          other.address == this.address &&
+          other.isActive == this.isActive &&
+          other.updatedAt == this.updatedAt);
+}
+
+class CachedContractorsCompanion extends UpdateCompanion<CachedContractor> {
+  final Value<String> id;
+  final Value<String> name;
+  final Value<String?> address;
+  final Value<bool> isActive;
+  final Value<DateTime> updatedAt;
+  final Value<int> rowid;
+  const CachedContractorsCompanion({
+    this.id = const Value.absent(),
+    this.name = const Value.absent(),
+    this.address = const Value.absent(),
+    this.isActive = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  CachedContractorsCompanion.insert({
+    required String id,
+    required String name,
+    this.address = const Value.absent(),
+    this.isActive = const Value.absent(),
+    required DateTime updatedAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       name = Value(name),
+       updatedAt = Value(updatedAt);
+  static Insertable<CachedContractor> custom({
+    Expression<String>? id,
+    Expression<String>? name,
+    Expression<String>? address,
+    Expression<bool>? isActive,
+    Expression<DateTime>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (name != null) 'name': name,
+      if (address != null) 'address': address,
+      if (isActive != null) 'is_active': isActive,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  CachedContractorsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? name,
+    Value<String?>? address,
+    Value<bool>? isActive,
+    Value<DateTime>? updatedAt,
+    Value<int>? rowid,
+  }) {
+    return CachedContractorsCompanion(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      address: address ?? this.address,
+      isActive: isActive ?? this.isActive,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (address.present) {
+      map['address'] = Variable<String>(address.value);
+    }
+    if (isActive.present) {
+      map['is_active'] = Variable<bool>(isActive.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CachedContractorsCompanion(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('address: $address, ')
+          ..write('isActive: $isActive, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $CachedChecklistTypesTable extends CachedChecklistTypes
     with TableInfo<$CachedChecklistTypesTable, CachedChecklistType> {
   @override
@@ -1675,6 +2038,17 @@ class $CachedInspectionsTable extends CachedInspections
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _contractorOrganizationIdMeta =
+      const VerificationMeta('contractorOrganizationId');
+  @override
+  late final GeneratedColumn<String> contractorOrganizationId =
+      GeneratedColumn<String>(
+        'contractor_organization_id',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
   static const VerificationMeta _primaryInspectorIdMeta =
       const VerificationMeta('primaryInspectorId');
   @override
@@ -1707,6 +2081,18 @@ class $CachedInspectionsTable extends CachedInspections
         requiredDuringInsert: false,
         defaultValue: const Constant('[]'),
       );
+  static const VerificationMeta _workPermitsJsonMeta = const VerificationMeta(
+    'workPermitsJson',
+  );
+  @override
+  late final GeneratedColumn<String> workPermitsJson = GeneratedColumn<String>(
+    'work_permits_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
   static const VerificationMeta _workplaceMeta = const VerificationMeta(
     'workplace',
   );
@@ -1837,9 +2223,11 @@ class $CachedInspectionsTable extends CachedInspections
     inspectionNo,
     enterpriseId,
     departmentId,
+    contractorOrganizationId,
     primaryInspectorId,
     status,
     checklistTypesJson,
+    workPermitsJson,
     workplace,
     source,
     score,
@@ -1904,6 +2292,15 @@ class $CachedInspectionsTable extends CachedInspections
         ),
       );
     }
+    if (data.containsKey('contractor_organization_id')) {
+      context.handle(
+        _contractorOrganizationIdMeta,
+        contractorOrganizationId.isAcceptableOrUnknown(
+          data['contractor_organization_id']!,
+          _contractorOrganizationIdMeta,
+        ),
+      );
+    }
     if (data.containsKey('primary_inspector_id')) {
       context.handle(
         _primaryInspectorIdMeta,
@@ -1929,6 +2326,15 @@ class $CachedInspectionsTable extends CachedInspections
         checklistTypesJson.isAcceptableOrUnknown(
           data['checklist_types_json']!,
           _checklistTypesJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('work_permits_json')) {
+      context.handle(
+        _workPermitsJsonMeta,
+        workPermitsJson.isAcceptableOrUnknown(
+          data['work_permits_json']!,
+          _workPermitsJsonMeta,
         ),
       );
     }
@@ -2038,6 +2444,10 @@ class $CachedInspectionsTable extends CachedInspections
         DriftSqlType.string,
         data['${effectivePrefix}department_id'],
       ),
+      contractorOrganizationId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}contractor_organization_id'],
+      ),
       primaryInspectorId: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}primary_inspector_id'],
@@ -2049,6 +2459,10 @@ class $CachedInspectionsTable extends CachedInspections
       checklistTypesJson: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}checklist_types_json'],
+      )!,
+      workPermitsJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}work_permits_json'],
       )!,
       workplace: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -2112,9 +2526,13 @@ class CachedInspection extends DataClass
   final String? inspectionNo;
   final String enterpriseId;
   final String? departmentId;
+
+  /// Подрядная организация, выполняющая работы (NULL — без подрядчика).
+  final String? contractorOrganizationId;
   final String primaryInspectorId;
   final String status;
   final String checklistTypesJson;
+  final String workPermitsJson;
   final String? workplace;
   final String? source;
   final int? score;
@@ -2134,9 +2552,11 @@ class CachedInspection extends DataClass
     this.inspectionNo,
     required this.enterpriseId,
     this.departmentId,
+    this.contractorOrganizationId,
     required this.primaryInspectorId,
     required this.status,
     required this.checklistTypesJson,
+    required this.workPermitsJson,
     this.workplace,
     this.source,
     this.score,
@@ -2161,9 +2581,15 @@ class CachedInspection extends DataClass
     if (!nullToAbsent || departmentId != null) {
       map['department_id'] = Variable<String>(departmentId);
     }
+    if (!nullToAbsent || contractorOrganizationId != null) {
+      map['contractor_organization_id'] = Variable<String>(
+        contractorOrganizationId,
+      );
+    }
     map['primary_inspector_id'] = Variable<String>(primaryInspectorId);
     map['status'] = Variable<String>(status);
     map['checklist_types_json'] = Variable<String>(checklistTypesJson);
+    map['work_permits_json'] = Variable<String>(workPermitsJson);
     if (!nullToAbsent || workplace != null) {
       map['workplace'] = Variable<String>(workplace);
     }
@@ -2205,9 +2631,13 @@ class CachedInspection extends DataClass
       departmentId: departmentId == null && nullToAbsent
           ? const Value.absent()
           : Value(departmentId),
+      contractorOrganizationId: contractorOrganizationId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(contractorOrganizationId),
       primaryInspectorId: Value(primaryInspectorId),
       status: Value(status),
       checklistTypesJson: Value(checklistTypesJson),
+      workPermitsJson: Value(workPermitsJson),
       workplace: workplace == null && nullToAbsent
           ? const Value.absent()
           : Value(workplace),
@@ -2249,6 +2679,9 @@ class CachedInspection extends DataClass
       inspectionNo: serializer.fromJson<String?>(json['inspectionNo']),
       enterpriseId: serializer.fromJson<String>(json['enterpriseId']),
       departmentId: serializer.fromJson<String?>(json['departmentId']),
+      contractorOrganizationId: serializer.fromJson<String?>(
+        json['contractorOrganizationId'],
+      ),
       primaryInspectorId: serializer.fromJson<String>(
         json['primaryInspectorId'],
       ),
@@ -2256,6 +2689,7 @@ class CachedInspection extends DataClass
       checklistTypesJson: serializer.fromJson<String>(
         json['checklistTypesJson'],
       ),
+      workPermitsJson: serializer.fromJson<String>(json['workPermitsJson']),
       workplace: serializer.fromJson<String?>(json['workplace']),
       source: serializer.fromJson<String?>(json['source']),
       score: serializer.fromJson<int?>(json['score']),
@@ -2278,9 +2712,13 @@ class CachedInspection extends DataClass
       'inspectionNo': serializer.toJson<String?>(inspectionNo),
       'enterpriseId': serializer.toJson<String>(enterpriseId),
       'departmentId': serializer.toJson<String?>(departmentId),
+      'contractorOrganizationId': serializer.toJson<String?>(
+        contractorOrganizationId,
+      ),
       'primaryInspectorId': serializer.toJson<String>(primaryInspectorId),
       'status': serializer.toJson<String>(status),
       'checklistTypesJson': serializer.toJson<String>(checklistTypesJson),
+      'workPermitsJson': serializer.toJson<String>(workPermitsJson),
       'workplace': serializer.toJson<String?>(workplace),
       'source': serializer.toJson<String?>(source),
       'score': serializer.toJson<int?>(score),
@@ -2301,9 +2739,11 @@ class CachedInspection extends DataClass
     Value<String?> inspectionNo = const Value.absent(),
     String? enterpriseId,
     Value<String?> departmentId = const Value.absent(),
+    Value<String?> contractorOrganizationId = const Value.absent(),
     String? primaryInspectorId,
     String? status,
     String? checklistTypesJson,
+    String? workPermitsJson,
     Value<String?> workplace = const Value.absent(),
     Value<String?> source = const Value.absent(),
     Value<int?> score = const Value.absent(),
@@ -2321,9 +2761,13 @@ class CachedInspection extends DataClass
     inspectionNo: inspectionNo.present ? inspectionNo.value : this.inspectionNo,
     enterpriseId: enterpriseId ?? this.enterpriseId,
     departmentId: departmentId.present ? departmentId.value : this.departmentId,
+    contractorOrganizationId: contractorOrganizationId.present
+        ? contractorOrganizationId.value
+        : this.contractorOrganizationId,
     primaryInspectorId: primaryInspectorId ?? this.primaryInspectorId,
     status: status ?? this.status,
     checklistTypesJson: checklistTypesJson ?? this.checklistTypesJson,
+    workPermitsJson: workPermitsJson ?? this.workPermitsJson,
     workplace: workplace.present ? workplace.value : this.workplace,
     source: source.present ? source.value : this.source,
     score: score.present ? score.value : this.score,
@@ -2353,6 +2797,9 @@ class CachedInspection extends DataClass
       departmentId: data.departmentId.present
           ? data.departmentId.value
           : this.departmentId,
+      contractorOrganizationId: data.contractorOrganizationId.present
+          ? data.contractorOrganizationId.value
+          : this.contractorOrganizationId,
       primaryInspectorId: data.primaryInspectorId.present
           ? data.primaryInspectorId.value
           : this.primaryInspectorId,
@@ -2360,6 +2807,9 @@ class CachedInspection extends DataClass
       checklistTypesJson: data.checklistTypesJson.present
           ? data.checklistTypesJson.value
           : this.checklistTypesJson,
+      workPermitsJson: data.workPermitsJson.present
+          ? data.workPermitsJson.value
+          : this.workPermitsJson,
       workplace: data.workplace.present ? data.workplace.value : this.workplace,
       source: data.source.present ? data.source.value : this.source,
       score: data.score.present ? data.score.value : this.score,
@@ -2388,9 +2838,11 @@ class CachedInspection extends DataClass
           ..write('inspectionNo: $inspectionNo, ')
           ..write('enterpriseId: $enterpriseId, ')
           ..write('departmentId: $departmentId, ')
+          ..write('contractorOrganizationId: $contractorOrganizationId, ')
           ..write('primaryInspectorId: $primaryInspectorId, ')
           ..write('status: $status, ')
           ..write('checklistTypesJson: $checklistTypesJson, ')
+          ..write('workPermitsJson: $workPermitsJson, ')
           ..write('workplace: $workplace, ')
           ..write('source: $source, ')
           ..write('score: $score, ')
@@ -2407,15 +2859,17 @@ class CachedInspection extends DataClass
   }
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     id,
     userId,
     inspectionNo,
     enterpriseId,
     departmentId,
+    contractorOrganizationId,
     primaryInspectorId,
     status,
     checklistTypesJson,
+    workPermitsJson,
     workplace,
     source,
     score,
@@ -2427,7 +2881,7 @@ class CachedInspection extends DataClass
     serverUpdatedAt,
     isDeleted,
     updatedAt,
-  );
+  ]);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -2437,9 +2891,11 @@ class CachedInspection extends DataClass
           other.inspectionNo == this.inspectionNo &&
           other.enterpriseId == this.enterpriseId &&
           other.departmentId == this.departmentId &&
+          other.contractorOrganizationId == this.contractorOrganizationId &&
           other.primaryInspectorId == this.primaryInspectorId &&
           other.status == this.status &&
           other.checklistTypesJson == this.checklistTypesJson &&
+          other.workPermitsJson == this.workPermitsJson &&
           other.workplace == this.workplace &&
           other.source == this.source &&
           other.score == this.score &&
@@ -2459,9 +2915,11 @@ class CachedInspectionsCompanion extends UpdateCompanion<CachedInspection> {
   final Value<String?> inspectionNo;
   final Value<String> enterpriseId;
   final Value<String?> departmentId;
+  final Value<String?> contractorOrganizationId;
   final Value<String> primaryInspectorId;
   final Value<String> status;
   final Value<String> checklistTypesJson;
+  final Value<String> workPermitsJson;
   final Value<String?> workplace;
   final Value<String?> source;
   final Value<int?> score;
@@ -2480,9 +2938,11 @@ class CachedInspectionsCompanion extends UpdateCompanion<CachedInspection> {
     this.inspectionNo = const Value.absent(),
     this.enterpriseId = const Value.absent(),
     this.departmentId = const Value.absent(),
+    this.contractorOrganizationId = const Value.absent(),
     this.primaryInspectorId = const Value.absent(),
     this.status = const Value.absent(),
     this.checklistTypesJson = const Value.absent(),
+    this.workPermitsJson = const Value.absent(),
     this.workplace = const Value.absent(),
     this.source = const Value.absent(),
     this.score = const Value.absent(),
@@ -2502,9 +2962,11 @@ class CachedInspectionsCompanion extends UpdateCompanion<CachedInspection> {
     this.inspectionNo = const Value.absent(),
     required String enterpriseId,
     this.departmentId = const Value.absent(),
+    this.contractorOrganizationId = const Value.absent(),
     required String primaryInspectorId,
     required String status,
     this.checklistTypesJson = const Value.absent(),
+    this.workPermitsJson = const Value.absent(),
     this.workplace = const Value.absent(),
     this.source = const Value.absent(),
     this.score = const Value.absent(),
@@ -2528,9 +2990,11 @@ class CachedInspectionsCompanion extends UpdateCompanion<CachedInspection> {
     Expression<String>? inspectionNo,
     Expression<String>? enterpriseId,
     Expression<String>? departmentId,
+    Expression<String>? contractorOrganizationId,
     Expression<String>? primaryInspectorId,
     Expression<String>? status,
     Expression<String>? checklistTypesJson,
+    Expression<String>? workPermitsJson,
     Expression<String>? workplace,
     Expression<String>? source,
     Expression<int>? score,
@@ -2550,11 +3014,14 @@ class CachedInspectionsCompanion extends UpdateCompanion<CachedInspection> {
       if (inspectionNo != null) 'inspection_no': inspectionNo,
       if (enterpriseId != null) 'enterprise_id': enterpriseId,
       if (departmentId != null) 'department_id': departmentId,
+      if (contractorOrganizationId != null)
+        'contractor_organization_id': contractorOrganizationId,
       if (primaryInspectorId != null)
         'primary_inspector_id': primaryInspectorId,
       if (status != null) 'status': status,
       if (checklistTypesJson != null)
         'checklist_types_json': checklistTypesJson,
+      if (workPermitsJson != null) 'work_permits_json': workPermitsJson,
       if (workplace != null) 'workplace': workplace,
       if (source != null) 'source': source,
       if (score != null) 'score': score,
@@ -2576,9 +3043,11 @@ class CachedInspectionsCompanion extends UpdateCompanion<CachedInspection> {
     Value<String?>? inspectionNo,
     Value<String>? enterpriseId,
     Value<String?>? departmentId,
+    Value<String?>? contractorOrganizationId,
     Value<String>? primaryInspectorId,
     Value<String>? status,
     Value<String>? checklistTypesJson,
+    Value<String>? workPermitsJson,
     Value<String?>? workplace,
     Value<String?>? source,
     Value<int?>? score,
@@ -2598,9 +3067,12 @@ class CachedInspectionsCompanion extends UpdateCompanion<CachedInspection> {
       inspectionNo: inspectionNo ?? this.inspectionNo,
       enterpriseId: enterpriseId ?? this.enterpriseId,
       departmentId: departmentId ?? this.departmentId,
+      contractorOrganizationId:
+          contractorOrganizationId ?? this.contractorOrganizationId,
       primaryInspectorId: primaryInspectorId ?? this.primaryInspectorId,
       status: status ?? this.status,
       checklistTypesJson: checklistTypesJson ?? this.checklistTypesJson,
+      workPermitsJson: workPermitsJson ?? this.workPermitsJson,
       workplace: workplace ?? this.workplace,
       source: source ?? this.source,
       score: score ?? this.score,
@@ -2634,6 +3106,11 @@ class CachedInspectionsCompanion extends UpdateCompanion<CachedInspection> {
     if (departmentId.present) {
       map['department_id'] = Variable<String>(departmentId.value);
     }
+    if (contractorOrganizationId.present) {
+      map['contractor_organization_id'] = Variable<String>(
+        contractorOrganizationId.value,
+      );
+    }
     if (primaryInspectorId.present) {
       map['primary_inspector_id'] = Variable<String>(primaryInspectorId.value);
     }
@@ -2642,6 +3119,9 @@ class CachedInspectionsCompanion extends UpdateCompanion<CachedInspection> {
     }
     if (checklistTypesJson.present) {
       map['checklist_types_json'] = Variable<String>(checklistTypesJson.value);
+    }
+    if (workPermitsJson.present) {
+      map['work_permits_json'] = Variable<String>(workPermitsJson.value);
     }
     if (workplace.present) {
       map['workplace'] = Variable<String>(workplace.value);
@@ -2690,9 +3170,11 @@ class CachedInspectionsCompanion extends UpdateCompanion<CachedInspection> {
           ..write('inspectionNo: $inspectionNo, ')
           ..write('enterpriseId: $enterpriseId, ')
           ..write('departmentId: $departmentId, ')
+          ..write('contractorOrganizationId: $contractorOrganizationId, ')
           ..write('primaryInspectorId: $primaryInspectorId, ')
           ..write('status: $status, ')
           ..write('checklistTypesJson: $checklistTypesJson, ')
+          ..write('workPermitsJson: $workPermitsJson, ')
           ..write('workplace: $workplace, ')
           ..write('source: $source, ')
           ..write('score: $score, ')
@@ -10823,6 +11305,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
       $CachedEnterprisesTable(this);
   late final $CachedDepartmentsTable cachedDepartments =
       $CachedDepartmentsTable(this);
+  late final $CachedContractorsTable cachedContractors =
+      $CachedContractorsTable(this);
   late final $CachedChecklistTypesTable cachedChecklistTypes =
       $CachedChecklistTypesTable(this);
   late final $CachedInspectionsTable cachedInspections =
@@ -10862,6 +11346,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     cachedOrganizations,
     cachedEnterprises,
     cachedDepartments,
+    cachedContractors,
     cachedChecklistTypes,
     cachedInspections,
     cachedChecklists,
@@ -11597,6 +12082,228 @@ typedef $$CachedDepartmentsTableProcessedTableManager =
       CachedDepartment,
       PrefetchHooks Function()
     >;
+typedef $$CachedContractorsTableCreateCompanionBuilder =
+    CachedContractorsCompanion Function({
+      required String id,
+      required String name,
+      Value<String?> address,
+      Value<bool> isActive,
+      required DateTime updatedAt,
+      Value<int> rowid,
+    });
+typedef $$CachedContractorsTableUpdateCompanionBuilder =
+    CachedContractorsCompanion Function({
+      Value<String> id,
+      Value<String> name,
+      Value<String?> address,
+      Value<bool> isActive,
+      Value<DateTime> updatedAt,
+      Value<int> rowid,
+    });
+
+class $$CachedContractorsTableFilterComposer
+    extends Composer<_$AppDatabase, $CachedContractorsTable> {
+  $$CachedContractorsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get address => $composableBuilder(
+    column: $table.address,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isActive => $composableBuilder(
+    column: $table.isActive,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$CachedContractorsTableOrderingComposer
+    extends Composer<_$AppDatabase, $CachedContractorsTable> {
+  $$CachedContractorsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get address => $composableBuilder(
+    column: $table.address,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isActive => $composableBuilder(
+    column: $table.isActive,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$CachedContractorsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $CachedContractorsTable> {
+  $$CachedContractorsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get address =>
+      $composableBuilder(column: $table.address, builder: (column) => column);
+
+  GeneratedColumn<bool> get isActive =>
+      $composableBuilder(column: $table.isActive, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$CachedContractorsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $CachedContractorsTable,
+          CachedContractor,
+          $$CachedContractorsTableFilterComposer,
+          $$CachedContractorsTableOrderingComposer,
+          $$CachedContractorsTableAnnotationComposer,
+          $$CachedContractorsTableCreateCompanionBuilder,
+          $$CachedContractorsTableUpdateCompanionBuilder,
+          (
+            CachedContractor,
+            BaseReferences<
+              _$AppDatabase,
+              $CachedContractorsTable,
+              CachedContractor
+            >,
+          ),
+          CachedContractor,
+          PrefetchHooks Function()
+        > {
+  $$CachedContractorsTableTableManager(
+    _$AppDatabase db,
+    $CachedContractorsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$CachedContractorsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$CachedContractorsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$CachedContractorsTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String?> address = const Value.absent(),
+                Value<bool> isActive = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => CachedContractorsCompanion(
+                id: id,
+                name: name,
+                address: address,
+                isActive: isActive,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String name,
+                Value<String?> address = const Value.absent(),
+                Value<bool> isActive = const Value.absent(),
+                required DateTime updatedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => CachedContractorsCompanion.insert(
+                id: id,
+                name: name,
+                address: address,
+                isActive: isActive,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$CachedContractorsTable, CachedContractor>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $CachedContractorsTable,
+                    CachedContractor
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$CachedContractorsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $CachedContractorsTable,
+      CachedContractor,
+      $$CachedContractorsTableFilterComposer,
+      $$CachedContractorsTableOrderingComposer,
+      $$CachedContractorsTableAnnotationComposer,
+      $$CachedContractorsTableCreateCompanionBuilder,
+      $$CachedContractorsTableUpdateCompanionBuilder,
+      (
+        CachedContractor,
+        BaseReferences<
+          _$AppDatabase,
+          $CachedContractorsTable,
+          CachedContractor
+        >,
+      ),
+      CachedContractor,
+      PrefetchHooks Function()
+    >;
 typedef $$CachedChecklistTypesTableCreateCompanionBuilder =
     CachedChecklistTypesCompanion Function({
       required String id,
@@ -11852,9 +12559,11 @@ typedef $$CachedInspectionsTableCreateCompanionBuilder =
       Value<String?> inspectionNo,
       required String enterpriseId,
       Value<String?> departmentId,
+      Value<String?> contractorOrganizationId,
       required String primaryInspectorId,
       required String status,
       Value<String> checklistTypesJson,
+      Value<String> workPermitsJson,
       Value<String?> workplace,
       Value<String?> source,
       Value<int?> score,
@@ -11875,9 +12584,11 @@ typedef $$CachedInspectionsTableUpdateCompanionBuilder =
       Value<String?> inspectionNo,
       Value<String> enterpriseId,
       Value<String?> departmentId,
+      Value<String?> contractorOrganizationId,
       Value<String> primaryInspectorId,
       Value<String> status,
       Value<String> checklistTypesJson,
+      Value<String> workPermitsJson,
       Value<String?> workplace,
       Value<String?> source,
       Value<int?> score,
@@ -11926,6 +12637,11 @@ class $$CachedInspectionsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get contractorOrganizationId => $composableBuilder(
+    column: $table.contractorOrganizationId,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<String> get primaryInspectorId => $composableBuilder(
     column: $table.primaryInspectorId,
     builder: (column) => ColumnFilters(column),
@@ -11938,6 +12654,11 @@ class $$CachedInspectionsTableFilterComposer
 
   ColumnFilters<String> get checklistTypesJson => $composableBuilder(
     column: $table.checklistTypesJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get workPermitsJson => $composableBuilder(
+    column: $table.workPermitsJson,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -12031,6 +12752,11 @@ class $$CachedInspectionsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get contractorOrganizationId => $composableBuilder(
+    column: $table.contractorOrganizationId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get primaryInspectorId => $composableBuilder(
     column: $table.primaryInspectorId,
     builder: (column) => ColumnOrderings(column),
@@ -12043,6 +12769,11 @@ class $$CachedInspectionsTableOrderingComposer
 
   ColumnOrderings<String> get checklistTypesJson => $composableBuilder(
     column: $table.checklistTypesJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get workPermitsJson => $composableBuilder(
+    column: $table.workPermitsJson,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -12132,6 +12863,11 @@ class $$CachedInspectionsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get contractorOrganizationId => $composableBuilder(
+    column: $table.contractorOrganizationId,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get primaryInspectorId => $composableBuilder(
     column: $table.primaryInspectorId,
     builder: (column) => column,
@@ -12142,6 +12878,11 @@ class $$CachedInspectionsTableAnnotationComposer
 
   GeneratedColumn<String> get checklistTypesJson => $composableBuilder(
     column: $table.checklistTypesJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get workPermitsJson => $composableBuilder(
+    column: $table.workPermitsJson,
     builder: (column) => column,
   );
 
@@ -12230,9 +12971,11 @@ class $$CachedInspectionsTableTableManager
                 Value<String?> inspectionNo = const Value.absent(),
                 Value<String> enterpriseId = const Value.absent(),
                 Value<String?> departmentId = const Value.absent(),
+                Value<String?> contractorOrganizationId = const Value.absent(),
                 Value<String> primaryInspectorId = const Value.absent(),
                 Value<String> status = const Value.absent(),
                 Value<String> checklistTypesJson = const Value.absent(),
+                Value<String> workPermitsJson = const Value.absent(),
                 Value<String?> workplace = const Value.absent(),
                 Value<String?> source = const Value.absent(),
                 Value<int?> score = const Value.absent(),
@@ -12251,9 +12994,11 @@ class $$CachedInspectionsTableTableManager
                 inspectionNo: inspectionNo,
                 enterpriseId: enterpriseId,
                 departmentId: departmentId,
+                contractorOrganizationId: contractorOrganizationId,
                 primaryInspectorId: primaryInspectorId,
                 status: status,
                 checklistTypesJson: checklistTypesJson,
+                workPermitsJson: workPermitsJson,
                 workplace: workplace,
                 source: source,
                 score: score,
@@ -12274,9 +13019,11 @@ class $$CachedInspectionsTableTableManager
                 Value<String?> inspectionNo = const Value.absent(),
                 required String enterpriseId,
                 Value<String?> departmentId = const Value.absent(),
+                Value<String?> contractorOrganizationId = const Value.absent(),
                 required String primaryInspectorId,
                 required String status,
                 Value<String> checklistTypesJson = const Value.absent(),
+                Value<String> workPermitsJson = const Value.absent(),
                 Value<String?> workplace = const Value.absent(),
                 Value<String?> source = const Value.absent(),
                 Value<int?> score = const Value.absent(),
@@ -12295,9 +13042,11 @@ class $$CachedInspectionsTableTableManager
                 inspectionNo: inspectionNo,
                 enterpriseId: enterpriseId,
                 departmentId: departmentId,
+                contractorOrganizationId: contractorOrganizationId,
                 primaryInspectorId: primaryInspectorId,
                 status: status,
                 checklistTypesJson: checklistTypesJson,
+                workPermitsJson: workPermitsJson,
                 workplace: workplace,
                 source: source,
                 score: score,
@@ -16644,6 +17393,8 @@ class $AppDatabaseManager {
       $$CachedEnterprisesTableTableManager(_db, _db.cachedEnterprises);
   $$CachedDepartmentsTableTableManager get cachedDepartments =>
       $$CachedDepartmentsTableTableManager(_db, _db.cachedDepartments);
+  $$CachedContractorsTableTableManager get cachedContractors =>
+      $$CachedContractorsTableTableManager(_db, _db.cachedContractors);
   $$CachedChecklistTypesTableTableManager get cachedChecklistTypes =>
       $$CachedChecklistTypesTableTableManager(_db, _db.cachedChecklistTypes);
   $$CachedInspectionsTableTableManager get cachedInspections =>

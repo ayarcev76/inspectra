@@ -58,3 +58,39 @@ class DepartmentTreeItem(BaseModel):
 OrganizationTreeItem.model_rebuild()
 EnterpriseTreeItem.model_rebuild()
 DepartmentTreeItem.model_rebuild()
+
+
+# === Contractor organizations ===
+
+class ContractorOrganizationCreate(BaseModel):
+    name: str
+    address: Optional[str] = None
+    inn: Optional[str] = None
+    responsible_person: Optional[str] = None
+    phone: Optional[str] = None
+    email: Optional[str] = None
+
+
+class ContractorOrganizationUpdate(BaseModel):
+    name: Optional[str] = None
+    address: Optional[str] = None
+    inn: Optional[str] = None
+    responsible_person: Optional[str] = None
+    phone: Optional[str] = None
+    email: Optional[str] = None
+    is_active: Optional[bool] = None
+
+
+class ContractorOrganizationOut(BaseModel):
+    id: UUID
+    name: str
+    address: Optional[str] = None
+    inn: Optional[str] = None
+    responsible_person: Optional[str] = None
+    phone: Optional[str] = None
+    email: Optional[str] = None
+    is_active: bool
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+
+    model_config = {"from_attributes": True}

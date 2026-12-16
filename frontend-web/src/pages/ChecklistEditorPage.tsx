@@ -29,7 +29,7 @@ import {
   ChevronRight as ChevronRightIcon,
   ChevronLeft as ChevronLeftIcon,
   Save as SaveIcon,
-  ArrowBack as ArrowBackIcon,
+  ListAlt as ListAltIcon,
 } from '@mui/icons-material';
 import {
   getChecklistById,
@@ -52,6 +52,7 @@ import {
   encodeAutoAnswer,
   validateTemplateDependencies,
 } from '@/utils/checklistDependencies';
+import PageHeader from '@/components/PageHeader';
 
 let clientIdCounter = 0;
 function newClientId(): string {
@@ -748,14 +749,13 @@ export default function ChecklistEditorPage() {
 
   return (
     <Box>
-      <Box sx={{ display: 'flex', alignItems: 'center', mb: 3 }}>
-        <IconButton onClick={() => navigate('/checklists')} sx={{ mr: 1 }}>
-          <ArrowBackIcon />
-        </IconButton>
-        <Typography variant="h5" sx={{ fontWeight: 600 }}>
-          {isEdit ? 'Редактирование шаблона' : 'Новый шаблон чек-листа'}
-        </Typography>
-      </Box>
+      <PageHeader
+        icon={<ListAltIcon sx={{ fontSize: 32 }} />}
+        title={isEdit ? 'Редактирование шаблона' : 'Новый шаблон чек-листа'}
+        subtitle="Составьте разделы и пункты шаблона, нормативные ссылки и зависимости."
+        backText="Назад"
+        onBack={() => navigate('/checklists')}
+      />
 
       {error && (
         <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>
@@ -770,7 +770,7 @@ export default function ChecklistEditorPage() {
       )}
 
       {/* Header fields */}
-      <Paper sx={{ p: 3, mb: 3 }}>
+      <Paper sx={{ p: 3, mb: 3, borderRadius: 3, boxShadow: '0 2px 20px rgba(0,0,0,0.08)' }}>
         <Grid container spacing={3}>
           <Grid item xs={12} md={6}>
             <TextField
@@ -814,7 +814,7 @@ export default function ChecklistEditorPage() {
 
       {/* Sections */}
       {sections.map((section, si) => (
-        <Paper key={si} sx={{ mb: 3, borderRadius: 2 }}>
+        <Paper key={si} sx={{ mb: 3, borderRadius: 3, boxShadow: '0 2px 20px rgba(0,0,0,0.08)' }}>
           <CardHeader
             title={
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -864,7 +864,7 @@ export default function ChecklistEditorPage() {
 
               {/* Items */}
               {(section.items || []).map((item, ii) => (
-                <Card key={ii} sx={{ mb: 2 }}>
+                <Card key={ii} sx={{ mb: 2, borderRadius: 3, boxShadow: '0 2px 8px rgba(0,0,0,0.08)' }}>
                   <CardHeader
                     title={
                       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>

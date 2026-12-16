@@ -398,12 +398,6 @@ export default function AnswerRow({
         />
       )}
 
-      {/* Time estimate */}
-      {question.time_estimate && (
-        <Typography variant="caption" color="text.secondary" sx={{ mt: 1, display: 'block' }}>
-          Оценка: {Math.ceil((question.time_estimate.estimated_seconds || 15) / 60)} мин
-        </Typography>
-      )}
     </Paper>
   );
 }

@@ -38,10 +38,12 @@ import {
   MoreVert,
   ExpandMore,
   ChevronRight,
+  AccountTree as AccountTreeIcon,
 } from '@mui/icons-material';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { authStore } from '@/stores/authStore';
 import { getApiErrorMessage } from '@/api/client';
+import PageHeader from '@/components/PageHeader';
 import {
   getOrganizationsTree,
   createOrganization,
@@ -432,7 +434,7 @@ export default function OrganizationsPage() {
     // Нет выбора — показываем приветствие
     if (!selectedOrgId) {
       return (
-        <Paper sx={{ borderRadius: 2, overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 400 }}>
+        <Paper sx={{ borderRadius: 3, overflow: 'hidden', boxShadow: '0 2px 20px rgba(0,0,0,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 400 }}>
           <Box sx={{ textAlign: 'center', py: 6 }}>
             <CorporateFare sx={{ fontSize: 64, color: 'text.disabled', mb: 2 }} />
             <Typography variant="h6" color="text.disabled">
@@ -451,7 +453,7 @@ export default function OrganizationsPage() {
     if (selectedOrg) {
       // ── Выбрана организация — показываем предприятия ─────────────
       return (
-        <Paper sx={{ borderRadius: 2, overflow: 'hidden' }}>
+        <Paper sx={{ borderRadius: 3, overflow: 'hidden', boxShadow: '0 2px 20px rgba(0,0,0,0.08)' }}>
           <Box sx={{ px: 2, py: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <Box>
               <Typography variant="h6" sx={{ fontWeight: 600 }}>
@@ -542,7 +544,7 @@ export default function OrganizationsPage() {
       if (selectedEnt) {
         // ── Выбрано предприятие — показываем подразделения ─────────
         return (
-          <Paper sx={{ borderRadius: 2, overflow: 'hidden' }}>
+          <Paper sx={{ borderRadius: 3, overflow: 'hidden', boxShadow: '0 2px 20px rgba(0,0,0,0.08)' }}>
             <Box sx={{ px: 2, py: 2 }}>
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
                 {selectedOrgParent.name}
@@ -637,7 +639,7 @@ export default function OrganizationsPage() {
           // ── Выбрано подразделение ────────────────────────────────
           const childCount = (selectedDept.children?.length ?? 0);
           return (
-            <Paper sx={{ borderRadius: 2, overflow: 'hidden' }}>
+            <Paper sx={{ borderRadius: 3, overflow: 'hidden', boxShadow: '0 2px 20px rgba(0,0,0,0.08)' }}>
               <Box sx={{ px: 2, py: 2 }}>
                 <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
                   {selectedDeptParentOrg.name} / {selectedEntParent.name}
@@ -677,7 +679,7 @@ export default function OrganizationsPage() {
     // Непонятный ID — сбрасываем
     setSelectedOrgId(null);
     return (
-      <Paper sx={{ borderRadius: 2, overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 400 }}>
+      <Paper sx={{ borderRadius: 3, overflow: 'hidden', boxShadow: '0 2px 20px rgba(0,0,0,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 400 }}>
         <Typography variant="body2" color="text.disabled">Элемент не найден</Typography>
       </Paper>
     );
@@ -693,25 +695,33 @@ export default function OrganizationsPage() {
 
   return (
     <Box>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
-        <Typography variant="h5" sx={{ fontWeight: 600 }}>
-          Организации, предприятия и подразделения
-        </Typography>
-        {isAdmin && (
-          <Button
-            variant="contained"
-            startIcon={<Add />}
-            onClick={() => { setEditingOrg(null); setDialogOpen(true); }}
-          >
-            Новая организация
-          </Button>
-        )}
-      </Box>
+      <PageHeader
+        icon={<AccountTreeIcon sx={{ fontSize: 32 }} />}
+        title="Организация"
+        subtitle="Организации, предприятия и подразделения производственной структуры."
+        action={
+          isAdmin ? (
+            <Button
+              variant="contained"
+              startIcon={<Add />}
+              onClick={() => { setEditingOrg(null); setDialogOpen(true); }}
+              sx={{
+                background: 'linear-gradient(135deg, rgba(255,255,255,0.25) 0%, rgba(255,255,255,0.05) 100%)',
+                color: '#fff',
+                border: '1px solid rgba(255,255,255,0.5)',
+                '&:hover': { bgcolor: 'rgba(255,255,255,0.15)' },
+              }}
+            >
+              Новая организация
+            </Button>
+          ) : undefined
+        }
+      />
 
       <Grid container spacing={3}>
         {/* Левая панель — дерево */}
         <Grid item xs={12} md={4}>
-          <Paper sx={{ borderRadius: 2, overflow: 'hidden' }}>
+          <Paper sx={{ borderRadius: 3, overflow: 'hidden', boxShadow: '0 2px 20px rgba(0,0,0,0.08)' }}>
             <Box sx={{ px: 2, py: 2 }}>
               <Typography variant="h6" sx={{ fontWeight: 600 }}>
                 Дерево организаций

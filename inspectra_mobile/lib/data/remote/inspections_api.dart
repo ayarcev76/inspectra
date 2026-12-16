@@ -40,6 +40,8 @@ class InspectionsApi {
   Future<Inspection> createInspection({
     required String enterpriseId,
     String? departmentId,
+    String? contractorOrganizationId,
+    List<Map<String, dynamic>>? workPermits,
     required List<String> checklistTypes,
     String? workplace,
     String source = 'mobile',
@@ -51,6 +53,8 @@ class InspectionsApi {
           data: {
             'enterprise_id': enterpriseId,
             'department_id': departmentId,
+            'contractor_organization_id': contractorOrganizationId,
+            'work_permits': workPermits ?? const [],
             'checklist_types': checklistTypes,
             'workplace': workplace,
             'source': source,

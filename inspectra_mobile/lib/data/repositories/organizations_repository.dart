@@ -71,6 +71,45 @@ class OrganizationsRepository {
     return items;
   }
 
+  Future<List<ContractorOrganization>> getContractors(
+      {bool forceRefresh = false}) async {
+    if (!forceRefresh) {
+      final cached = await _db.allContractors();
+      return cached
+          .map((e) => ContractorOrganization(
+                id: e.id,
+                name: e.name,
+                address: e.address,
+                isActive: e.isActive,
+              ))
+          .toList();
+    }
+    final items = await _api.getContractors();
+    await _db.clearContractors();
+    await _db.upsertContractors(items);
+    return items;
+  }
+
+  Future<ContractorOrganization> createContractor({
+    required String name,
+    String? address,
+    String? inn,
+    String? responsiblePerson,
+    String? phone,
+    String? email,
+  }) async {
+    final created = await _api.createContractor(
+      name: name,
+      address: address,
+      inn: inn,
+      responsiblePerson: responsiblePerson,
+      phone: phone,
+      email: email,
+    );
+    await _db.upsertContractors([created]);
+    return created;
+  }
+
   Future<List<ChecklistType>> getChecklistTypes({bool forceRefresh = false}) async {
     if (!forceRefresh) {
       final cached = await _db.allChecklistTypes();

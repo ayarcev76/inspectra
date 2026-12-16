@@ -243,13 +243,6 @@ class AnswerTile extends StatelessWidget {
             const SizedBox(height: 10),
             photoSection!,
           ],
-          if (question.timeEstimate != null && !_isAuto) ...[
-            const SizedBox(height: 8),
-            Text(
-              'Оценка: ${question.timeEstimate!.minutes} мин',
-              style: theme.textTheme.labelSmall,
-            ),
-          ],
         ],
       ),
     );
