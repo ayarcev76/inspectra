@@ -129,9 +129,12 @@ class AuthRepository {
 
   Future<void> logout() async {
     final refreshToken = _storage.refreshToken;
-    // Сначала локально выходим и очищаем пользовательские данные (ответы,
-    // фото, кэш), чтобы выход не зависел от доступности сети.
-    await _db?.clearCurrentUser();
+    // Локально завершаем сессию, но СОХРАНЯЕМ офлайн-кеш и маркер bootstrap
+    // (данные последней синхронизации). Благодаря этому повторный вход того
+    // же пользователя без сети работает на сохранённых локальных данных, а
+    // не застревает на экране загрузки. Данные остаются привязаны к userId и
+    // не показываются другому пользователю (очистка выполняется в switchUser
+    // при переходе между разными активными сессиями).
     await _storage.clear();
     if (refreshToken != null && refreshToken.isNotEmpty) {
       unawaited(_revokeServerToken(refreshToken));

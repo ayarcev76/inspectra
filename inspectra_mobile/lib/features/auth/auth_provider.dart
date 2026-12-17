@@ -79,7 +79,12 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
     try {
       _user = await _repository.login(email.trim(), password);
-      _needsBootstrap = _sync != null;
+      // Первичную загрузку требуется выполнить только если у пользователя ещё
+      // нет локальных данных (bootstrap ранее не завершался). Если кеш и маркер
+      // сохранены (после офлайн-выхода), пропускаем bootstrap — работаем с
+      // данными последней синхронизации.
+      final alreadyDone = _sync == null || await _sync.isBootstrapped();
+      _needsBootstrap = !alreadyDone;
       if (_needsBootstrap) {
         unawaited(_runBootstrap());
       }
@@ -105,7 +110,8 @@ class AuthProvider extends ChangeNotifier {
         return false;
       }
       _user = result.user;
-      _needsBootstrap = _sync != null;
+      final alreadyDone = _sync == null || await _sync.isBootstrapped();
+      _needsBootstrap = !alreadyDone;
       if (_needsBootstrap) {
         unawaited(_runBootstrap());
       }
