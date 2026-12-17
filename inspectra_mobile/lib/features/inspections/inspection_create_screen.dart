@@ -121,11 +121,18 @@ class _InspectionCreateScreenState extends State<InspectionCreateScreen>
     }
     try {
       final user = context.read<AuthProvider>().user;
-      final enterprises = await _orgRepo.getEnterprises();
+      var enterprises = await _orgRepo.getEnterprises();
       final types = await _orgRepo.getChecklistTypes();
 
       // Фильтрация предприятий по доступу пользователя (scope).
-      final scoped = _applyEnterpriseScope(enterprises, user);
+      var scoped = _applyEnterpriseScope(enterprises, user);
+      if (scoped.isEmpty) {
+        // Локальный кэш мог остаться пустым (или устаревшим) после bootstrap,
+        // если доступ пользователю выдали позже. Пробуем обновить справочник
+        // с сервера; при отсутствии сети репозиторий вернёт локальный кэш.
+        enterprises = await _orgRepo.getEnterprises(forceRefresh: true);
+        scoped = _applyEnterpriseScope(enterprises, user);
+      }
 
       List<Organization> organizations = [];
       if (user?.isAdmin == true) {

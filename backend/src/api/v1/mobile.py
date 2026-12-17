@@ -564,13 +564,14 @@ async def _build_payload(
     for photo, insp_id in photo_rows.unique().all():
         photos_by_id.setdefault(str(photo.id), _photo_payload(photo, insp_id))
 
-    # Справочники.
+    # Справочники. В delta-синхронизации отдаём их целиком (без фильтра по
+    # since): они небольшие, а их отсутствие в кэше (например, если доступ
+    # пользователю выдали после bootstrap) иначе не восстановить — updated_at
+    # самих записей не меняется при изменении scope пользователя.
     enterprises_stmt = select(Enterprise)
     ent_cond = await enterprise_scope_condition(user)
     if ent_cond is not None:
         enterprises_stmt = enterprises_stmt.where(ent_cond)
-    if changed_only and since is not None:
-        enterprises_stmt = enterprises_stmt.where(Enterprise.updated_at >= since)
     enterprises_stmt = enterprises_stmt.order_by(Enterprise.name.asc())
     enterprises = list((await db.execute(enterprises_stmt)).scalars().all())
 
@@ -580,8 +581,6 @@ async def _build_payload(
             orgs_stmt = orgs_stmt.where(Organization.id.in_(org_ids))
         else:
             orgs_stmt = orgs_stmt.where(Organization.id.is_(None))
-    if changed_only and since is not None:
-        orgs_stmt = orgs_stmt.where(Organization.updated_at >= since)
     orgs_stmt = orgs_stmt.order_by(Organization.name.asc())
     organizations = list((await db.execute(orgs_stmt)).scalars().all())
 
@@ -591,14 +590,10 @@ async def _build_payload(
             dept_stmt = dept_stmt.where(SubDepartment.enterprise_id.in_(ent_ids))
         else:
             dept_stmt = dept_stmt.where(SubDepartment.id.is_(None))
-    if changed_only and since is not None:
-        dept_stmt = dept_stmt.where(SubDepartment.updated_at >= since)
     dept_stmt = dept_stmt.order_by(SubDepartment.enterprise_id.asc(), SubDepartment.order_index.asc())
     departments = list((await db.execute(dept_stmt)).scalars().all())
 
     types_stmt = select(ChecklistType)
-    if changed_only and since is not None:
-        types_stmt = types_stmt.where(ChecklistType.updated_at >= since)
     types_stmt = types_stmt.order_by(ChecklistType.order_index.asc(), ChecklistType.name.asc())
     checklist_types = list((await db.execute(types_stmt)).scalars().all())
 

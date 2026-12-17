@@ -282,7 +282,7 @@ export default function UsersPage() {
     setFormEmail('');
     setFormPassword('');
     setFormRoles(['inspector']);
-    setFormRoleScopes({ inspector: { scope_level: 'admin', organization_id: null, enterprise_id: null, department_id: null } });
+    setFormRoleScopes({ inspector: { scope_level: 'department', organization_id: null, enterprise_id: null, department_id: null } });
     setOpenDialog(true);
   };
 
@@ -299,6 +299,27 @@ export default function UsersPage() {
     if (formRoles.length === 0) {
       toastStore.getState().addToast({ message: 'Выберите хотя бы одну роль', type: 'warning' });
       return;
+    }
+    // Без привязки к организации/предприятию/подразделению пользователь не
+    // увидит справочники (пустой список предприятий). Не даём сохранить такую роль.
+    for (const role of formRoles) {
+      const scope = formRoleScopes[role];
+      if (!scope) continue;
+      const needsOrg = scope.scope_level === 'organization' || scope.scope_level === 'enterprise' || scope.scope_level === 'department';
+      const needsEnt = scope.scope_level === 'enterprise' || scope.scope_level === 'department';
+      const needsDept = scope.scope_level === 'department';
+      if (needsOrg && !scope.organization_id) {
+        toastStore.getState().addToast({ message: `Выберите организацию для роли «${roleLabels[role as UserRole]}»`, type: 'warning' });
+        return;
+      }
+      if (needsEnt && !scope.enterprise_id) {
+        toastStore.getState().addToast({ message: `Выберите предприятие для роли «${roleLabels[role as UserRole]}»`, type: 'warning' });
+        return;
+      }
+      if (needsDept && !scope.department_id) {
+        toastStore.getState().addToast({ message: `Выберите подразделение для роли «${roleLabels[role as UserRole]}»`, type: 'warning' });
+        return;
+      }
     }
     setIsSubmitting(true);
     try {
@@ -655,7 +676,12 @@ export default function UsersPage() {
                     const newScopes = { ...formRoleScopes };
                     for (const role of roles) {
                       if (!newScopes[role]) {
-                        newScopes[role] = { scope_level: 'admin', organization_id: null, enterprise_id: null, department_id: null };
+                        newScopes[role] = {
+                          scope_level: role === 'admin' ? 'admin' : 'department',
+                          organization_id: null,
+                          enterprise_id: null,
+                          department_id: null,
+                        };
                       }
                     }
                     setFormRoleScopes(newScopes);
@@ -680,7 +706,7 @@ export default function UsersPage() {
 
               {/* Область видимости (scope) для каждой выбранной роли */}
               {formRoles.map((role) => {
-                const scope = formRoleScopes[role] || { scope_level: 'admin', organization_id: null, enterprise_id: null, department_id: null };
+                const scope = formRoleScopes[role] || { scope_level: role === 'admin' ? 'admin' : 'department', organization_id: null, enterprise_id: null, department_id: null };
                 const selectedOrg = orgTree.find((o) => o.id === scope.organization_id);
                 const enterpriseOptions = selectedOrg?.enterprises ?? [];
                 const selectedEnt = enterpriseOptions.find((e) => e.id === scope.enterprise_id);
