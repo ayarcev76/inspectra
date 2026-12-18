@@ -98,6 +98,9 @@ class SyncService extends ChangeNotifier {
   int _consecutiveNetworkFailures = 0;
   bool _networkFailureInRun = false;
 
+  DateTime? _nextAutoSyncAt;
+  int _autoSyncFailures = 0;
+
   bool _circuitOpenNow() =>
       _circuitOpenUntil != null && DateTime.now().isBefore(_circuitOpenUntil!);
 
@@ -299,7 +302,20 @@ class SyncService extends ChangeNotifier {
       }
 
       for (final insp in inspections) {
+        final localBefore = await _db.getInspection(insp.id);
+        final preserveLocal = localBefore != null &&
+            ((await _db.hasActiveInspectionAction(insp.id)) ||
+                localBefore.syncState == 'local');
         await _db.applyServerInspection(insp, fullSnapshot: false);
+        if (preserveLocal) {
+          await _db.restoreInspectionLocalState(
+            insp.id,
+            status: localBefore.status,
+            startedAt: localBefore.startedAt,
+            completedAt: localBefore.completedAt,
+            syncState: 'local',
+          );
+        }
       }
 
       for (final id in _parseStrings(deleted['inspections'])) {
@@ -380,6 +396,8 @@ class SyncService extends ChangeNotifier {
     }
     // Явное действие пользователя: снимаем накопленный backoff и пробуем
     // повторить ранее отложенные операции.
+    _autoSyncFailures = 0;
+    _nextAutoSyncAt = null;
     await _db.resetQueueForRetry();
     return runOnce();
   }
@@ -389,14 +407,40 @@ class SyncService extends ChangeNotifier {
   Future<void> onConnectivityRestored() async {
     if (_connectivity?.online == false) return;
     resetCircuitBreaker();
+    _autoSyncFailures = 0;
+    _nextAutoSyncAt = null;
     if (!await _hasPendingOrUnsyncedWork()) return;
     await _db.resetQueueForRetry();
     await runOnce();
   }
 
+  /// Периодическая автосинхронизация при наличии сети и несинхронизированных
+  /// данных (в том числе локальных инспекций со статусом «Ожидает синхронизации»).
+  Future<void> autoSyncIfPending() async {
+    if (_connectivity?.online == false || _running) return;
+    if (_circuitOpenNow()) return;
+    final now = DateTime.now();
+    if (_nextAutoSyncAt != null && now.isBefore(_nextAutoSyncAt!)) return;
+    if (!await _hasPendingOrUnsyncedWork()) {
+      _autoSyncFailures = 0;
+      _nextAutoSyncAt = null;
+      return;
+    }
+    await _db.resetQueueForRetry();
+    await runOnce();
+    if (await _hasPendingOrUnsyncedWork()) {
+      _autoSyncFailures++;
+      _nextAutoSyncAt = DateTime.now().add(syncBackoff(_autoSyncFailures - 1));
+    } else {
+      _autoSyncFailures = 0;
+      _nextAutoSyncAt = null;
+    }
+  }
+
   Future<bool> _hasPendingOrUnsyncedWork() async {
     if (await _db.hasPendingSyncRequest()) return true;
     if (await _db.hasPendingWork()) return true;
+    if ((await _db.failedQueue()).isNotEmpty) return true;
     if ((await _db.dirtyAnswers()).isNotEmpty) return true;
     if ((await _db.unsyncedPhotos()).isNotEmpty) return true;
     final inspections = await _db.allInspections();
@@ -529,7 +573,9 @@ class SyncService extends ChangeNotifier {
     for (final inspection in inspections) {
       if (inspection.syncState == 'local') {
         final entityId = '${inspection.id}:create';
-        if (!await _db.hasActiveQueueItem('inspection', entityId)) {
+        final mapped = await _db.lookupServerId(inspection.id);
+        if ((mapped == null || mapped.isEmpty) &&
+            !await _db.hasActiveQueueItem('inspection', entityId)) {
           await _db.enqueueReplace(
             entityType: 'inspection',
             entityId: entityId,
@@ -787,6 +833,7 @@ class SyncService extends ChangeNotifier {
   Future<(int processed, int failed)> _processInspection(
       SyncQueueData item) async {
     var inspectionId = '';
+    CachedInspection? localBefore;
     try {
       if (item.payloadJson.isNotEmpty && item.payloadJson != '{}') {
         final data =
@@ -810,10 +857,26 @@ class SyncService extends ChangeNotifier {
         inspectionId = mapped;
       }
 
+      localBefore = await _db.getInspection(inspectionId);
+      Inspection? serverResult;
       if (item.operation == 'start') {
-        await _inspections.startInspection(inspectionId);
+        serverResult = await _inspections.startInspection(inspectionId);
       } else if (item.operation == 'complete') {
-        await _inspections.completeInspection(inspectionId);
+        serverResult = await _inspections.completeInspection(inspectionId);
+      }
+      if (localBefore != null &&
+          localBefore.status == 'completed' &&
+          serverResult != null &&
+          serverResult.status != 'completed') {
+        // Пользователь уже завершил инспекцию офлайн: промежуточный ответ
+        // start не должен возвращать локальный статус «В работе».
+        await _db.restoreInspectionLocalState(
+          inspectionId,
+          status: localBefore.status,
+          startedAt: localBefore.startedAt,
+          completedAt: localBefore.completedAt,
+          syncState: 'local',
+        );
       }
       await _db.markQueueDone(item.id);
       return (1, 0);
@@ -837,10 +900,16 @@ class SyncService extends ChangeNotifier {
         } catch (_) {
           // Не удалось проверить — обработаем ошибку ниже.
         }
-        if (item.operation == 'complete' && inspectionId.isNotEmpty) {
-          // Возвращаем локальный статус, чтобы пользователь мог исправить
-          // замечания и завершить инспекцию повторно.
-          await _db.updateInspectionStatusLocal(inspectionId, 'in_progress');
+        if (localBefore != null) {
+          // Оставляем оптимистичный локальный статус (например, «Завершена»)
+          // до успешной синхронизации, чтобы кнопка завершения не возвращалась.
+          await _db.restoreInspectionLocalState(
+            inspectionId,
+            status: localBefore.status,
+            startedAt: localBefore.startedAt,
+            completedAt: localBefore.completedAt,
+            syncState: 'local',
+          );
         }
       }
       _lastError = e.message;
@@ -932,6 +1001,7 @@ class SyncService extends ChangeNotifier {
           local.status,
           startedAt: local.status == 'draft' ? null : local.startedAt,
           completedAt: local.completedAt,
+          syncState: 'local',
         );
       }
       await _db.markQueueDone(item.id);

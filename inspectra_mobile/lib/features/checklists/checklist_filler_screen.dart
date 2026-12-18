@@ -457,15 +457,6 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen>
     try {
       // Убеждаемся, что локальные изменения зафиксированы в SQLite.
       await _db.dirtyAnswers();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Сохранено локально. Отправка на сервер — при начале или '
-            'завершении инспекции',
-          ),
-        ),
-      );
     } catch (e) {
       if (mounted) setState(() => _lastError = e.toString());
     } finally {

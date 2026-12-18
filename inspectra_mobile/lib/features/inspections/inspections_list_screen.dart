@@ -35,7 +35,19 @@ class _InspectionsListScreenState extends State<InspectionsListScreen>
   void initState() {
     super.initState();
     _repo = AppServices.instance.inspectionsRepository;
+    AppServices.instance.syncService.addListener(_onSyncChanged);
     _load();
+  }
+
+  @override
+  void dispose() {
+    AppServices.instance.syncService.removeListener(_onSyncChanged);
+    super.dispose();
+  }
+
+  void _onSyncChanged() {
+    if (!mounted) return;
+    _load(showLoading: false);
   }
 
   @override
@@ -53,17 +65,20 @@ class _InspectionsListScreenState extends State<InspectionsListScreen>
     );
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  Future<void> _load({bool showLoading = true}) async {
+    if (showLoading) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final items = await _repo.getInspections();
       if (!mounted) return;
       setState(() {
         _items = items;
         _loading = false;
+        _error = null;
       });
     } catch (e) {
       if (!mounted) return;

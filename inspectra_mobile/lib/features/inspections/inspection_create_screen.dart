@@ -307,7 +307,6 @@ class _InspectionCreateScreenState extends State<InspectionCreateScreen>
       final responsible = responsibleController.text.trim();
       final phone = phoneController.text.trim();
       final email = emailController.text.trim();
-      final offline = AppServices.instance.connectivity.offline;
       try {
         final created = await _orgRepo.createContractor(
           name: name,
@@ -326,16 +325,6 @@ class _InspectionCreateScreenState extends State<InspectionCreateScreen>
           _contractorId = created.id;
           _error = null;
         });
-        if (offline) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'Подрядная организация добавлена локально — '
-                'отправится при синхронизации',
-              ),
-            ),
-          );
-        }
       } catch (e) {
         if (!mounted) return;
         setState(() => _error = e.toString());
@@ -437,18 +426,8 @@ class _InspectionCreateScreenState extends State<InspectionCreateScreen>
       );
       // Явная точка синхронизации: отправляем накопленные локальные данные.
       // Если связи нет — запрос отложится до её появления.
-      final online = services.connectivity.online;
       unawaited(services.syncService.requestSync());
       if (!mounted) return;
-      if (!online) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Сохранено локально. Синхронизация выполнится при появлении связи',
-            ),
-          ),
-        );
-      }
       context.pop(true);
       context.push('/inspections/${inspection.id}');
     } catch (e) {

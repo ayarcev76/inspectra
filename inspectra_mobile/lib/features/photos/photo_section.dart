@@ -253,16 +253,6 @@ class _PhotoSectionState extends State<PhotoSection> {
         _localPhotos = local;
         _busy = false;
       });
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Фото сохранено локально — отправится при синхронизации',
-            ),
-          ),
-        );
-      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -442,15 +432,7 @@ class _PhotoSectionState extends State<PhotoSection> {
                   }
                   return _thumb(
                     provider: null,
-                    onTap: () {
-                      final message = cacheError != null
-                          ? 'Не удалось скачать фото: $cacheError'
-                          : 'Фото не сохранено в локальном кэше — '
-                              'подключитесь к сети, чтобы скачать';
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(message)),
-                      );
-                    },
+                    onTap: () {},
                     onDelete: widget.readOnly ? null : () => _deleteCached(p),
                     badge: Icon(
                       cacheError != null

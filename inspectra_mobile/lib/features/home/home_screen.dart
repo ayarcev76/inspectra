@@ -34,7 +34,19 @@ class _HomeScreenState extends State<HomeScreen>
   void initState() {
     super.initState();
     _repo = AppServices.instance.inspectionsRepository;
+    AppServices.instance.syncService.addListener(_onSyncChanged);
     _load();
+  }
+
+  @override
+  void dispose() {
+    AppServices.instance.syncService.removeListener(_onSyncChanged);
+    super.dispose();
+  }
+
+  void _onSyncChanged() {
+    if (!mounted) return;
+    _load(showLoading: false);
   }
 
   @override

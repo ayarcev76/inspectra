@@ -155,8 +155,7 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen>
 
   Future<void> _changeStatus({required bool start}) async {
     setState(() => _busy = true);
-    final services = AppServices.instance;
-    final sync = services.syncService;
+    final sync = AppServices.instance.syncService;
     try {
       final now = DateTime.now();
       // Сначала фиксируем действие локально: даже без сети инспекция
@@ -166,6 +165,7 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen>
         start ? 'in_progress' : 'completed',
         startedAt: start ? now : null,
         completedAt: start ? null : now,
+        syncState: 'local',
       );
       await sync.enqueueInspectionAction(
         widget.inspectionId,
@@ -174,7 +174,6 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen>
 
       // Синхронизацию запускаем в фоне: локальный статус уже сохранён,
       // действие в очереди, UI не ждёт сетевых таймаутов.
-      final online = services.connectivity.online;
       unawaited(
         sync.requestSync().then<void>((_) {}, onError: (_) {}),
       );
@@ -193,28 +192,9 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen>
         _inspection = updated ?? _inspection;
         _busy = false;
       });
-
-      if (!online) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              start
-                  ? 'Инспекция начата локально. Синхронизация выполнится при появлении связи'
-                  : 'Инспекция завершена локально. Синхронизация выполнится при появлении связи',
-            ),
-          ),
-        );
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-              content: Text(start ? 'Инспекция начата' : 'Инспекция завершена')),
-        );
-      }
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
       setState(() => _busy = false);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(e.toString())));
     }
   }
 

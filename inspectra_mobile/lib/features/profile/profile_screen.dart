@@ -168,27 +168,11 @@ class _SyncStatusTileState extends State<_SyncStatusTile> {
     if (_syncing) return;
     setState(() => _syncing = true);
     final services = AppServices.instance;
-    final offline = services.connectivity.offline;
-    final result = await services.syncService.requestSync();
-    final pending = await services.database.hasPendingSyncRequest();
+    await services.syncService.requestSync();
     if (!mounted) return;
     await _refresh();
     if (!mounted) return;
     setState(() => _syncing = false);
-    final lastError = services.syncService.lastError;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          offline || pending
-              ? (lastError != null
-                  ? 'Синхронизация отложена: $lastError'
-                  : 'Сохранено локально. Синхронизация выполнится при появлении связи')
-              : (result.hasWork
-                  ? 'Синхронизация выполнена'
-                  : 'Данные синхронизированы'),
-        ),
-      ),
-    );
   }
 
   @override
@@ -272,21 +256,11 @@ class _BiometricSettingTileState extends State<_BiometricSettingTile> {
       onChanged: auth.busy
           ? null
           : (value) async {
-              final ok = value
-                  ? await auth.enableBiometric()
-                  : await auth.disableBiometric();
-              if (!context.mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    ok
-                        ? (value
-                            ? 'Биометрический вход включён'
-                            : 'Биометрический вход отключён')
-                        : (auth.error ?? 'Не удалось изменить настройку'),
-                  ),
-                ),
-              );
+              if (value) {
+                await auth.enableBiometric();
+              } else {
+                await auth.disableBiometric();
+              }
             },
     );
   }

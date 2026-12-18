@@ -353,4 +353,23 @@ void main() {
     expect(repo.savedPayloads, hasLength(1));
     expect(await db.dirtyAnswers(), isEmpty);
   });
+
+  test('autoSyncIfPending запускает синхронизацию при наличии сети', () async {
+    final connectivity = _FakeConnectivity(false);
+    final autoSync = SyncService(
+      db: db,
+      inspections: repo,
+      media: media,
+      connectivity: connectivity,
+    );
+    await saveAndQueue('item-1', 'pass');
+
+    await autoSync.autoSyncIfPending();
+    expect(repo.savedPayloads, isEmpty);
+
+    connectivity.online = true;
+    await autoSync.autoSyncIfPending();
+    expect(repo.savedPayloads, hasLength(1));
+    expect(await db.dirtyAnswers(), isEmpty);
+  });
 }

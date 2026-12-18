@@ -117,6 +117,7 @@ class _RecordingInspectionsRepository extends InspectionsRepository {
   final List<String> createdClientUuids = [];
   final List<String?> createdContractorIds = [];
   final List<List<Map<String, dynamic>>> savedPayloads = [];
+  bool failComplete = false;
 
   @override
   Future<Inspection> createInspectionOnServer({
@@ -162,7 +163,7 @@ class _RecordingInspectionsRepository extends InspectionsRepository {
     calls.add('start');
     final cached = await _dbRef.getInspection(id);
     final checklists = await _dbRef.checklistsOf(id);
-    return Inspection(
+    final inspection = Inspection(
       id: id,
       inspectionNo: cached?.inspectionNo ?? 'INS-2026-0001',
       enterpriseId: cached?.enterpriseId ?? 'ent-1',
@@ -182,14 +183,19 @@ class _RecordingInspectionsRepository extends InspectionsRepository {
               ))
           .toList(),
     );
+    await _dbRef.upsertInspection(inspection);
+    return inspection;
   }
 
   @override
   Future<Inspection> completeInspection(String id) async {
     calls.add('complete');
+    if (failComplete) {
+      throw ApiException('Нет соединения с сервером', isNetworkError: true);
+    }
     final cached = await _dbRef.getInspection(id);
     final checklists = await _dbRef.checklistsOf(id);
-    return Inspection(
+    final inspection = Inspection(
       id: id,
       inspectionNo: cached?.inspectionNo ?? 'INS-2026-0001',
       enterpriseId: cached?.enterpriseId ?? 'ent-1',
@@ -209,6 +215,8 @@ class _RecordingInspectionsRepository extends InspectionsRepository {
               ))
           .toList(),
     );
+    await _dbRef.upsertInspection(inspection);
+    return inspection;
   }
 
   @override
@@ -927,6 +935,52 @@ void main() {
     final answer = await db.getAnswerByLocalId('$checklistId:item-1');
     expect(answer!.dirty, isFalse);
     expect(answer.serverAnswerId, 'srv-answer-item-1');
+  });
+
+  test('офлайн-завершение сохраняет статус и синхронизируется после повтора',
+      () async {
+    await db.replaceTemplates([_template()]);
+    final repo = _RecordingInspectionsRepository(db);
+    final sync = SyncService(
+      db: db,
+      inspections: repo,
+      media: _FakeMediaRepository(),
+    );
+
+    final inspection = await repo.createInspection(
+      enterpriseId: 'ent-1',
+      checklistTypes: const ['workspace'],
+    );
+    final now = DateTime.now();
+    await db.updateInspectionStatusLocal(
+      inspection.id,
+      'in_progress',
+      startedAt: now,
+      syncState: 'local',
+    );
+    await sync.enqueueInspectionAction(inspection.id, 'start');
+    await db.updateInspectionStatusLocal(
+      inspection.id,
+      'completed',
+      completedAt: now,
+      syncState: 'local',
+    );
+    await sync.enqueueInspectionAction(inspection.id, 'complete');
+
+    repo.failComplete = true;
+    await sync.requestSync();
+
+    var cached = await db.getInspection(inspection.id);
+    expect(cached!.status, 'completed');
+    expect(cached.syncState, 'local');
+
+    repo.failComplete = false;
+    await sync.onConnectivityRestored();
+
+    cached = await db.getInspection(inspection.id);
+    expect(cached!.status, 'completed');
+    expect(cached.syncState, 'synced');
+    expect(repo.calls, ['create', 'start', 'complete', 'complete']);
   });
 
   test('офлайн-создание без шаблона выбранного типа отклоняется', () async {

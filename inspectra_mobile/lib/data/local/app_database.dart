@@ -438,6 +438,7 @@ class AppDatabase extends _$AppDatabase {
     String status, {
     DateTime? startedAt,
     DateTime? completedAt,
+    String? syncState,
   }) async {
     await (update(cachedInspections)
           ..where((t) => t.id.equals(id) & t.userId.equals(currentUserId)))
@@ -448,6 +449,34 @@ class AppDatabase extends _$AppDatabase {
             startedAt == null ? const Value.absent() : Value(startedAt),
         completedAt:
             completedAt == null ? const Value.absent() : Value(completedAt),
+        syncState:
+            syncState == null ? const Value.absent() : Value(syncState),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+    await (update(cachedChecklists)
+          ..where(
+              (t) => t.inspectionId.equals(id) & t.userId.equals(currentUserId)))
+        .write(CachedChecklistsCompanion(status: Value(status)));
+  }
+
+  /// Восстановить локальное состояние инспекции после применения серверного
+  /// снимка, пока локальное действие (start/complete) ещё не синхронизировано.
+  Future<void> restoreInspectionLocalState(
+    String id, {
+    required String status,
+    DateTime? startedAt,
+    DateTime? completedAt,
+    String syncState = 'local',
+  }) async {
+    await (update(cachedInspections)
+          ..where((t) => t.id.equals(id) & t.userId.equals(currentUserId)))
+        .write(
+      CachedInspectionsCompanion(
+        status: Value(status),
+        startedAt: Value(startedAt),
+        completedAt: Value(completedAt),
+        syncState: Value(syncState),
         updatedAt: Value(DateTime.now()),
       ),
     );
@@ -1949,6 +1978,20 @@ class AppDatabase extends _$AppDatabase {
               t.userId.equals(currentUserId) &
               t.entityType.equals(entityType) &
               t.entityId.equals(entityId) &
+              t.status.isNotValue('done'))
+          ..limit(1))
+        .getSingleOrNull();
+    return row != null;
+  }
+
+  /// Есть ли незавершённое локальное действие по инспекции (create/start/complete).
+  Future<bool> hasActiveInspectionAction(String inspectionId) async {
+    final row = await (select(syncQueue)
+          ..where((t) =>
+              t.userId.equals(currentUserId) &
+              t.entityType.equals('inspection') &
+              (t.entityId.equals(inspectionId) |
+                  t.entityId.like('$inspectionId:%')) &
               t.status.isNotValue('done'))
           ..limit(1))
         .getSingleOrNull();

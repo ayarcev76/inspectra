@@ -70,8 +70,14 @@ void main() {
 
   // Периодически пробуем найти сервер, если транспорт есть, но сервер
   // недоступен (например, Wi-Fi не пропадал, а backend поднялся позже).
+  // Если сервер доступен, но остались несинхронизированные данные — запускаем
+  // автоматическую синхронизацию (в том числе для статуса «Ожидает синхронизации»).
   Timer.periodic(_serverProbeRetryInterval, (_) {
-    if (!connectivity.transportOnline || connectivity.serverReachable) return;
-    unawaited(_probeAndSync(services, forceFullScan: true));
+    if (!connectivity.transportOnline) return;
+    if (!connectivity.serverReachable) {
+      unawaited(_probeAndSync(services, forceFullScan: true));
+      return;
+    }
+    unawaited(services.syncService.autoSyncIfPending());
   });
 }
