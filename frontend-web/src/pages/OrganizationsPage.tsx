@@ -108,7 +108,7 @@ function OrganizationDialog({
       <DialogTitle>
         {initialData ? 'Редактировать организацию' : 'Новая организация'}
       </DialogTitle>
-      <DialogContent sx={{ pt: 3 }}>
+      <DialogContent>
         <Stack spacing={2}>
           <TextField
             label="Название"
@@ -894,7 +894,7 @@ export default function OrganizationsPage() {
             ? (entityEditing ? 'Редактировать предприятие' : 'Новое предприятие')
             : (entityEditing ? 'Редактировать подразделение' : 'Новое подразделение')}
         </DialogTitle>
-        <DialogContent sx={{ pt: 3 }}>
+        <DialogContent>
           <EntityDialog
             type={entityType!}
             initialData={entityEditing}

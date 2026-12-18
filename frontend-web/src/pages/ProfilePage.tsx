@@ -63,7 +63,7 @@ function TabPanel(props: TabPanelProps) {
       aria-labelledby={`profile-tab-${index}`}
       style={{ ...other }}
     >
-      {value === index && <Box sx={{ py: 3 }}>{children}</Box>}
+      {value === index && <Box sx={{ px: 3, py: 3 }}>{children}</Box>}
     </div>
   );
 }
@@ -91,7 +91,7 @@ export default function ProfilePage() {
     if (isEditingRef.current) return;
     try {
       const profile = await getMyProfile();
-      setUser(profile);
+      setUser({ ...(authStore.getState().user ?? profile), ...profile });
       setFormData({
         full_name: profile.full_name || '',
         email: profile.email || '',
@@ -433,7 +433,13 @@ export default function ProfilePage() {
                 <Box>
                   <Typography variant="body2" sx={{ fontWeight: 600 }}>
                     {user?.last_login
-                      ? new Date(user.last_login).toLocaleDateString('ru-RU')
+                      ? new Date(user.last_login).toLocaleString('ru-RU', {
+                          day: '2-digit',
+                          month: '2-digit',
+                          year: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })
                       : 'Не входил'}
                   </Typography>
                   <Typography variant="caption" color="text.secondary">

@@ -107,8 +107,8 @@ function ContractorDialog({
       <DialogTitle>
         {initialData ? 'Редактировать подрядную организацию' : 'Новая подрядная организация'}
       </DialogTitle>
-      <DialogContent sx={{ pt: 5, px: 3 }}>
-        <Stack spacing={2.5} sx={{ pt: 1 }}>
+      <DialogContent>
+        <Stack spacing={2.5}>
           <TextField
             label="Наименование организации"
             fullWidth

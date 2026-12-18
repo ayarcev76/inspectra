@@ -42,7 +42,9 @@ class UserOut(BaseModel):
     full_name: str
     manager_email: Optional[str] = None
     is_active: bool
+    last_login: Optional[datetime] = None
     created_at: datetime
+    roles: List[str] = []
     user_roles: List[UserRoleOut] = []
 
     model_config = {"from_attributes": True}

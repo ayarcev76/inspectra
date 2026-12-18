@@ -1,4 +1,5 @@
-from sqlalchemy import Column, String, Boolean, ForeignKey, UniqueConstraint as SACheck, ForeignKeyConstraint
+from datetime import datetime
+from sqlalchemy import Column, String, Boolean, ForeignKey, DateTime, UniqueConstraint as SACheck, ForeignKeyConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship, Mapped, mapped_column
 import uuid
@@ -14,6 +15,7 @@ class User(Base, UUIDMixin, TimestampMixin):
     full_name: Mapped[str] = mapped_column(String(255), nullable=False)
     manager_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_login: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     
     user_roles: Mapped[list["UserRoleEntry"]] = relationship(
         "UserRoleEntry", back_populates="user", cascade="all, delete-orphan"

@@ -91,6 +91,17 @@ interface RoleScopeForm {
   department_id: string | null;
 }
 
+function formatLastLogin(value?: string | null): string {
+  if (!value) return '—';
+  return new Date(value).toLocaleString('ru-RU', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
 function flattenDepartments(depts: DepartmentTreeItem[]): DepartmentTreeItem[] {
   const out: DepartmentTreeItem[] = [];
   for (const d of depts) {
@@ -110,7 +121,7 @@ function TabPanel(props: TabPanelProps) {
   const { children, value, index, ...other } = props;
   return (
     <div role="tabpanel" hidden={value !== index} style={{ ...other }}>
-      {value === index && <Box sx={{ pt: 2 }}>{children}</Box>}
+      {value === index && <Box sx={{ px: 3, pt: 2, pb: 3 }}>{children}</Box>}
     </div>
   );
 }
@@ -558,19 +569,20 @@ export default function UsersPage() {
                       <TableCell>Область видимости</TableCell>
                       <TableCell>Статус</TableCell>
                       <TableCell>Дата создания</TableCell>
+                      <TableCell>Последний вход</TableCell>
                       <TableCell align="right">Действия</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
                     {isLoading ? (
                       <TableRow>
-                        <TableCell colSpan={7} sx={{ textAlign: 'center', py: 4 }}>
+                        <TableCell colSpan={8} sx={{ textAlign: 'center', py: 4 }}>
                           <CircularProgress />
                         </TableCell>
                       </TableRow>
                     ) : filtered.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={7} sx={{ textAlign: 'center', py: 4 }}>
+                        <TableCell colSpan={8} sx={{ textAlign: 'center', py: 4 }}>
                           <Typography variant="body1" color="text.secondary">Пользователи не найдены</Typography>
                         </TableCell>
                       </TableRow>
@@ -636,6 +648,11 @@ export default function UsersPage() {
                                 {new Date(user.created_at).toLocaleDateString('ru-RU')}
                               </Typography>
                             </TableCell>
+                            <TableCell>
+                              <Typography variant="body2" color="text.secondary">
+                                {formatLastLogin(user.last_login)}
+                              </Typography>
+                            </TableCell>
                             <TableCell align="right">
                               <IconButton size="small" onClick={() => openEditDialog(user)}>
                                 <EditIcon fontSize="small" />
@@ -657,7 +674,7 @@ export default function UsersPage() {
           {/* Диалог пользователя */}
           <Dialog key={`dialog-${openDialog}`} open={openDialog} onClose={closeDialog} maxWidth="sm" fullWidth>
             <DialogTitle>{editingUserIdRef.current ? 'Редактировать пользователя' : 'Добавить пользователя'}</DialogTitle>
-            <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 3 }}>
+            <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
               <TextField fullWidth id="dialog-name" label="ФИО" value={formName} onChange={(e) => setFormName(e.target.value)} />
               <TextField fullWidth id="dialog-email" label="Email" type="email" value={formEmail} onChange={(e) => setFormEmail(e.target.value)} />
               {!editingUserIdRef.current && (
@@ -968,7 +985,7 @@ export default function UsersPage() {
           {/* Диалог просмотра заявки */}
           <Dialog open={openViewDialog} onClose={() => { setOpenViewDialog(false); setSelectedRequest(null); }} maxWidth="sm" fullWidth>
             <DialogTitle>Детали заявки</DialogTitle>
-            <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 3 }}>
+            <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
               {selectedRequest && (
                 <>
                   <TextField fullWidth label="ФИО" value={selectedRequest.full_name} InputProps={{ readOnly: true }} />
@@ -1010,7 +1027,7 @@ export default function UsersPage() {
           {/* Диалог отклонения */}
           <Dialog open={openRejectDialog} onClose={() => { setOpenRejectDialog(false); setSelectedRequest(null); setRejectReason(''); }} maxWidth="sm" fullWidth>
             <DialogTitle>Отклонить заявку</DialogTitle>
-            <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 3 }}>
+            <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
               <Typography variant="body2">
                 Заявка: <strong>{selectedRequest?.full_name}</strong> ({selectedRequest?.email})
               </Typography>

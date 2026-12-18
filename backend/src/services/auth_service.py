@@ -85,6 +85,7 @@ class AuthService:
         if not verify_password(password, user.password_hash):
             raise ValueError("Неверный email или пароль")
 
+        user.last_login = datetime.now(timezone.utc)
         roles = [ur.role for ur in user.user_roles] if user.user_roles else []
 
         # Определяем scope пользователя
@@ -421,6 +422,7 @@ class AuthService:
         device.challenge = None
         device.challenge_expires_at = None
         device.last_login_at = now
+        user.last_login = now
         await self.user_repo.session.flush()
 
         return {
@@ -447,6 +449,7 @@ class AuthService:
     def _user_to_dict(self, user: User) -> Dict[str, Any]:
         """Преобразовать пользователя в словарь."""
         scope_level, organization_id, enterprise_id = self._compute_scope(user)
+        last_login = getattr(user, "last_login", None)
 
         return {
             "id": str(user.id),
@@ -455,7 +458,7 @@ class AuthService:
             "phone": getattr(user, "phone", None),
             "manager_email": user.manager_email,
             "is_active": user.is_active,
-            "last_login": getattr(user, "last_login", None),
+            "last_login": last_login.isoformat() if hasattr(last_login, "isoformat") else last_login,
             "created_at": user.created_at.isoformat() if user.created_at else None,
             "roles": [ur.role for ur in (user.user_roles or [])],
             "user_roles": [

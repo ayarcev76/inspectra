@@ -106,6 +106,17 @@ const theme = createTheme({
         },
       },
     },
+    MuiDialogContent: {
+      styleOverrides: {
+        root: {
+          // MUI по умолчанию убирает padding-top у контента сразу после
+          // заголовка; возвращаем отступ до первого поля во всех модалках.
+          '.MuiDialogTitle-root + &.MuiDialogContent-root': {
+            paddingTop: 24,
+          },
+        },
+      },
+    },
   },
 });
 

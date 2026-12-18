@@ -326,8 +326,8 @@ export default function ChecklistTypesPage() {
         <DialogTitle>
           {editingType ? 'Редактировать тип' : 'Новый тип'}
         </DialogTitle>
-        <DialogContent sx={{ pt: 3 }}>
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mt: 1 }}>
+        <DialogContent>
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
             <TextField
               fullWidth
               label="Code (ключ)"

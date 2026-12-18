@@ -354,7 +354,7 @@ export default function SafetyRulesPage() {
           {editingRule ? 'Редактирование правила' : 'Новое правило'}
         </DialogTitle>
         <DialogContent>
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 2 }}>
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
             <TextField
               fullWidth
               label="Название"

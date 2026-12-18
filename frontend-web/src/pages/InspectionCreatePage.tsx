@@ -809,8 +809,8 @@ export default function InspectionCreatePage() {
         PaperProps={{ sx: { minHeight: 560 } }}
       >
         <DialogTitle>Новая подрядная организация</DialogTitle>
-        <DialogContent sx={{ pt: 5, px: 3 }}>
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5, pt: 1 }}>
+        <DialogContent>
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
             <TextField
               label="Наименование организации"
               fullWidth

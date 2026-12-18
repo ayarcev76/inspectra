@@ -35,8 +35,10 @@ def _user_dict(user: User) -> dict:
         "full_name": user.full_name,
         "manager_email": user.manager_email,
         "is_active": user.is_active,
+        "last_login": user.last_login.isoformat() if getattr(user, "last_login", None) else None,
         "created_at": user.created_at.isoformat() if user.created_at else None,
         "updated_at": user.updated_at.isoformat() if user.updated_at else None,
+        "roles": [r.role for r in (user.user_roles or [])],
         "user_roles": [
             {
                 "id": str(r.id),
@@ -225,6 +227,13 @@ async def update_user(
 
     new_roles = body.roles if body.roles else None
 
+    if body.email and body.email != user.email:
+        result = await db.execute(
+            select(User).where(User.email == body.email, User.id != user.id)
+        )
+        if result.scalar_one_or_none():
+            raise HTTPException(status_code=400, detail="Email уже занят")
+
     for field, value in body.model_dump(exclude_none=True).items():
         if field == "roles":
             continue  # handled separately
@@ -232,9 +241,11 @@ async def update_user(
 
     # Обновляем роли — заменяем весь список
     if new_roles is not None:
-        # Удаляем старые роли
+        # Удаляем старые роли и фиксируем удаление до вставки новых,
+        # иначе flush нарушит uq_user_role_enterprise (INSERT идёт раньше DELETE).
         for role_entry in list(user.user_roles):
             await db.delete(role_entry)
+        await db.flush()
 
         # Создаём новые роли
         for role_data in new_roles:

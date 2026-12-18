@@ -391,7 +391,7 @@ export default function RequestsPage() {
       {/* Диалог деталей заявки */}
       <Dialog open={openDialog} onClose={handleCloseDialog} maxWidth="sm" fullWidth>
         <DialogTitle>Детали заявки</DialogTitle>
-        <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 3 }}>
+        <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
           {selectedRequest && (
             <>
               <TextField fullWidth label="ФИО" value={selectedRequest.full_name} InputProps={{ readOnly: true }} />
@@ -454,7 +454,7 @@ export default function RequestsPage() {
       {/* Диалог отклонения */}
       <Dialog open={openRejectDialog} onClose={handleCloseRejectDialog} maxWidth="sm" fullWidth>
         <DialogTitle>Отклонить заявку</DialogTitle>
-        <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 3 }}>
+        <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
           <Typography variant="body2">
             Заявка: <strong>{selectedRequest?.full_name}</strong> ({selectedRequest?.email})
           </Typography>
