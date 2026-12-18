@@ -86,6 +86,7 @@ class _InspectionCreateScreenState extends State<InspectionCreateScreen>
   String? _departmentId;
   bool _isContractorWork = false;
   String? _contractorId;
+  int _contractorFieldVersion = 0;
   final Set<String> _selectedTypes = {};
   final Map<String, _WorkPermitState> _permits = {};
   final _workplaceController = TextEditingController();
@@ -238,103 +239,38 @@ class _InspectionCreateScreenState extends State<InspectionCreateScreen>
   }
 
   Future<void> _openAddContractorDialog() async {
-    final nameController = TextEditingController();
-    final innController = TextEditingController();
-    final responsibleController = TextEditingController();
-    final phoneController = TextEditingController();
-    final emailController = TextEditingController();
-    final result = await showDialog<bool>(
+    final draft = await showDialog<_ContractorDraft>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Новая подрядная организация'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameController,
-                autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: 'Наименование организации *',
-                  hintText: 'ООО «Подрядчик»',
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: innController,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'ИНН'),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: responsibleController,
-                decoration:
-                    const InputDecoration(labelText: 'Ответственный руководитель'),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: phoneController,
-                keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(labelText: 'Телефон'),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: emailController,
-                keyboardType: TextInputType.emailAddress,
-                decoration: const InputDecoration(labelText: 'Электронная почта'),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Отмена'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (nameController.text.trim().isEmpty) return;
-              Navigator.of(dialogContext).pop(true);
-            },
-            child: const Text('Добавить'),
-          ),
-        ],
-      ),
+      builder: (_) => const _AddContractorDialog(),
     );
-    if (result == true) {
-      final name = nameController.text.trim();
-      final inn = innController.text.trim();
-      final responsible = responsibleController.text.trim();
-      final phone = phoneController.text.trim();
-      final email = emailController.text.trim();
-      try {
-        final created = await _orgRepo.createContractor(
-          name: name,
-          inn: inn.isEmpty ? null : inn,
-          responsiblePerson: responsible.isEmpty ? null : responsible,
-          phone: phone.isEmpty ? null : phone,
-          email: email.isEmpty ? null : email,
-        );
-        // Отправка на сервер запускается в фоне; офлайн операция останется
-        // в очереди и выполнится при появлении связи.
-        unawaited(AppServices.instance.syncService.requestSync());
-        if (!mounted) return;
-        setState(() {
-          _contractors = [..._contractors, created]
-            ..sort((a, b) => a.name.compareTo(b.name));
-          _contractorId = created.id;
-          _error = null;
-        });
-      } catch (e) {
-        if (!mounted) return;
-        setState(() => _error = e.toString());
-      }
+    if (draft == null) return;
+    try {
+      final created = await _orgRepo.createContractor(
+        name: draft.name,
+        inn: draft.inn,
+        responsiblePerson: draft.responsiblePerson,
+        phone: draft.phone,
+        email: draft.email,
+      );
+      // Отправка на сервер запускается в фоне; офлайн операция останется
+      // в очереди и выполнится при появлении связи.
+      unawaited(
+        AppServices.instance.syncService.requestSync().then<void>(
+              (_) {},
+              onError: (_) {},
+            ),
+      );
+      if (!mounted) return;
+      setState(() {
+        _contractors = [..._contractors, created]
+          ..sort((a, b) => a.name.compareTo(b.name));
+        _contractorId = created.id;
+        _error = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = e.toString());
     }
-    nameController.dispose();
-    innController.dispose();
-    responsibleController.dispose();
-    phoneController.dispose();
-    emailController.dispose();
   }
 
   String _formatPermitDate(DateTime date) {
@@ -660,7 +596,9 @@ class _InspectionCreateScreenState extends State<InspectionCreateScreen>
                         Padding(
                           padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
                           child: DropdownButtonFormField<String>(
-                            key: ValueKey(_contractorId ?? 'none'),
+                            key: ValueKey(
+                              '${_contractorId ?? 'none'}-$_contractorFieldVersion',
+                            ),
                             initialValue: _contractorId,
                             isExpanded: true,
                             decoration: const InputDecoration(
@@ -686,6 +624,7 @@ class _InspectionCreateScreenState extends State<InspectionCreateScreen>
                             ],
                             onChanged: (v) {
                               if (v == '__add__') {
+                                setState(() => _contractorFieldVersion++);
                                 _openAddContractorDialog();
                               } else {
                                 setState(() => _contractorId = v);
@@ -801,6 +740,122 @@ class _InspectionCreateScreenState extends State<InspectionCreateScreen>
                 ),
               ],
             ),
+    );
+  }
+}
+
+class _ContractorDraft {
+  const _ContractorDraft({
+    required this.name,
+    this.inn,
+    this.responsiblePerson,
+    this.phone,
+    this.email,
+  });
+
+  final String name;
+  final String? inn;
+  final String? responsiblePerson;
+  final String? phone;
+  final String? email;
+}
+
+class _AddContractorDialog extends StatefulWidget {
+  const _AddContractorDialog();
+
+  @override
+  State<_AddContractorDialog> createState() => _AddContractorDialogState();
+}
+
+class _AddContractorDialogState extends State<_AddContractorDialog> {
+  final _nameController = TextEditingController();
+  final _innController = TextEditingController();
+  final _responsibleController = TextEditingController();
+  final _phoneController = TextEditingController();
+  final _emailController = TextEditingController();
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _innController.dispose();
+    _responsibleController.dispose();
+    _phoneController.dispose();
+    _emailController.dispose();
+    super.dispose();
+  }
+
+  String? _trimmed(TextEditingController controller) {
+    final value = controller.text.trim();
+    return value.isEmpty ? null : value;
+  }
+
+  void _submit() {
+    final name = _nameController.text.trim();
+    if (name.isEmpty) return;
+    Navigator.of(context).pop(
+      _ContractorDraft(
+        name: name,
+        inn: _trimmed(_innController),
+        responsiblePerson: _trimmed(_responsibleController),
+        phone: _trimmed(_phoneController),
+        email: _trimmed(_emailController),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Новая подрядная организация'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _nameController,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'Наименование организации *',
+                hintText: 'ООО «Подрядчик»',
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _innController,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'ИНН'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _responsibleController,
+              decoration:
+                  const InputDecoration(labelText: 'Ответственный руководитель'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _phoneController,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(labelText: 'Телефон'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _emailController,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(labelText: 'Электронная почта'),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Отмена'),
+        ),
+        FilledButton(
+          onPressed: _submit,
+          child: const Text('Добавить'),
+        ),
+      ],
     );
   }
 }

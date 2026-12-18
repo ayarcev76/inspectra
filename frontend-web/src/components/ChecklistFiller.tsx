@@ -21,6 +21,7 @@ import AnswerRow from './AnswerRow';
 import ScoreBar from './ScoreBar';
 import { calculateScore } from '@/utils/score';
 import { recomputeAutoAnswers } from '@/utils/checklistDependencies';
+import { checklistTypeLabel } from '@/utils/checklistTypeLabel';
 import { getApiErrorMessage } from '@/api/client';
 
 function isConflictError(err: unknown): boolean {
@@ -277,9 +278,11 @@ export default function ChecklistFiller({
         <Typography variant="h6" sx={{ fontWeight: 600, mb: 0.5 }}>
           {data.checklist_name}
         </Typography>
-        <Typography variant="body2" color="text.secondary">
-          {data.checklist_type_code}
-        </Typography>
+        {checklistTypeLabel(data.checklist_type_code) !== data.checklist_name && (
+          <Typography variant="body2" color="text.secondary">
+            {checklistTypeLabel(data.checklist_type_code)}
+          </Typography>
+        )}
       </Box>
 
       {/* Sections */}

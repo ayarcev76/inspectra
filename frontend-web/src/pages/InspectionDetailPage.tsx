@@ -36,6 +36,7 @@ import ChecklistFiller from '@/components/ChecklistFiller';
 import PhotoUploader from '@/components/PhotoUploader';
 import PageHeader from '@/components/PageHeader';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { checklistTypeLabel } from '@/utils/checklistTypeLabel';
 
 const workPermitTypeLabels: Record<string, string> = {
   repair: 'Ремонтные работы',
@@ -656,7 +657,13 @@ export default function InspectionDetailPage() {
             </Box>
             <Divider />
 
-            {fillMode && activeChecklistId ? (
+            {inspection.status === 'draft' ? (
+              <Box sx={{ p: 4, textAlign: 'center' }}>
+                <Typography color="text.secondary">
+                  Чек-листы будут доступны после начала инспекции
+                </Typography>
+              </Box>
+            ) : fillMode && activeChecklistId ? (
               <ChecklistFiller
                 inspectionId={inspection.id}
                 checklistId={activeChecklistId}
@@ -682,7 +689,9 @@ export default function InspectionDetailPage() {
                         }}
                       >
                         <Typography variant="body2" sx={{ fontWeight: 500, flex: 1 }}>
-                          {icl.checklist_name || `Чек-лист ${clIndex + 1}`}
+                          {icl.checklist_name ||
+                            checklistTypeLabel(icl.checklist_type_code) ||
+                            `Чек-лист ${clIndex + 1}`}
                         </Typography>
                         <Typography variant="body2" color="text.secondary">
                           {typeof icl.total_items === 'number'
@@ -741,11 +750,6 @@ export default function InspectionDetailPage() {
                         >
                           Просмотреть чек-лист
                         </Button>
-                      )}
-                      {inspection.status === 'draft' && (
-                        <Typography variant="body2" color="text.disabled" sx={{ mt: 1, textAlign: 'center' }}>
-                          Начните инспекцию для заполнения чек-листов
-                        </Typography>
                       )}
                     </AccordionDetails>
                   </Accordion>

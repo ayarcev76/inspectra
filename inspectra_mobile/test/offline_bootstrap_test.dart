@@ -10,6 +10,7 @@ import 'package:inspectra_mobile/core/network/api_client.dart';
 import 'package:inspectra_mobile/core/network/api_exception.dart';
 import 'package:inspectra_mobile/data/local/app_database.dart';
 import 'package:inspectra_mobile/data/models/answer.dart';
+import 'package:inspectra_mobile/data/models/checklist_question.dart';
 import 'package:inspectra_mobile/data/models/checklist_type.dart';
 import 'package:inspectra_mobile/data/models/inspection.dart';
 import 'package:inspectra_mobile/data/models/organization.dart';
@@ -117,7 +118,7 @@ class _RecordingInspectionsRepository extends InspectionsRepository {
   final List<String> createdClientUuids = [];
   final List<String?> createdContractorIds = [];
   final List<List<Map<String, dynamic>>> savedPayloads = [];
-  bool failComplete = false;
+  ApiException? completeError;
 
   @override
   Future<Inspection> createInspectionOnServer({
@@ -188,10 +189,25 @@ class _RecordingInspectionsRepository extends InspectionsRepository {
   }
 
   @override
+  Future<Inspection> getInspection(String id, {bool forceRefresh = false}) async {
+    if (!forceRefresh) return super.getInspection(id);
+    final cached = await _dbRef.getInspection(id);
+    return Inspection(
+      id: id,
+      inspectionNo: cached?.inspectionNo ?? 'INS-2026-0001',
+      enterpriseId: cached?.enterpriseId ?? 'ent-1',
+      primaryInspectorId: 'user-a',
+      checklistTypes: decodeChecklistTypes(cached?.checklistTypesJson ?? '[]'),
+      status: 'in_progress',
+      updatedAt: DateTime.utc(2026, 12, 2, 1),
+    );
+  }
+
+  @override
   Future<Inspection> completeInspection(String id) async {
     calls.add('complete');
-    if (failComplete) {
-      throw ApiException('Нет соединения с сервером', isNetworkError: true);
+    if (completeError != null) {
+      throw completeError!;
     }
     final cached = await _dbRef.getInspection(id);
     final checklists = await _dbRef.checklistsOf(id);
@@ -967,20 +983,156 @@ void main() {
     );
     await sync.enqueueInspectionAction(inspection.id, 'complete');
 
-    repo.failComplete = true;
+    repo.completeError = ApiException(
+      'Не все пункты заполнены: осталось 1',
+      statusCode: 409,
+    );
     await sync.requestSync();
 
     var cached = await db.getInspection(inspection.id);
     expect(cached!.status, 'completed');
     expect(cached.syncState, 'local');
+    expect(
+      await db.inspectionActionError(inspection.id, 'complete'),
+      'Не все пункты заполнены: осталось 1',
+    );
 
-    repo.failComplete = false;
+    repo.completeError = null;
     await sync.onConnectivityRestored();
 
     cached = await db.getInspection(inspection.id);
     expect(cached!.status, 'completed');
     expect(cached.syncState, 'synced');
+    expect(await db.inspectionActionError(inspection.id, 'complete'), isNull);
     expect(repo.calls, ['create', 'start', 'complete', 'complete']);
+  });
+
+  test('локальная проверка полноты ловит пункты, комментарии и фото',
+      () async {
+    await db.replaceTemplates([_template()]);
+    final repo = InspectionsRepository(api: _NoopInspectionsApi(), db: db);
+    final inspection = await repo.createInspection(
+      enterpriseId: 'ent-1',
+      checklistTypes: const ['workspace'],
+    );
+    final checklist = inspection.checklists.single;
+    await db.updateInspectionStatusLocal(
+      inspection.id,
+      'in_progress',
+      startedAt: DateTime.now(),
+      syncState: 'local',
+    );
+    await db.upsertLocalAnswer(
+      localId: '${checklist.id}:item-1',
+      inspectionChecklistId: checklist.id,
+      checklistItemId: 'item-1',
+      status: 'pass',
+      dirty: true,
+    );
+
+    var result = await repo.validateCompletion(inspection.id);
+    expect(result.isComplete, isFalse);
+    expect(result.missingAnswers, 2);
+    expect(result.message, contains('Не все пункты заполнены: осталось 2'));
+    expect(
+      result.message,
+      contains('Чек-лист «Рабочее место»: не заполнен пункт «Вопрос 2»'),
+    );
+    expect(
+      result.message,
+      contains('Чек-лист «Рабочее место»: не заполнен пункт «Вопрос 3»'),
+    );
+
+    await db.upsertLocalAnswer(
+      localId: '${checklist.id}:item-2',
+      inspectionChecklistId: checklist.id,
+      checklistItemId: 'item-2',
+      status: 'fail',
+      dirty: true,
+    );
+    await db.upsertLocalAnswer(
+      localId: '${checklist.id}:item-3',
+      inspectionChecklistId: checklist.id,
+      checklistItemId: 'item-3',
+      status: 'pass',
+      dirty: true,
+    );
+    result = await repo.validateCompletion(inspection.id);
+    expect(result.missingAnswers, 0);
+    expect(result.missingComments, 1);
+    expect(result.message, contains('У 1 нарушений отсутствует комментарий'));
+    expect(
+      result.message,
+      contains(
+        'Чек-лист «Рабочее место»: у пункта «Вопрос 2» '
+        'отсутствует комментарий к нарушению',
+      ),
+    );
+
+    await db.upsertLocalAnswer(
+      localId: '${checklist.id}:item-2',
+      inspectionChecklistId: checklist.id,
+      checklistItemId: 'item-2',
+      status: 'fail',
+      comment: 'Замечание',
+      dirty: true,
+    );
+    result = await repo.validateCompletion(inspection.id);
+    expect(result.isComplete, isTrue);
+
+    final photoTemplate = ChecklistTemplate(
+      id: 'tpl-photo',
+      name: 'Фото-чек-лист',
+      typeCode: 'workspace',
+      version: 2,
+      sections: [
+        TemplateSection(
+          id: 'sec-photo',
+          name: 'Раздел',
+          orderIndex: 1,
+          items: [
+            TemplateItem(
+              id: 'item-photo',
+              question: 'Нужно фото',
+              orderIndex: 0,
+              flags: ItemFlags(photoRequiredYes: true),
+            ),
+          ],
+        ),
+      ],
+    );
+    await db.replaceTemplates([photoTemplate]);
+    final photoInspection = await repo.createInspection(
+      enterpriseId: 'ent-1',
+      checklistTypes: const ['workspace'],
+    );
+    final photoChecklist = photoInspection.checklists.single;
+    final photoLocalAnswerId = '${photoChecklist.id}:item-photo';
+    await db.upsertLocalAnswer(
+      localId: photoLocalAnswerId,
+      inspectionChecklistId: photoChecklist.id,
+      checklistItemId: 'item-photo',
+      status: 'pass',
+      dirty: true,
+    );
+
+    result = await repo.validateCompletion(photoInspection.id);
+    expect(result.missingPhotos, 1);
+    expect(
+      result.message,
+      contains(
+        'Чек-лист «Фото-чек-лист»: к пункту «Нужно фото» '
+        'не приложено обязательное фото',
+      ),
+    );
+
+    await db.insertLocalPhoto(
+      localId: 'photo-local-1',
+      answerLocalId: photoLocalAnswerId,
+      localPath: '/tmp/photo.jpg',
+    );
+    result = await repo.validateCompletion(photoInspection.id);
+    expect(result.isComplete, isTrue);
   });
 
   test('офлайн-создание без шаблона выбранного типа отклоняется', () async {

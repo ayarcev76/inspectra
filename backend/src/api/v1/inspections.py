@@ -302,39 +302,77 @@ async def _validate_inspection_completion(db: AsyncSession, inspection: Inspecti
     if not ics:
         raise HTTPException(status_code=409, detail="В инспекции нет чек-листов")
 
+    max_details = 5
+
+    def _with_details(prefix: str, details: list[str]) -> str:
+        if not details:
+            return prefix
+        lines = details[:max_details]
+        if len(details) > max_details:
+            lines.append(f"… и ещё {len(details) - max_details}")
+        return prefix + "\n" + "\n".join(f"• {line}" for line in lines)
+
     missing = 0
     empty_comments = 0
+    missing_details: list[str] = []
+    comment_details: list[str] = []
+    item_meta: dict = {}
     for ic in ics:
         template = await _resolve_template_for_ic(db, ic)
         if template is None:
             raise HTTPException(status_code=409, detail="Не найден шаблон чек-листа инспекции")
+        checklist_name = template.name or ic.checklist_type_code
         item_rows = await db.execute(
-            select(ChecklistItem.id).where(
+            select(ChecklistItem.id, ChecklistItem.question)
+            .where(
                 ChecklistItem.section_id.in_(
                     select(ChecklistSection.id).where(ChecklistSection.checklist_id == template.id)
                 )
             )
+            .order_by(ChecklistItem.order_index)
         )
-        item_ids = {row[0] for row in item_rows.all()}
+        items = [(row[0], row[1]) for row in item_rows.all()]
+        for item_id, question in items:
+            item_meta[item_id] = (checklist_name, question or "")
         answered = {a.checklist_item_id for a in ic.answers}
-        missing += len(item_ids - answered)
-        empty_comments += sum(
-            1
-            for a in ic.answers
-            if a.status == AnswerStatus.FAIL.value
-            and not a.is_auto
-            and not (a.comment or "").strip()
-        )
+        for item_id, question in items:
+            if item_id not in answered:
+                missing += 1
+                missing_details.append(
+                    f"Чек-лист «{checklist_name}»: не заполнен пункт "
+                    f"«{question or item_id}»"
+                )
+        for a in ic.answers:
+            if (
+                a.status == AnswerStatus.FAIL.value
+                and not a.is_auto
+                and not (a.comment or "").strip()
+            ):
+                empty_comments += 1
+                _, question = item_meta.get(
+                    a.checklist_item_id,
+                    (checklist_name, str(a.checklist_item_id)),
+                )
+                comment_details.append(
+                    f"Чек-лист «{checklist_name}»: у пункта «{question}» "
+                    "отсутствует комментарий к нарушению"
+                )
 
     if missing:
         raise HTTPException(
             status_code=409,
-            detail=f"Не все пункты заполнены: осталось {missing}",
+            detail=_with_details(
+                f"Не все пункты заполнены: осталось {missing}",
+                missing_details,
+            ),
         )
     if empty_comments:
         raise HTTPException(
             status_code=409,
-            detail=f"У {empty_comments} нарушений отсутствует комментарий",
+            detail=_with_details(
+                f"У {empty_comments} нарушений отсутствует комментарий",
+                comment_details,
+            ),
         )
 
     all_answers = [a for ic in ics for a in ic.answers]
@@ -348,6 +386,7 @@ async def _validate_inspection_completion(db: AsyncSession, inspection: Inspecti
         flags_by_item = {i.id: i.flags for i in flags_rows.scalars().all() if i.flags}
 
     photo_missing = 0
+    photo_details: list[str] = []
     for answer in all_answers:
         if answer.is_auto:
             continue
@@ -358,11 +397,24 @@ async def _validate_inspection_completion(db: AsyncSession, inspection: Inspecti
             photo_missing += 1
         elif answer.status == AnswerStatus.FAIL.value and flags.photo_required_no:
             photo_missing += 1
+        else:
+            continue
+        checklist_name, question = item_meta.get(
+            answer.checklist_item_id,
+            ("", str(answer.checklist_item_id)),
+        )
+        photo_details.append(
+            f"Чек-лист «{checklist_name}»: к пункту «{question}» "
+            "не приложено обязательное фото"
+        )
 
     if photo_missing:
         raise HTTPException(
             status_code=409,
-            detail=f"Не приложены обязательные фото по {photo_missing} пунктам",
+            detail=_with_details(
+                f"Не приложены обязательные фото по {photo_missing} пунктам",
+                photo_details,
+            ),
         )
 
 

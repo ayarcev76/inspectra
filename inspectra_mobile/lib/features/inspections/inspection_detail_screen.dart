@@ -30,9 +30,12 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen>
   String _enterpriseName = 'Не указано';
   String _departmentName = 'Не указано';
   Map<String, List<LocalAnswer>> _localAnswers = {};
+  Map<String, String> _checklistTypeNames = {};
   bool _loading = true;
   bool _busy = false;
   String? _error;
+  String? _localValidationError;
+  String? _completionError;
 
   @override
   void initState() {
@@ -106,11 +109,18 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen>
       final item = await _repo.getInspection(widget.inspectionId);
       await _refreshLocalAnswers(item);
       final names = await _resolvePlaceNames(item);
+      final checklistTypes = await _db.allChecklistTypes();
+      final completionError =
+          await _db.inspectionActionError(widget.inspectionId, 'complete');
       if (!mounted) return;
       setState(() {
         _inspection = item;
         _enterpriseName = names.$1;
         _departmentName = names.$2;
+        _checklistTypeNames = {
+          for (final t in checklistTypes) t.code: t.name,
+        };
+        _completionError = completionError;
       });
     } catch (_) {
       // Локальной записи ещё нет — ничего не меняем.
@@ -136,11 +146,19 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen>
       final item = await _repo.getInspection(widget.inspectionId);
       await _refreshLocalAnswers(item);
       final names = await _resolvePlaceNames(item);
+      final checklistTypes = await _db.allChecklistTypes();
+      final completionError =
+          await _db.inspectionActionError(widget.inspectionId, 'complete');
       if (!mounted) return;
       setState(() {
         _inspection = item;
         _enterpriseName = names.$1;
         _departmentName = names.$2;
+        _checklistTypeNames = {
+          for (final t in checklistTypes) t.code: t.name,
+        };
+        _completionError = completionError;
+        _localValidationError = null;
         _loading = false;
         _error = null;
       });
@@ -154,7 +172,23 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen>
   }
 
   Future<void> _changeStatus({required bool start}) async {
-    setState(() => _busy = true);
+    if (!start) {
+      final validation = await _repo.validateCompletion(widget.inspectionId);
+      if (!mounted) return;
+      if (!validation.isComplete) {
+        setState(() {
+          _localValidationError = validation.message;
+          _completionError = null;
+        });
+        return;
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _busy = true;
+      _localValidationError = null;
+      if (!start) _completionError = null;
+    });
     final sync = AppServices.instance.syncService;
     try {
       final now = DateTime.now();
@@ -187,9 +221,12 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen>
       if (updated != null) {
         await _refreshLocalAnswers(updated);
       }
+      final completionError =
+          await _db.inspectionActionError(widget.inspectionId, 'complete');
       if (!mounted) return;
       setState(() {
         _inspection = updated ?? _inspection;
+        _completionError = completionError;
         _busy = false;
       });
     } catch (_) {
@@ -252,6 +289,22 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen>
                           ),
                           const SizedBox(height: 16),
                           _infoCard(context, item),
+                          if (_localValidationError != null) ...[
+                            const SizedBox(height: 12),
+                            _inlineErrorCard(
+                              icon: Icons.error_outline,
+                              title: 'Нельзя завершить инспекцию',
+                              message: _localValidationError!,
+                            ),
+                          ],
+                          if (_completionError != null) ...[
+                            const SizedBox(height: 12),
+                            _inlineErrorCard(
+                              icon: Icons.cloud_off_outlined,
+                              title: 'Сервер не принял завершение инспекции',
+                              message: _completionError!,
+                            ),
+                          ],
                           if (item.workPermits.isNotEmpty) ...[
                             const SizedBox(height: 16),
                             _workPermitsCard(context, item),
@@ -277,37 +330,53 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen>
                               icon: const Icon(Icons.check),
                               label: const Text('Завершить инспекцию'),
                             ),
-                          const SizedBox(height: 24),
-                          Text(
-                            'Чек-листы',
-                            style: Theme.of(context)
-                                .textTheme
-                                .titleMedium
-                                ?.copyWith(fontWeight: FontWeight.bold),
-                          ),
-                          const SizedBox(height: 8),
-                          ...item.checklists.map(
-                            (cl) => Card(
-                              child: ListTile(
-                                leading: const Icon(Icons.checklist_rtl),
-                                title: Text(
-                                  cl.checklistName ??
-                                      AppConstants.checklistTypeLabel(
-                                          cl.checklistTypeCode),
-                                ),
-                                subtitle: Text(
-                                    'Отвечено: ${_answeredCount(cl)}'),
-                                trailing: const Icon(Icons.chevron_right),
-                                onTap: () => context.push(
-                                  '/checklists/${item.id}/${cl.id}',
+                          if (item.status != 'draft') ...[
+                            const SizedBox(height: 24),
+                            Text(
+                              'Чек-листы',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleMedium
+                                  ?.copyWith(fontWeight: FontWeight.bold),
+                            ),
+                            const SizedBox(height: 8),
+                            ...item.checklists.map(
+                              (cl) => Card(
+                                child: ListTile(
+                                  leading: const Icon(Icons.checklist_rtl),
+                                  title: Text(
+                                    cl.checklistName ??
+                                        _checklistTypeName(
+                                          cl.checklistTypeCode,
+                                          item,
+                                        ),
+                                  ),
+                                  subtitle: Text(
+                                      'Отвечено: ${_answeredCount(cl)}'),
+                                  trailing: const Icon(Icons.chevron_right),
+                                  onTap: () => context.push(
+                                    '/checklists/${item.id}/${cl.id}',
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
+                          ],
                         ],
                       ),
                     ),
     );
+  }
+
+  String _checklistTypeName(String code, Inspection item) {
+    final cached = _checklistTypeNames[code]?.trim();
+    if (cached != null && cached.isNotEmpty) return cached;
+    for (final cl in item.checklists) {
+      if (cl.checklistTypeCode == code) {
+        final name = cl.checklistName?.trim();
+        if (name != null && name.isNotEmpty) return name;
+      }
+    }
+    return AppConstants.checklistTypeLabel(code);
   }
 
   /// Количество отвеченных пунктов чек-листа с учётом локальных,
@@ -381,8 +450,13 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen>
             const SizedBox(height: 12),
             if (item.workplace != null && item.workplace!.isNotEmpty)
               _row(Icons.place_outlined, 'Место работ', item.workplace!),
-            _row(Icons.category_outlined, 'Типы чек-листов',
-                item.checklistTypes.map(AppConstants.checklistTypeLabel).join(', ')),
+            _row(
+              Icons.category_outlined,
+              'Типы чек-листов',
+              item.checklistTypes
+                  .map((code) => _checklistTypeName(code, item))
+                  .join(', '),
+            ),
             if (violations != null)
               _row(Icons.warning_amber_outlined, 'Нарушений',
                   '$violations'),
@@ -477,6 +551,49 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen>
                 ),
               );
             }),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _inlineErrorCard({
+    required IconData icon,
+    required String title,
+    required String message,
+  }) {
+    final theme = Theme.of(context);
+    return Card(
+      elevation: 0,
+      color: theme.colorScheme.errorContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, color: theme.colorScheme.onErrorContainer),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: theme.colorScheme.onErrorContainer,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    message,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onErrorContainer,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
       ),

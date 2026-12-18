@@ -6,6 +6,7 @@ import '../local/app_database.dart';
 import '../local/template_questions.dart';
 import '../models/answer.dart';
 import '../models/checklist_question.dart';
+import '../models/completion_validation.dart';
 import '../models/inspection.dart';
 import '../models/template.dart';
 import '../remote/inspections_api.dart';
@@ -194,6 +195,102 @@ class InspectionsRepository {
       workplace: workplace,
       clientUuid: clientUuid,
       clientChecklistIds: clientChecklistIds,
+    );
+  }
+
+  /// Локальная проверка полноты инспекции перед завершением.
+  ///
+  /// Повторяет правила сервера по локальным данным: все пункты заполнены,
+  /// у нарушений есть комментарий, обязательные фото приложены.
+  Future<CompletionValidationResult> validateCompletion(
+    String inspectionId,
+  ) async {
+    final inspection = await getInspection(inspectionId);
+    var missingAnswers = 0;
+    var missingComments = 0;
+    var missingPhotos = 0;
+    final details = <String>[];
+    const maxDetails = 5;
+    void addDetail(String line) {
+      if (details.length < maxDetails) details.add(line);
+    }
+
+    for (final cl in inspection.checklists) {
+      final questions = await getLocalQuestions(inspectionId, cl.id);
+      if (questions == null) continue;
+
+      final localAnswers = {
+        for (final a in await _db.answersOfChecklist(cl.id))
+          a.checklistItemId: a,
+      };
+      final serverAnswers = {
+        for (final a in cl.answers) a.checklistItemId: a,
+      };
+      final checklistName = questions.checklistName.isNotEmpty
+          ? questions.checklistName
+          : (cl.checklistName ?? cl.checklistTypeCode);
+
+      for (final section in questions.sections) {
+        for (final q in section.questions) {
+          final local = localAnswers[q.itemId];
+          final server = q.answer ?? serverAnswers[q.itemId];
+          final status = local?.status ?? server?.status ?? '';
+          final isAuto = local?.isAuto ?? server?.isAuto ?? false;
+          final comment = local?.comment ?? server?.comment ?? '';
+
+          if (status.isEmpty) {
+            missingAnswers++;
+            addDetail(
+              'Чек-лист «$checklistName»: не заполнен пункт «${q.question}»',
+            );
+            continue;
+          }
+
+          if (status == 'fail' && !isAuto && comment.trim().isEmpty) {
+            missingComments++;
+            addDetail(
+              'Чек-лист «$checklistName»: у пункта «${q.question}» '
+              'отсутствует комментарий к нарушению',
+            );
+          }
+
+          final flags = q.flags;
+          if (!isAuto && flags != null) {
+            final required = (status == 'pass' && flags.photoRequiredYes) ||
+                (status == 'fail' && flags.photoRequiredNo);
+            if (required) {
+              final localId = local?.localId ?? '${cl.id}:${q.itemId}';
+              final localPhotos = await _db.photosOfAnswer(localId);
+              final cachedPhotos = await _db.cachedPhotosForAnswer(
+                answerId: local?.serverAnswerId ?? server?.id,
+                answerLocalId: localId,
+              );
+              final hasServerPhotos = server?.photos.isNotEmpty ?? false;
+              if (localPhotos.isEmpty &&
+                  cachedPhotos.isEmpty &&
+                  !hasServerPhotos) {
+                missingPhotos++;
+                addDetail(
+                  'Чек-лист «$checklistName»: к пункту «${q.question}» '
+                  'не приложено обязательное фото',
+                );
+              }
+            }
+          }
+        }
+      }
+    }
+
+    final totalIssues = missingAnswers + missingComments + missingPhotos;
+    if (totalIssues > details.length) {
+      details.add('… и ещё ${totalIssues - details.length} замечаний');
+    }
+
+    return CompletionValidationResult(
+      missingAnswers: missingAnswers,
+      missingComments: missingComments,
+      missingPhotos: missingPhotos,
+      details: details,
     );
   }
 

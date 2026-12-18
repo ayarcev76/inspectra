@@ -1998,6 +1998,30 @@ class AppDatabase extends _$AppDatabase {
     return row != null;
   }
 
+  /// Последняя ошибка синхронизации действия инспекции (create/start/complete).
+  Future<String?> inspectionActionError(
+    String inspectionId,
+    String operation,
+  ) async {
+    final rows = await (select(syncQueue)
+          ..where((t) =>
+              t.userId.equals(currentUserId) &
+              t.entityType.equals('inspection') &
+              t.operation.equals(operation))
+          ..orderBy([(t) => OrderingTerm.desc(t.id)]))
+        .get();
+    for (final row in rows) {
+      if (row.status == 'done') continue;
+      final matches = row.entityId == '$inspectionId:$operation' ||
+          row.entityId == inspectionId ||
+          row.payloadJson.contains(inspectionId);
+      if (!matches) continue;
+      final error = row.lastError?.trim();
+      if (error != null && error.isNotEmpty) return error;
+    }
+    return null;
+  }
+
   String _encodeList(List<String> values) =>
       '[${values.map((e) => '"$e"').join(',')}]';
 }

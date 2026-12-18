@@ -133,6 +133,6 @@ describe('Обновление списка инспекций после зав
     await waitFor(() => {
       expect(getInspectionsMock).toHaveBeenCalled();
     });
-    expect(await screen.findByText('Завершена')).toBeInTheDocument();
+    expect(await screen.findByText('Завершено')).toBeInTheDocument();
   });
 });
