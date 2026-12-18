@@ -108,7 +108,7 @@ class InspectionsRepository {
     for (final type in types) {
       final template =
           await _db.findTemplateForChecklist(typeCode: type);
-      if (template == null && type != 'workspace') {
+      if (template == null) {
         throw StateError(
           'Нет сохранённого шаблона чек-листа для типа «$type». '
           'Подключитесь к сети и выполните синхронизацию.',
@@ -119,10 +119,10 @@ class InspectionsRepository {
       checklists.add(InspectionChecklist(
         id: clId,
         inspectionId: inspectionId,
-        checklistId: template?.id,
+        checklistId: template.id,
         checklistTypeCode: type,
         status: 'draft',
-        checklistName: template?.name,
+        checklistName: template.name,
       ));
     }
 
@@ -165,6 +165,10 @@ class InspectionsRepository {
         jsonEncode(checklistQuestionsToJson(questions)),
       );
     }
+
+    // Создание попадает в локальную очередь сразу, чтобы инспекция ушла
+    // на сервер даже после перезапуска приложения.
+    await _db.enqueueInspectionCreate(inspectionId);
 
     return inspection;
   }

@@ -148,6 +148,14 @@ class _LoginScreenState extends State<LoginScreen> {
                                 : const Icon(Icons.login),
                             label: Text(auth.busy ? 'Вход…' : 'Войти'),
                           ),
+                          if (offline && auth.hasOfflineLogin) ...[
+                            const SizedBox(height: 12),
+                            Text(
+                              'Нет соединения — доступен офлайн-вход по сохранённым данным',
+                              textAlign: TextAlign.center,
+                              style: theme.textTheme.bodySmall,
+                            ),
+                          ],
                           if (auth.hasBiometricLogin) ...[
                             const SizedBox(height: 12),
                             OutlinedButton.icon(
@@ -160,7 +168,9 @@ class _LoginScreenState extends State<LoginScreen> {
                             if (offline) ...[
                               const SizedBox(height: 6),
                               Text(
-                                'Для входа по биометрии требуется подключение к сети',
+                                auth.canOfflineBiometric
+                                    ? 'Вход по биометрии выполнится без подключения к серверу'
+                                    : 'Для входа по биометрии требуется подключение к сети',
                                 textAlign: TextAlign.center,
                                 style: theme.textTheme.bodySmall,
                               ),

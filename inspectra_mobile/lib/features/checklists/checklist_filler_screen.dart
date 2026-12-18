@@ -84,16 +84,13 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen>
   @override
   void onScreenShown() {
     _refreshSilently();
-    _syncAndRefresh();
-  }
-
-  Future<void> _syncAndRefresh() async {
-    try {
-      await AppServices.instance.syncService.requestSync();
-    } catch (_) {
-      // Нет сети/ошибка — остаёмся на локальных данных.
-    }
-    if (mounted) await _refreshSilently();
+    // Синхронизацию запускаем в фоне, не задерживая работу с чек-листом.
+    unawaited(
+      AppServices.instance.syncService.requestSync().then<void>(
+            (_) {},
+            onError: (_) {},
+          ),
+    );
   }
 
   Future<void> _refreshSilently() async {
@@ -349,7 +346,8 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen>
     final serverAnswerId = state.serverAnswerId;
     final isAuto = state.isAuto;
 
-    _writeChain = _writeChain.then((_) async {
+    // Ошибка одной записи не должна ломать цепочку последующих сохранений.
+    _writeChain = _writeChain.catchError((Object _) {}).then((_) async {
       if (answered && status != null) {
         // Офлайн-первый: сразу сохраняем ответ локально как «грязный».
         await _db.upsertLocalAnswer(

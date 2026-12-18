@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -51,6 +52,7 @@ class _PhotoSectionState extends State<PhotoSection> {
   List<LocalPhoto> _localPhotos = [];
   bool _loading = false;
   bool _busy = false;
+  bool _retryingPhotos = false;
   String? _error;
 
   @override
@@ -82,7 +84,7 @@ class _PhotoSectionState extends State<PhotoSection> {
     _load();
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool triggerDownload = true}) async {
     // Все фото берутся из локальной БД/кэша (без сетевых запросов).
     final local = _existingLocal(
       await _db.photosOfAnswer(widget.localAnswerId),
@@ -98,6 +100,44 @@ class _PhotoSectionState extends State<PhotoSection> {
       _loading = false;
       _error = null;
     });
+    if (triggerDownload && !_retryingPhotos && _hasMissingCachedPhotos()) {
+      unawaited(_downloadMissingCached());
+    }
+  }
+
+  bool _hasMissingCachedPhotos() {
+    for (final photo in _cachedPhotos) {
+      final path = photo.localPath;
+      if (path == null || path.isEmpty) return true;
+      try {
+        if (!File(path).existsSync()) return true;
+      } catch (_) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Дозагрузить отсутствующие локальные файлы серверных фото (только онлайн).
+  Future<void> _downloadMissingCached() async {
+    if (_retryingPhotos) return;
+    if (!AppServices.instance.connectivity.online) return;
+    _retryingPhotos = true;
+    setState(() => _loading = true);
+    try {
+      await AppServices.instance.photoCacheService.downloadMissingWithReport(
+        onPhotoError: (serverPhotoId, error) {
+          if (mounted) setState(() {});
+        },
+      );
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    } finally {
+      _retryingPhotos = false;
+      if (mounted) {
+        await _load(triggerDownload: false);
+      }
+    }
   }
 
   /// Оставить только локальные записи, файлы которых ещё существуют.
@@ -233,10 +273,10 @@ class _PhotoSectionState extends State<PhotoSection> {
   }
 
   Future<void> _deleteCached(CachedPhoto photo) async {
-    // Удаление серверного фото тоже уходит в очередь и выполнится при
-    // синхронизации; локально запись скрываем сразу.
+    // Удаление серверного фото уходит в очередь. Локальный файл и запись
+    // сохраняем до успешного удаления на сервере, скрывая фото через флаг.
     await _db.enqueuePhotoDelete(photo.serverPhotoId);
-    await _db.deleteCachedPhoto(photo.serverPhotoId);
+    await _db.markCachedPhotoDeleted(photo.serverPhotoId);
     if (!mounted) return;
     setState(() {
       _cachedPhotos = _cachedPhotos
@@ -250,9 +290,11 @@ class _PhotoSectionState extends State<PhotoSection> {
 
   Future<void> _deleteLocal(LocalPhoto photo) async {
     if (photo.uploaded && photo.serverPhotoId != null) {
-      // Снимок уже на сервере — ставим удаление в очередь синхронизации.
+      // Снимок уже на сервере — ставим удаление в очередь и скрываем запись,
+      // но файл удаляем только после подтверждения сервером.
       await _db.enqueuePhotoDelete(photo.serverPhotoId!);
-      await _db.deleteCachedPhoto(photo.serverPhotoId!);
+      await _db.markCachedPhotoDeleted(photo.serverPhotoId!);
+      await _db.deleteLocalPhoto(photo.localId);
       if (!mounted) return;
       setState(() {
         _localPhotos = _localPhotos
@@ -366,6 +408,10 @@ class _PhotoSectionState extends State<PhotoSection> {
                   final fileExists = localPath != null &&
                       localPath.isNotEmpty &&
                       File(localPath).existsSync();
+                  final cacheError =
+                      AppServices.instance.photoCacheService.errorFor(
+                    p.serverPhotoId,
+                  );
                   if (fileExists) {
                     final fileImage = FileImage(File(localPath));
                     return _thumb(
@@ -388,23 +434,31 @@ class _PhotoSectionState extends State<PhotoSection> {
                       onTap: () => _preview(networkImage),
                       onDelete:
                           widget.readOnly ? null : () => _deleteCached(p),
+                      badge: cacheError != null || _retryingPhotos
+                          ? const Icon(Icons.cloud_download_outlined,
+                              size: 14, color: Colors.white)
+                          : null,
                     );
                   }
                   return _thumb(
                     provider: null,
                     onTap: () {
+                      final message = cacheError != null
+                          ? 'Не удалось скачать фото: $cacheError'
+                          : 'Фото не сохранено в локальном кэше — '
+                              'подключитесь к сети, чтобы скачать';
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            'Фото не сохранено в локальном кэше — '
-                            'откроется после синхронизации',
-                          ),
-                        ),
+                        SnackBar(content: Text(message)),
                       );
                     },
                     onDelete: widget.readOnly ? null : () => _deleteCached(p),
-                    badge: const Icon(Icons.cloud_off_outlined,
-                        size: 14, color: Colors.white),
+                    badge: Icon(
+                      cacheError != null
+                          ? Icons.error_outline
+                          : Icons.cloud_off_outlined,
+                      size: 14,
+                      color: Colors.white,
+                    ),
                   );
                 }),
               ],
@@ -431,18 +485,21 @@ class _PhotoSectionState extends State<PhotoSection> {
               borderRadius: BorderRadius.circular(8),
               border: Border.all(color: Theme.of(context).dividerColor),
               color: Theme.of(context).colorScheme.surfaceContainerHighest,
-              image: provider == null
-                  ? null
-                  : DecorationImage(
-                      image: provider,
-                      fit: BoxFit.cover,
-                    ),
             ),
+            clipBehavior: Clip.antiAlias,
             child: provider == null
                 ? const Center(
                     child: Icon(Icons.image_not_supported_outlined, size: 28),
                   )
-                : null,
+                : Image(
+                    image: provider,
+                    fit: BoxFit.cover,
+                    width: 72,
+                    height: 72,
+                    errorBuilder: (_, _, _) => const Center(
+                      child: Icon(Icons.broken_image_outlined, size: 28),
+                    ),
+                  ),
           ),
         ),
         if (badge != null)

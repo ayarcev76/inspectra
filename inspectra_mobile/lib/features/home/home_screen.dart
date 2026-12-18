@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -38,15 +40,20 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void onScreenShown() {
     _load(showLoading: false);
-    _syncAndReload();
+    _triggerSync();
+  }
+
+  void _triggerSync() {
+    unawaited(
+      AppServices.instance.syncService.requestSync().then<void>(
+            (_) {},
+            onError: (_) {},
+          ),
+    );
   }
 
   Future<void> _syncAndReload() async {
-    try {
-      await AppServices.instance.syncService.requestSync();
-    } catch (_) {
-      // Нет сети — показываем локальные данные.
-    }
+    _triggerSync();
     if (mounted) await _load(showLoading: false);
   }
 

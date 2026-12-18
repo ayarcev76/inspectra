@@ -27,7 +27,8 @@ class AppServices {
   late final TokenStorage tokenStorage = TokenStorage();
   late final ApiClient apiClient = ApiClient(tokenStorage: tokenStorage);
   late final ConnectivityService connectivity = ConnectivityService();
-  late final ServerProbeService serverProbe = ServerProbeService();
+  late final ServerProbeService serverProbe =
+      ServerProbeService(connectivity: connectivity);
 
   late final AuthApi authApi = AuthApi(apiClient);
   late final OrganizationsApi organizationsApi = OrganizationsApi(apiClient);
@@ -69,6 +70,7 @@ class AppServices {
     db: database,
     inspections: inspectionsRepository,
     media: mediaRepository,
+    organizations: organizationsRepository,
     connectivity: connectivity,
     mobileApi: mobileApi,
     photoCache: photoCacheService,

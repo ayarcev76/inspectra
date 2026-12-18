@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -48,11 +50,13 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen>
   }
 
   Future<void> _syncAndReload() async {
-    try {
-      await AppServices.instance.syncService.requestSync();
-    } catch (_) {
-      // Нет сети/ошибка — показываем локальные данные.
-    }
+    // Синхронизация не должна задерживать показ локальных данных.
+    unawaited(
+      AppServices.instance.syncService.requestSync().then<void>(
+            (_) {},
+            onError: (_) {},
+          ),
+    );
     if (mounted) await _load(showLoading: false);
   }
 
@@ -168,15 +172,12 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen>
         start ? 'start' : 'complete',
       );
 
-      // Явная синхронизация: создание → start → ответы → фото → complete.
-      await sync.requestSync();
-
+      // Синхронизацию запускаем в фоне: локальный статус уже сохранён,
+      // действие в очереди, UI не ждёт сетевых таймаутов.
       final online = services.connectivity.online;
-      final pendingActions = await _db.pendingQueueByType('inspection');
-      final failed = await _db.failedQueue();
-      final actionFailed = failed.any((q) =>
-          q.entityType == 'inspection' &&
-          q.entityId.startsWith(widget.inspectionId));
+      unawaited(
+        sync.requestSync().then<void>((_) {}, onError: (_) {}),
+      );
 
       Inspection? updated;
       try {
@@ -193,18 +194,7 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen>
         _busy = false;
       });
 
-      if (actionFailed) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              sync.lastError ??
-                  (start
-                      ? 'Не удалось начать инспекцию'
-                      : 'Не удалось завершить инспекцию'),
-            ),
-          ),
-        );
-      } else if (!online || pendingActions.isNotEmpty) {
+      if (!online) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -249,7 +239,11 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen>
                   ? const Center(child: Text('Нет данных'))
                   : RefreshIndicator(
                       onRefresh: () async {
-                        await AppServices.instance.syncService.requestSync();
+                        unawaited(
+                          AppServices.instance.syncService
+                              .requestSync()
+                              .then<void>((_) {}, onError: (_) {}),
+                        );
                         if (mounted) await _load();
                       },
                       child: ListView(

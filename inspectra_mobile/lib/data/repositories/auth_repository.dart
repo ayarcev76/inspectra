@@ -1,5 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
 
+import 'package:crypto/crypto.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/auth/biometric_service.dart';
@@ -37,6 +40,7 @@ class AuthRepository {
   final ServerProbeService? _probe;
   final BiometricService _biometric;
   static const _uuid = Uuid();
+  static final Random _secureRandom = Random.secure();
 
   /// Вызывается при истечении сессии (нужен возврат на экран входа).
   void Function()? onSessionExpired;
@@ -48,67 +52,188 @@ class AuthRepository {
     return json != null ? User.fromJson(json) : null;
   }
 
-  bool get hasSession => _storage.accessToken != null;
+  bool get hasSession =>
+      _storage.accessToken != null || _storage.isOfflineSession;
 
-  /// Восстановить сессию при старте. Возвращает пользователя или null.
+  bool get hasOfflineLogin => _storage.hasOfflineLogin;
+
+  bool get canOfflineBiometric =>
+      _storage.hasBiometricLogin && _storage.hasOfflineProfile;
+
+  /// Восстановить локальную сессию при старте без обращения к сети.
   ///
-  /// При сетевой ошибке refresh сессия не очищается: пользователь может
-  /// продолжать работу с локальными данными до появления связи.
+  /// Сначала загружается сохранённый профиль и выполняется привязка локальной
+  /// БД к пользователю, чтобы приложение могло сразу работать с кэшем.
+  /// Обновление access-токена выполняется отдельно в фоне
+  /// ([refreshSession] / [needsTokenRefresh]) и не задерживает запуск.
   Future<User?> restore() async {
     await _storage.load();
-    if (_storage.accessToken == null && _storage.refreshToken == null) {
+    if (_storage.isOfflineSession) {
+      final profile = _storage.offlineProfile ?? _storage.user;
+      final offlineUser = profile != null ? User.fromJson(profile) : null;
+      if (offlineUser != null && offlineUser.id.isNotEmpty) {
+        await _db?.switchUser(offlineUser.id);
+        return offlineUser;
+      }
+      await _storage.clearOfflineSession();
+    }
+    final hasAccess = _storage.accessToken != null &&
+        _storage.accessToken!.isNotEmpty;
+    final hasRefresh = _storage.refreshToken != null &&
+        _storage.refreshToken!.isNotEmpty;
+    if (!hasAccess && !hasRefresh) return null;
+
+    // Без действующего access-токена и без refresh-токена сессию
+    // восстановить невозможно.
+    if (!_storage.hasValidAccessToken && !hasRefresh) {
+      await _storage.clear();
       return null;
     }
 
-    if (!_storage.hasValidAccessToken) {
-      final ok = await refreshSession();
-      if (!ok) {
-        // refreshSession очищает хранилище только при отказе сервера
-        // (401/403) или отсутствии refresh-токена.
-        final hasRefresh = _storage.refreshToken != null &&
-            _storage.refreshToken!.isNotEmpty;
-        if (!hasRefresh) return null;
-        if (_storage.isRefreshTokenExpired) {
-          await _storage.clear();
-          return null;
-        }
-        // Нет сети — продолжаем офлайн с сохранённым профилем.
-      }
-    }
     final user = currentUser;
-    if (user != null && user.id.isNotEmpty) {
-      await _db?.switchUser(user.id);
+    if (user == null || user.id.isEmpty) {
+      return null;
     }
+    await _db?.switchUser(user.id);
     return user;
+  }
+
+  /// Нужно ли обновить access-токен в фоне после [restore].
+  bool get needsTokenRefresh {
+    if (_storage.hasValidAccessToken) return false;
+    return _storage.refreshToken != null &&
+        _storage.refreshToken!.isNotEmpty;
   }
 
   Future<User> login(String email, String password) async {
-    await _ensureServer();
-    final pair = await _api.login(email, password);
-    await _storage.saveTokens(
-      accessToken: pair.accessToken,
-      refreshToken: pair.refreshToken,
-      user: pair.user?.toJson(),
-    );
-    final user = pair.user ?? User(id: '', email: email, fullName: email);
-    if (user.id.isNotEmpty) {
-      await _db?.switchUser(user.id);
+    final trimmedEmail = email.trim();
+    final serverAvailable = await _ensureServer();
+    if (serverAvailable) {
+      try {
+        final pair = await _api.login(trimmedEmail, password);
+        await _storage.saveTokens(
+          accessToken: pair.accessToken,
+          refreshToken: pair.refreshToken,
+          user: pair.user?.toJson(),
+        );
+        final user =
+            pair.user ?? User(id: '', email: trimmedEmail, fullName: trimmedEmail);
+        if (user.id.isNotEmpty) {
+          await _db?.switchUser(user.id);
+        }
+        await _saveOfflineCredentials(trimmedEmail, password);
+        return user;
+      } on ApiException catch (e) {
+        if (!e.isNetworkError) rethrow;
+        _probe?.markUnreachable();
+      }
     }
+    return _offlineLogin(trimmedEmail, password);
+  }
+
+  Future<User> _offlineLogin(String email, String password) async {
+    if (!_storage.hasOfflineLogin) {
+      throw StateError(
+        'Нет сохранённых данных для офлайн-входа. Подключитесь к сети и войдите.',
+      );
+    }
+    final normalizedEmail = email.trim().toLowerCase();
+    if (_storage.offlineEmail != normalizedEmail ||
+        _storage.offlinePasswordSalt == null ||
+        _storage.offlinePasswordHash == null) {
+      throw StateError('Неверный email или пароль');
+    }
+    final actualHash = _deriveOfflinePassword(
+      password,
+      _storage.offlinePasswordSalt!,
+      _storage.offlinePasswordIterations,
+    );
+    if (!_constantTimeEquals(actualHash, _storage.offlinePasswordHash!)) {
+      throw StateError('Неверный email или пароль');
+    }
+    final profile = _storage.offlineProfile;
+    if (profile == null) {
+      throw StateError('Профиль для офлайн-входа не сохранён');
+    }
+    final user = User.fromJson(profile);
+    if (user.id.isEmpty) {
+      throw StateError('Профиль для офлайн-входа не сохранён');
+    }
+    await _storage.saveOfflineSession(profile);
+    await _db?.switchUser(user.id);
     return user;
   }
 
+  Future<void> _saveOfflineCredentials(String email, String password) async {
+    final saltBytes = List<int>.generate(16, (_) => _secureRandom.nextInt(256));
+    final salt = base64.encode(saltBytes);
+    const iterations = TokenStorage.defaultOfflinePasswordIterations;
+    final hash = _deriveOfflinePassword(password, salt, iterations);
+    await _storage.saveOfflineCredentials(
+      email: email,
+      salt: salt,
+      passwordHash: hash,
+      iterations: iterations,
+    );
+  }
+
+  String _deriveOfflinePassword(
+    String password,
+    String saltBase64,
+    int iterations,
+  ) {
+    final hmac = Hmac(sha256, utf8.encode(password));
+    final salt = base64.decode(saltBase64);
+    var block = hmac.convert([...salt, 0, 0, 0, 1]).bytes;
+    final result = List<int>.from(block);
+    for (var i = 1; i < iterations; i++) {
+      block = hmac.convert(block).bytes;
+      for (var j = 0; j < result.length; j++) {
+        result[j] ^= block[j];
+      }
+    }
+    return base64.encode(result);
+  }
+
+  bool _constantTimeEquals(String a, String b) {
+    final aBytes = utf8.encode(a);
+    final bBytes = utf8.encode(b);
+    if (aBytes.length != bBytes.length) return false;
+    var diff = 0;
+    for (var i = 0; i < aBytes.length; i++) {
+      diff |= aBytes[i] ^ bBytes[i];
+    }
+    return diff == 0;
+  }
+
+  Future<bool>? _refreshInFlight;
+
   /// Обновить access-токен. Возвращает true при успехе.
   ///
-  /// При отказе сервера (401/403) или истёкшем refresh-токене сессия
-  /// очищается; при сетевой ошибке/недоступности сервера — сохраняется.
-  Future<bool> refreshSession() async {
+  /// При отказе сервера (401/403) сессия очищается; при сетевой ошибке или
+  /// недоступности сервера — сохраняется для офлайн-работы. Локальная проверка
+  /// срока refresh-токена не завершает сессию: окончательное решение принимает
+  /// сервер, а офлайн пользователь продолжает работать с кэшем.
+  ///
+  /// Параллельные вызовы объединяются, чтобы не отправить один и тот же
+  /// refresh-токен дважды (ротация токенов на сервере).
+  Future<bool> refreshSession() {
+    final existing = _refreshInFlight;
+    if (existing != null) return existing;
+    late final Future<bool> future;
+    future = _performRefreshSession().whenComplete(() {
+      if (identical(_refreshInFlight, future)) {
+        _refreshInFlight = null;
+      }
+    });
+    _refreshInFlight = future;
+    return future;
+  }
+
+  Future<bool> _performRefreshSession() async {
     final refreshToken = _storage.refreshToken;
     if (refreshToken == null || refreshToken.isEmpty) return false;
-    if (_storage.isRefreshTokenExpired) {
-      await _storage.clear();
-      return false;
-    }
-    await _ensureServer();
+    if (!await _ensureServer()) return false;
     try {
       final pair = await _api.refresh(refreshToken);
       await _storage.saveTokens(
@@ -120,6 +245,8 @@ class AuthRepository {
     } on ApiException catch (e) {
       if (e.statusCode == 401 || e.statusCode == 403) {
         await _storage.clear();
+      } else if (e.isNetworkError) {
+        _probe?.markUnreachable();
       }
       return false;
     } catch (_) {
@@ -186,6 +313,9 @@ class AuthRepository {
   }
 
   /// Вход по биометрии: challenge сервера → подпись ключом устройства → токены.
+  ///
+  /// Если сервер недоступен, выполняется локальная биометрическая проверка и
+  /// открывается офлайн-сессия по сохранённому профилю.
   Future<TokenPairResult?> biometricLogin() async {
     final deviceId = _storage.biometricDeviceId;
     if (!_storage.hasBiometricLogin ||
@@ -193,14 +323,16 @@ class AuthRepository {
         deviceId.isEmpty) {
       throw StateError('Биометрический вход не настроен');
     }
+    if (!await _ensureServer()) {
+      return _offlineBiometricLogin();
+    }
     final Map<String, dynamic> challengeResponse;
     try {
       challengeResponse = await _api.biometricChallenge(deviceId);
     } on ApiException catch (e) {
       if (e.isNetworkError) {
-        throw StateError(
-          'Для входа по биометрии требуется подключение к сети',
-        );
+        _probe?.markUnreachable();
+        return _offlineBiometricLogin();
       }
       rethrow;
     }
@@ -216,7 +348,8 @@ class AuthRepository {
     try {
       final tokenPair =
           await _api.biometricLogin(deviceId, challenge, signature);
-      pair = TokenPairResult(user: tokenPair.user ?? User(id: '', email: '', fullName: ''));
+      pair = TokenPairResult(
+          user: tokenPair.user ?? User(id: '', email: '', fullName: ''));
       await _storage.saveTokens(
         accessToken: tokenPair.accessToken,
         refreshToken: tokenPair.refreshToken,
@@ -224,9 +357,10 @@ class AuthRepository {
       );
     } on ApiException catch (e) {
       if (e.isNetworkError) {
-        throw StateError(
-          'Для входа по биометрии требуется подключение к сети',
-        );
+        _probe?.markUnreachable();
+        // Личность уже подтверждена биометрией — открываем локальную сессию
+        // без повторного системного запроса.
+        return _offlineBiometricLogin(alreadyAuthenticated: true);
       }
       rethrow;
     }
@@ -237,14 +371,38 @@ class AuthRepository {
     return pair;
   }
 
+  Future<TokenPairResult?> _offlineBiometricLogin({
+    bool alreadyAuthenticated = false,
+  }) async {
+    final profile = _storage.offlineProfile;
+    if (profile == null) {
+      throw StateError('Для входа по биометрии требуется подключение к сети');
+    }
+    if (!alreadyAuthenticated) {
+      final authenticated = await _biometric.authenticateLocal();
+      if (!authenticated) {
+        throw StateError('Биометрическая аутентификация отменена');
+      }
+    }
+    final user = User.fromJson(profile);
+    if (user.id.isEmpty) {
+      throw StateError('Профиль для офлайн-входа не сохранён');
+    }
+    await _storage.saveOfflineSession(profile);
+    await _db?.switchUser(user.id);
+    return TokenPairResult(user: user);
+  }
+
   /// Определяет доступный сервер перед сетевым запросом.
   ///
-  /// Если сервер уже выбран (baseUrl указывает на живой адрес) — повторный
-  /// прозвон не выполняется. Если ни один адрес из списка не отвечает,
-  /// baseUrl остаётся прежним и следующий сетевой вызов завершится сетевой
-  /// ошибкой (офлайн-режим).
-  Future<void> _ensureServer() async {
-    await _probe?.probe();
+  /// Прозвон объединяет параллельные вызовы, использует сохранённый рабочий
+  /// адрес и не повторяет перебор, пока сервер подтверждён живым. Если ни один
+  /// адрес не отвечает, baseUrl остаётся прежним и следующий сетевой вызов
+  /// завершится сетевой ошибкой (офлайн-режим).
+  Future<bool> _ensureServer() async {
+    final probe = _probe;
+    if (probe == null) return true;
+    return await probe.probe() != null;
   }
 }
 

@@ -42,26 +42,32 @@ class BiometricService {
     return publicKey;
   }
 
-  /// Запросить биометрию и подписать payload. Возвращает null, если
-  /// пользователь отменил аутентификацию.
-  Future<String?> authenticateAndSign(String payload) async {
-    bool authenticated;
+  /// Локальная биометрическая проверка без обращения к серверу.
+  ///
+  /// Используется для офлайн-входа по сохранённому профилю: достаточно
+  /// подтверждения личности на устройстве, серверный challenge не нужен.
+  Future<bool> authenticateLocal() async {
     try {
-      authenticated = await _localAuth.authenticate(
+      return await _localAuth.authenticate(
         localizedReason: 'Подтвердите личность для входа в Inspectra',
         biometricOnly: true,
         persistAcrossBackgrounding: false,
       );
     } on LocalAuthException catch (e) {
-      // Пользователь сам закрыл системный запрос — это не ошибка входа.
       if (e.code == LocalAuthExceptionCode.userCanceled ||
           e.code == LocalAuthExceptionCode.systemCanceled) {
-        return null;
+        return false;
       }
       throw StateError(
         'Биометрическая аутентификация недоступна (${e.code.name})',
       );
     }
+  }
+
+  /// Запросить биометрию и подписать payload. Возвращает null, если
+  /// пользователь отменил аутентификацию.
+  Future<String?> authenticateAndSign(String payload) async {
+    final authenticated = await authenticateLocal();
     if (!authenticated) return null;
     try {
       return await _channel.invokeMethod<String>('sign', {'payload': payload});

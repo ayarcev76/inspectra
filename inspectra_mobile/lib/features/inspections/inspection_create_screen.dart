@@ -121,38 +121,18 @@ class _InspectionCreateScreenState extends State<InspectionCreateScreen>
     }
     try {
       final user = context.read<AuthProvider>().user;
-      var enterprises = await _orgRepo.getEnterprises();
-      final types = await _orgRepo.getChecklistTypes();
 
-      // Фильтрация предприятий по доступу пользователя (scope).
-      var scoped = _applyEnterpriseScope(enterprises, user);
-      if (scoped.isEmpty) {
-        // Локальный кэш мог остаться пустым (или устаревшим) после bootstrap,
-        // если доступ пользователю выдали позже. Пробуем обновить справочник
-        // с сервера; при отсутствии сети репозиторий вернёт локальный кэш.
-        enterprises = await _orgRepo.getEnterprises(forceRefresh: true);
-        scoped = _applyEnterpriseScope(enterprises, user);
-      }
+      // Офлайн-первый режим: форма открывается сразу на локальном кэше,
+      // без ожидания сетевых запросов и их таймаутов.
+      final enterprises = await _orgRepo.getEnterprises(allowNetwork: false);
+      final types = await _orgRepo.getChecklistTypes(allowNetwork: false);
+      final scoped = _applyEnterpriseScope(enterprises, user);
 
       List<Organization> organizations = [];
       if (user?.isAdmin == true) {
-        try {
-          organizations = await _orgRepo.getOrganizations();
-        } catch (_) {
-          organizations = [];
-        }
+        organizations = await _orgRepo.getOrganizations(allowNetwork: false);
       }
-
-      List<ContractorOrganization> contractors = [];
-      try {
-        contractors = await _orgRepo.getContractors(forceRefresh: true);
-      } catch (_) {
-        try {
-          contractors = await _orgRepo.getContractors();
-        } catch (_) {
-          contractors = [];
-        }
-      }
+      final contractors = await _orgRepo.getContractors(allowNetwork: false);
 
       if (!mounted) return;
       setState(() {
@@ -162,12 +142,38 @@ class _InspectionCreateScreenState extends State<InspectionCreateScreen>
         _contractors = contractors;
         _loading = false;
       });
+
+      // Обновляем справочники в фоне только при наличии сети.
+      if (AppServices.instance.connectivity.online) {
+        unawaited(_refreshReferenceData(user));
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _error = e.toString();
         _loading = false;
       });
+    }
+  }
+
+  /// Фоновое обновление справочников после открытия формы.
+  Future<void> _refreshReferenceData(User? user) async {
+    try {
+      final enterprises = await _orgRepo.getEnterprises(forceRefresh: true);
+      final types = await _orgRepo.getChecklistTypes(forceRefresh: true);
+      final organizations = user?.isAdmin == true
+          ? await _orgRepo.getOrganizations(forceRefresh: true)
+          : <Organization>[];
+      final contractors = await _orgRepo.getContractors(forceRefresh: true);
+      if (!mounted) return;
+      setState(() {
+        _enterprises = _applyEnterpriseScope(enterprises, user);
+        _checklistTypes = types;
+        _organizations = organizations;
+        _contractors = contractors;
+      });
+    } catch (_) {
+      // Оставляем данные из локального кэша.
     }
   }
 
@@ -207,11 +213,27 @@ class _InspectionCreateScreenState extends State<InspectionCreateScreen>
     });
     if (id == null) return;
     try {
-      final deps = await _orgRepo.getDepartments(id);
-      if (!mounted) return;
-      setState(() => _departments = deps);
+      final cached = await _orgRepo.getDepartments(id, allowNetwork: false);
+      if (!mounted || _enterpriseId != id) return;
+      setState(() => _departments = cached);
+      if (AppServices.instance.connectivity.online) {
+        unawaited(_refreshDepartments(id));
+      }
     } catch (_) {
       // Игнорируем — подразделение необязательно.
+    }
+  }
+
+  Future<void> _refreshDepartments(String enterpriseId) async {
+    try {
+      final fresh = await _orgRepo.getDepartments(
+        enterpriseId,
+        forceRefresh: true,
+      );
+      if (!mounted || _enterpriseId != enterpriseId) return;
+      setState(() => _departments = fresh);
+    } catch (_) {
+      // Оставляем кэш подразделений.
     }
   }
 
@@ -285,6 +307,7 @@ class _InspectionCreateScreenState extends State<InspectionCreateScreen>
       final responsible = responsibleController.text.trim();
       final phone = phoneController.text.trim();
       final email = emailController.text.trim();
+      final offline = AppServices.instance.connectivity.offline;
       try {
         final created = await _orgRepo.createContractor(
           name: name,
@@ -293,12 +316,26 @@ class _InspectionCreateScreenState extends State<InspectionCreateScreen>
           phone: phone.isEmpty ? null : phone,
           email: email.isEmpty ? null : email,
         );
+        // Отправка на сервер запускается в фоне; офлайн операция останется
+        // в очереди и выполнится при появлении связи.
+        unawaited(AppServices.instance.syncService.requestSync());
         if (!mounted) return;
         setState(() {
           _contractors = [..._contractors, created]
             ..sort((a, b) => a.name.compareTo(b.name));
           _contractorId = created.id;
+          _error = null;
         });
+        if (offline) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Подрядная организация добавлена локально — '
+                'отправится при синхронизации',
+              ),
+            ),
+          );
+        }
       } catch (e) {
         if (!mounted) return;
         setState(() => _error = e.toString());

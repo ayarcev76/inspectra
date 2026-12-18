@@ -14,6 +14,7 @@ import '../../data/models/template.dart';
 import '../../data/remote/mobile_api.dart';
 import '../../data/repositories/inspections_repository.dart';
 import '../../data/repositories/media_repository.dart';
+import '../../data/repositories/organizations_repository.dart';
 import '../photos/photo_cache_service.dart';
 
 /// Максимальное число автоматических попыток перед переходом в `failed`.
@@ -63,12 +64,14 @@ class SyncService extends ChangeNotifier {
     required AppDatabase db,
     required InspectionsRepository inspections,
     required MediaRepository media,
+    OrganizationsRepository? organizations,
     ConnectivityService? connectivity,
     MobileApi? mobileApi,
     PhotoCacheService? photoCache,
   })  : _db = db,
         _inspections = inspections,
         _media = media,
+        _organizations = organizations,
         _connectivity = connectivity,
         _mobileApi = mobileApi,
         _photoCache = photoCache;
@@ -76,6 +79,7 @@ class SyncService extends ChangeNotifier {
   final AppDatabase _db;
   final InspectionsRepository _inspections;
   final MediaRepository _media;
+  final OrganizationsRepository? _organizations;
   final ConnectivityService? _connectivity;
   final MobileApi? _mobileApi;
   final PhotoCacheService? _photoCache;
@@ -87,8 +91,42 @@ class SyncService extends ChangeNotifier {
   String? _lastError;
   String? get lastError => _lastError;
 
+  static const Duration _circuitBaseCooldown = Duration(seconds: 30);
+  static const Duration _circuitMaxCooldown = Duration(minutes: 5);
+
+  DateTime? _circuitOpenUntil;
+  int _consecutiveNetworkFailures = 0;
+  bool _networkFailureInRun = false;
+
+  bool _circuitOpenNow() =>
+      _circuitOpenUntil != null && DateTime.now().isBefore(_circuitOpenUntil!);
+
+  /// Открыт ли предохранитель после сетевых ошибок.
+  bool get circuitOpen => _circuitOpenNow();
+
+  /// Сбросить предохранитель (сервер подтверждён доступным).
+  void resetCircuitBreaker() {
+    _circuitOpenUntil = null;
+    _consecutiveNetworkFailures = 0;
+  }
+
+  void _openCircuitBreaker() {
+    _consecutiveNetworkFailures++;
+    final multiplier = math.pow(2, _consecutiveNetworkFailures - 1).toInt();
+    final seconds = (_circuitBaseCooldown.inSeconds * multiplier)
+        .clamp(_circuitBaseCooldown.inSeconds, _circuitMaxCooldown.inSeconds);
+    _circuitOpenUntil = DateTime.now().add(Duration(seconds: seconds));
+    _connectivity?.markServerUnreachable();
+  }
+
+  bool _isNetworkFailure(Object error) =>
+      error is ApiException && error.isNetworkError;
+
   /// Завершена ли первичная загрузка данных для текущего пользователя.
   Future<bool> isBootstrapped() => _db.isBootstrapped();
+
+  /// Есть ли локальные данные для работы без первичной загрузки.
+  Future<bool> hasLocalData() => _db.hasLocalData();
 
   // ── Bootstrap (полная загрузка после входа) ─────────────────────────
 
@@ -99,18 +137,27 @@ class SyncService extends ChangeNotifier {
     if (api == null) {
       throw StateError('Сервис мобильной синхронизации не настроен');
     }
+    _lastError = null;
     onProgress?.call('Профиль и справочники…', 0.05);
     final payload = await api.bootstrap();
     onProgress?.call('Сохранение данных…', 0.4);
     await _applyBootstrapPayload(payload);
     onProgress?.call('Загрузка фото…', 0.75);
-    await _photoCache?.downloadMissing(
+    final photoResult = await _photoCache?.downloadMissingWithReport(
       onProgress: (done, total) {
         final fraction =
             total > 0 ? 0.75 + 0.25 * (done / total) : 1.0;
         onProgress?.call('Загрузка фото ($done из $total)…', fraction);
       },
     );
+    if (photoResult != null && photoResult.hasFailures) {
+      _lastError =
+          'Не удалось загрузить фото: ${photoResult.failed} из ${photoResult.total}';
+    } else {
+      // Маркер завершённого bootstrap ставится только после загрузки фото,
+      // чтобы обрыв на этом этапе не считался успешным завершением.
+      await _db.markBootstrapCompleted();
+    }
     onProgress?.call('Готово', 1.0);
   }
 
@@ -146,7 +193,7 @@ class SyncService extends ChangeNotifier {
             for (final photo in ans.photos) photo.id,
     };
 
-    await _db.transaction(() async {
+    await _db.transactionWithDeferredDeletes(() async {
       await _db.clearReferenceData();
       await _db.upsertOrganizations(orgs);
       await _db.upsertEnterprises(enterprises);
@@ -179,7 +226,7 @@ class SyncService extends ChangeNotifier {
         }
       }
 
-      await _db.setBootstrapMeta(
+      await _db.setLastSyncMeta(
         syncVersion: (payload['sync_version'] ?? '').toString(),
         serverTime: payload['server_time']?.toString(),
       );
@@ -196,7 +243,15 @@ class SyncService extends ChangeNotifier {
         meta?.lastSyncAt?.toUtc().toIso8601String();
     final payload = await api.sync(since: since, inspectionId: inspectionId);
     await _applyDeltaPayload(payload);
-    await _photoCache?.downloadMissing();
+    final photoResult = await _photoCache?.downloadMissingWithReport(
+      onPhotoError: (_, error) {
+        if (_isNetworkFailure(error)) _networkFailureInRun = true;
+      },
+    );
+    if (photoResult != null && photoResult.hasFailures) {
+      _lastError =
+          'Не удалось скачать фото: ${photoResult.failed} из ${photoResult.total}';
+    }
   }
 
   Future<void> _applyDeltaPayload(Map<String, dynamic> payload) async {
@@ -226,7 +281,7 @@ class SyncService extends ChangeNotifier {
         ? Map<String, dynamic>.from(payload['deleted'] as Map)
         : const <String, dynamic>{};
 
-    await _db.transaction(() async {
+    await _db.transactionWithDeferredDeletes(() async {
       if (orgs.isNotEmpty) await _db.upsertOrganizations(orgs);
       if (enterprises.isNotEmpty) await _db.upsertEnterprises(enterprises);
       if (departments.isNotEmpty) await _db.upsertDepartments(departments);
@@ -320,7 +375,7 @@ class SyncService extends ChangeNotifier {
   /// связи ([onConnectivityRestored]) с актуальными локальными данными.
   Future<SyncResult> requestSync() async {
     await _db.enqueueSyncRequest();
-    if (_connectivity?.online == false) {
+    if (_connectivity?.online == false || _circuitOpenNow()) {
       return const SyncResult();
     }
     // Явное действие пользователя: снимаем накопленный backoff и пробуем
@@ -329,13 +384,23 @@ class SyncService extends ChangeNotifier {
     return runOnce();
   }
 
-  /// Вызывается при появлении связи и при запуске приложения: выполняет
-  /// отложенную синхронизацию, только если пользователь её запрашивал.
+  /// Вызывается при появлении связи/сервера и при запуске приложения:
+  /// выполняет отложенную синхронизацию при наличии запроса или pending-работы.
   Future<void> onConnectivityRestored() async {
     if (_connectivity?.online == false) return;
-    if (!await _db.hasPendingSyncRequest()) return;
+    resetCircuitBreaker();
+    if (!await _hasPendingOrUnsyncedWork()) return;
     await _db.resetQueueForRetry();
     await runOnce();
+  }
+
+  Future<bool> _hasPendingOrUnsyncedWork() async {
+    if (await _db.hasPendingSyncRequest()) return true;
+    if (await _db.hasPendingWork()) return true;
+    if ((await _db.dirtyAnswers()).isNotEmpty) return true;
+    if ((await _db.unsyncedPhotos()).isNotEmpty) return true;
+    final inspections = await _db.allInspections();
+    return inspections.any((i) => i.syncState == 'local');
   }
 
   /// Поставить в очередь смену статуса инспекции (start/complete), чтобы она
@@ -356,6 +421,7 @@ class SyncService extends ChangeNotifier {
     if (_running) return const SyncResult();
     _running = true;
     _lastError = null;
+    _networkFailureInRun = false;
     var pushed = 0;
     var failed = 0;
     var uploaded = 0;
@@ -368,6 +434,7 @@ class SyncService extends ChangeNotifier {
       // Порядок: создание инспекции → start → ответы → фото → complete.
       // Маркер sync_request обрабатывается отдельно в конце.
       final ordered = [
+        ...queue.where((q) => q.entityType == 'contractor'),
         ...queue.where((q) =>
             q.entityType == 'inspection' && q.operation == 'create'),
         ...queue.where((q) =>
@@ -380,6 +447,7 @@ class SyncService extends ChangeNotifier {
             q.entityType != 'answer' &&
             q.entityType != 'photo' &&
             q.entityType != 'inspection' &&
+            q.entityType != 'contractor' &&
             q.entityType != 'sync_request'),
       ];
       for (final item in ordered) {
@@ -396,6 +464,10 @@ class SyncService extends ChangeNotifier {
           final r = await _processInspection(item);
           actions += r.$1;
           failed += r.$2;
+        } else if (item.entityType == 'contractor') {
+          final r = await _processContractor(item);
+          actions += r.$1;
+          failed += r.$2;
         } else {
           await _db.markQueueDone(item.id);
         }
@@ -408,7 +480,14 @@ class SyncService extends ChangeNotifier {
         } catch (e) {
           pullFailed = true;
           _lastError = e.toString();
+          if (_isNetworkFailure(e)) _networkFailureInRun = true;
         }
+      }
+
+      if (_networkFailureInRun) {
+        _openCircuitBreaker();
+      } else {
+        resetCircuitBreaker();
       }
 
       // Маркер завершён, когда не осталось отложенных операций и pull
@@ -459,6 +538,81 @@ class SyncService extends ChangeNotifier {
           );
         }
       }
+    }
+  }
+
+  Future<(int processed, int failed)> _processContractor(
+      SyncQueueData item) async {
+    if (item.operation != 'create') {
+      await _db.markQueueDone(item.id);
+      return (1, 0);
+    }
+    final localId = item.entityId;
+    Map<String, dynamic> data = {};
+    try {
+      final decoded = jsonDecode(item.payloadJson);
+      if (decoded is Map) {
+        data = Map<String, dynamic>.from(decoded);
+      }
+    } catch (_) {
+      // Повреждённый payload обработаем как ошибку ниже.
+    }
+    final name = (data['name'] ?? '').toString().trim();
+    if (name.isEmpty) {
+      _lastError = 'Не указано название подрядной организации';
+      await _retryOrFail(
+        item,
+        StateError('Укажите название подрядной организации'),
+      );
+      return (0, 1);
+    }
+    final organizations = _organizations;
+    if (organizations == null) {
+      _lastError = 'Сервис справочников не настроен';
+      await _retryOrFail(item, StateError(_lastError!));
+      return (0, 1);
+    }
+    try {
+      ContractorOrganization? server;
+      try {
+        server = await organizations.createContractorOnServer(
+          name: name,
+          address: data['address']?.toString(),
+          inn: data['inn']?.toString(),
+          responsiblePerson: data['responsible_person']?.toString(),
+          phone: data['phone']?.toString(),
+          email: data['email']?.toString(),
+        );
+      } on ApiException catch (e) {
+        if (e.statusCode == 409) {
+          // Такая организация уже есть на сервере — связываем по названию.
+          final list = await organizations.getContractors(
+            forceRefresh: true,
+            allowNetwork: true,
+          );
+          final lower = name.toLowerCase();
+          for (final c in list) {
+            if (c.name.trim().toLowerCase() == lower) {
+              server = c;
+              break;
+            }
+          }
+          if (server == null) rethrow;
+        } else {
+          rethrow;
+        }
+      }
+      await _db.remapContractorId(localId: localId, contractor: server);
+      await _db.markQueueDone(item.id);
+      return (1, 0);
+    } on ApiException catch (e) {
+      _lastError = e.message;
+      await _retryOrFail(item, e);
+      return (0, 1);
+    } catch (e) {
+      _lastError = e.toString();
+      await _retryOrFail(item, e);
+      return (0, 1);
     }
   }
 
@@ -725,11 +879,20 @@ class SyncService extends ChangeNotifier {
         workPermits = const [];
       }
 
+      var contractorOrganizationId = local.contractorOrganizationId;
+      if (contractorOrganizationId != null &&
+          contractorOrganizationId.isNotEmpty) {
+        final mappedContractor =
+            await _db.lookupServerId(contractorOrganizationId);
+        if (mappedContractor != null && mappedContractor.isNotEmpty) {
+          contractorOrganizationId = mappedContractor;
+        }
+      }
       final serverInspection = await _inspections.createInspectionOnServer(
         clientUuid: localInspectionId,
         enterpriseId: local.enterpriseId,
         departmentId: local.departmentId,
-        contractorOrganizationId: local.contractorOrganizationId,
+        contractorOrganizationId: contractorOrganizationId,
         workPermits: workPermits,
         checklistTypes: types,
         clientChecklistIds: byType,
@@ -802,6 +965,9 @@ class SyncService extends ChangeNotifier {
   }
 
   Future<void> _retryOrFail(SyncQueueData item, Object error) async {
+    if (_isNetworkFailure(error)) {
+      _networkFailureInRun = true;
+    }
     final retryCount = item.retryCount + 1;
     final permanent = retryCount >= maxSyncRetries || _isPermanentError(error);
     final nextAttempt = DateTime.now().toUtc().add(syncBackoff(retryCount));

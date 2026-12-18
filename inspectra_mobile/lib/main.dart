@@ -8,6 +8,18 @@ import 'app.dart';
 import 'core/di/app_services.dart';
 import 'features/auth/auth_provider.dart';
 
+const Duration _serverProbeRetryInterval = Duration(seconds: 30);
+
+Future<void> _probeAndSync(
+  AppServices services, {
+  required bool forceFullScan,
+}) async {
+  final url = await services.serverProbe.probe(forceFullScan: forceFullScan);
+  if (url != null) {
+    await services.syncService.onConnectivityRestored();
+  }
+}
+
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
@@ -30,21 +42,36 @@ void main() {
     ),
   );
 
-  // Синхронизация выполняется только по явному действию пользователя
-  // (кнопки создания/начала/завершения инспекции). Здесь — только повтор
-  // отложенного запроса, если связь появилась после его нажатия.
+  // При изменении транспортной сети заново определяем живой сервер и только
+  // затем запускаем отложенную синхронизацию. Изменения доступности сервера
+  // (serverReachable) здесь игнорируются, чтобы не зациклить прозвон.
+  var lastTransportOnline = connectivity.transportOnline;
   connectivity.addListener(() {
-    if (connectivity.online) {
-      services.syncService.onConnectivityRestored();
+    final transportOnline = connectivity.transportOnline;
+    if (transportOnline == lastTransportOnline) return;
+    lastTransportOnline = transportOnline;
+    if (transportOnline) {
+      unawaited(_probeAndSync(services, forceFullScan: true));
+    } else {
+      services.serverProbe.markUnreachable();
     }
   });
   connectivity.start();
 
   // Восстанавливаем сохранённую сессию после старта UI.
-  // Параллельно автоопределяем сервер: пробуем адреса из фиксированного списка
-  // и выбираем первый живой. Если ни один не отвечает — остаёмся офлайн.
+  // Параллельно автоопределяем сервер: сначала проверяем сохранённый рабочий
+  // адрес, затем адреса из фиксированного списка. Если ни один не отвечает —
+  // остаёмся офлайн с локальными данными.
   unawaited(services.serverProbe.probe());
-  authProvider.bootstrap().then((_) {
-    services.syncService.onConnectivityRestored();
+  unawaited(authProvider.bootstrap().then((_) async {
+    if (!connectivity.transportOnline) return;
+    await _probeAndSync(services, forceFullScan: false);
+  }));
+
+  // Периодически пробуем найти сервер, если транспорт есть, но сервер
+  // недоступен (например, Wi-Fi не пропадал, а backend поднялся позже).
+  Timer.periodic(_serverProbeRetryInterval, (_) {
+    if (!connectivity.transportOnline || connectivity.serverReachable) return;
+    unawaited(_probeAndSync(services, forceFullScan: true));
   });
 }

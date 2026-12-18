@@ -30,6 +30,7 @@ class _FakeInspectionsRepository extends InspectionsRepository {
   final List<List<Map<String, dynamic>>> savedPayloads = [];
   final List<String> deletedItems = [];
   int serverCounter = 0;
+  int saveAttempts = 0;
   bool failNetwork = false;
   Map<String, dynamic>? conflictDetails;
 
@@ -38,6 +39,7 @@ class _FakeInspectionsRepository extends InspectionsRepository {
     String inspectionChecklistId,
     List<Map<String, dynamic>> answers,
   ) async {
+    saveAttempts++;
     if (failNetwork) {
       throw ApiException('Нет соединения с сервером', isNetworkError: true);
     }
@@ -320,5 +322,35 @@ void main() {
     final photos = await db.photosOfAnswer('cl:item-1');
     expect(photos.single.uploaded, isTrue);
     expect(photos.single.serverPhotoId, 'photo-1');
+  });
+
+  test('circuit breaker: после сетевой ошибки requestSync не ходит в сеть',
+      () async {
+    await saveAndQueue('item-1', 'pass');
+    repo.failNetwork = true;
+    await sync.runOnce();
+
+    expect(sync.circuitOpen, isTrue);
+    final attemptsAfterFailure = repo.saveAttempts;
+    final result = await sync.requestSync();
+
+    expect(result.hasWork, isFalse);
+    expect(repo.saveAttempts, attemptsAfterFailure);
+    expect(await db.hasPendingSyncRequest(), isTrue);
+  });
+
+  test('onConnectivityRestored запускает очередь без маркера sync_request',
+      () async {
+    await saveAndQueue('item-1', 'pass');
+    repo.failNetwork = true;
+    await sync.runOnce();
+    expect(sync.circuitOpen, isTrue);
+
+    repo.failNetwork = false;
+    await sync.onConnectivityRestored();
+
+    expect(sync.circuitOpen, isFalse);
+    expect(repo.savedPayloads, hasLength(1));
+    expect(await db.dirtyAnswers(), isEmpty);
   });
 }

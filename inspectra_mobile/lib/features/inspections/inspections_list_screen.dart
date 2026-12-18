@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -39,7 +41,16 @@ class _InspectionsListScreenState extends State<InspectionsListScreen>
   @override
   void onScreenShown() {
     _load();
-    _syncAndReload();
+    _triggerSync();
+  }
+
+  void _triggerSync() {
+    unawaited(
+      AppServices.instance.syncService.requestSync().then<void>(
+            (_) {},
+            onError: (_) {},
+          ),
+    );
   }
 
   Future<void> _load() async {
@@ -66,11 +77,7 @@ class _InspectionsListScreenState extends State<InspectionsListScreen>
   /// Явное обновление (pull-to-refresh): синхронизация с сервером и
   /// перечитывание локальной БД.
   Future<void> _syncAndReload() async {
-    try {
-      await AppServices.instance.syncService.requestSync();
-    } catch (_) {
-      // Нет сети/ошибка — показываем локальные данные.
-    }
+    _triggerSync();
     if (!mounted) return;
     await _load();
   }

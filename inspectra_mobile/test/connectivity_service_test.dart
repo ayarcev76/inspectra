@@ -1,0 +1,30 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:inspectra_mobile/core/network/connectivity_service.dart';
+
+void main() {
+  test('эффективный онлайн требует транспорт и доступный сервер', () {
+    final connectivity = ConnectivityService();
+    addTearDown(connectivity.dispose);
+
+    expect(connectivity.transportOnline, isFalse);
+    expect(connectivity.serverReachable, isFalse);
+    expect(connectivity.online, isFalse);
+    expect(connectivity.offline, isTrue);
+
+    connectivity.setTransportOnlineForTests(true);
+    // Транспорт есть, но сервер ещё не подтверждён.
+    expect(connectivity.online, isFalse);
+
+    connectivity.markServerReachable();
+    expect(connectivity.online, isTrue);
+    expect(connectivity.offline, isFalse);
+
+    connectivity.markServerUnreachable();
+    expect(connectivity.online, isFalse);
+
+    connectivity.markServerReachable();
+    connectivity.setTransportOnlineForTests(false);
+    expect(connectivity.online, isFalse);
+    expect(connectivity.serverReachable, isFalse);
+  });
+}

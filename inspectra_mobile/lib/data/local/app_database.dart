@@ -184,7 +184,47 @@ class AppDatabase extends _$AppDatabase {
     if (currentUserId == userId) currentUserId = '';
   }
 
+  int _deferredDeleteDepth = 0;
+  final List<String> _deferredFileDeletes = [];
+
+  /// Выполнить транзакцию, отложив физическое удаление файлов фото до её
+  /// успешной фиксации. При откате записи в БД восстанавливаются, а файлы
+  /// остаются на диске.
+  Future<T> transactionWithDeferredDeletes<T>(
+    Future<T> Function() action,
+  ) async {
+    _deferredDeleteDepth++;
+    try {
+      final result = await transaction(action);
+      _deferredDeleteDepth--;
+      if (_deferredDeleteDepth == 0) {
+        final paths = List<String>.of(_deferredFileDeletes);
+        _deferredFileDeletes.clear();
+        for (final path in paths) {
+          _deleteFileNow(path);
+        }
+      }
+      return result;
+    } catch (_) {
+      _deferredDeleteDepth--;
+      if (_deferredDeleteDepth <= 0) {
+        _deferredDeleteDepth = 0;
+        _deferredFileDeletes.clear();
+      }
+      rethrow;
+    }
+  }
+
   void _deleteFile(String path) {
+    if (path.isEmpty) return;
+    if (_deferredDeleteDepth > 0) {
+      _deferredFileDeletes.add(path);
+      return;
+    }
+    _deleteFileNow(path);
+  }
+
+  void _deleteFileNow(String path) {
     if (path.isEmpty) return;
     try {
       final file = File(path);
@@ -1193,6 +1233,18 @@ class AppDatabase extends _$AppDatabase {
     }
   }
 
+  /// Локально скрыть серверное фото до подтверждения удаления на сервере.
+  ///
+  /// Файл и запись сохраняются до успешной синхронизации — если удаление не
+  /// дойдёт до сервера, локальный кэш не будет потерян.
+  Future<void> markCachedPhotoDeleted(String serverPhotoId) async {
+    await (update(cachedPhotos)
+          ..where((t) =>
+              t.serverPhotoId.equals(serverPhotoId) &
+              t.userId.equals(currentUserId)))
+        .write(const CachedPhotosCompanion(isDeleted: Value(true)));
+  }
+
   // ── Применение серверного состояния инспекции ──────────────────────
 
   /// Применить инспекцию с сервера: обновить чек-листы, ответы (не затирая
@@ -1408,6 +1460,47 @@ class AppDatabase extends _$AppDatabase {
     return row?.serverId;
   }
 
+  /// Переназначить локальный ID подрядной организации на серверный.
+  Future<void> remapContractorId({
+    required String localId,
+    required ContractorOrganization contractor,
+  }) async {
+    await saveLocalIdMapping(
+      localId: localId,
+      entityType: 'contractor',
+      serverId: contractor.id,
+    );
+    await (update(cachedInspections)
+          ..where((t) =>
+              t.userId.equals(currentUserId) &
+              t.contractorOrganizationId.equals(localId)))
+        .write(CachedInspectionsCompanion(
+      contractorOrganizationId: Value(contractor.id),
+    ));
+    final queueItems = await (select(syncQueue)
+          ..where((t) =>
+              t.userId.equals(currentUserId) &
+              t.entityType.equals('inspection')))
+        .get();
+    for (final item in queueItems) {
+      if (item.payloadJson.contains(localId)) {
+        await (update(syncQueue)..where((t) => t.id.equals(item.id))).write(
+          SyncQueueCompanion(
+            payloadJson: Value(
+              item.payloadJson.replaceAll(localId, contractor.id),
+            ),
+          ),
+        );
+      }
+    }
+    if (localId != contractor.id) {
+      await (delete(cachedContractors)
+            ..where((t) => t.id.equals(localId)))
+          .go();
+    }
+    await upsertContractors([contractor]);
+  }
+
   /// Переназначить локальные временные ID инспекции/чек-листов на серверные.
   Future<void> remapInspectionIds({
     required String oldInspectionId,
@@ -1539,6 +1632,8 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
+  /// Сохранить версию синхронизации, не отмечая bootstrap завершённым:
+  /// маркер выставляется только после полной загрузки данных и фото.
   Future<void> setLastSyncMeta({
     required String syncVersion,
     String? serverTime,
@@ -1551,8 +1646,24 @@ class AppDatabase extends _$AppDatabase {
         lastSyncAt: Value(now),
         lastServerVersion: Value(syncVersion),
         serverTime: Value(serverTime),
-        bootstrapCompletedAt:
-            Value(existing?.bootstrapCompletedAt ?? now),
+        bootstrapCompletedAt: Value(existing?.bootstrapCompletedAt),
+      ),
+      mode: InsertMode.insertOrReplace,
+    );
+  }
+
+  /// Отметить первичную загрузку (bootstrap) завершённой после того, как
+  /// данные сохранены и фото скачаны.
+  Future<void> markBootstrapCompleted() async {
+    final existing = await getSyncMeta();
+    final now = DateTime.now();
+    await into(syncMeta).insert(
+      SyncMetaCompanion.insert(
+        userId: currentUserId,
+        lastSyncAt: Value(existing?.lastSyncAt ?? now),
+        lastServerVersion: Value(existing?.lastServerVersion),
+        serverTime: Value(existing?.serverTime),
+        bootstrapCompletedAt: Value(existing?.bootstrapCompletedAt ?? now),
       ),
       mode: InsertMode.insertOrReplace,
     );
@@ -1561,6 +1672,31 @@ class AppDatabase extends _$AppDatabase {
   Future<bool> isBootstrapped() async {
     final meta = await getSyncMeta();
     return meta?.bootstrapCompletedAt != null;
+  }
+
+  /// Есть ли у текущего пользователя локальные данные, с которыми можно
+  /// работать офлайн, даже если маркер завершённого bootstrap отсутствует.
+  Future<bool> hasLocalData() async {
+    final template = await (select(cachedTemplates)
+          ..where((t) => t.userId.equals(currentUserId))
+          ..limit(1))
+        .getSingleOrNull();
+    if (template != null) return true;
+
+    final inspection = await (select(cachedInspections)
+          ..where((t) =>
+              t.userId.equals(currentUserId) & t.isDeleted.equals(false))
+          ..limit(1))
+        .getSingleOrNull();
+    if (inspection != null) return true;
+
+    final enterprise = await (select(cachedEnterprises)..limit(1))
+        .getSingleOrNull();
+    if (enterprise != null) return true;
+
+    final checklistType = await (select(cachedChecklistTypes)..limit(1))
+        .getSingleOrNull();
+    return checklistType != null;
   }
 
   // ── Очередь синхронизации ──────────────────────────────────────────
@@ -1612,6 +1748,13 @@ class AppDatabase extends _$AppDatabase {
         operation: 'upsert',
       );
 
+  Future<int> enqueueInspectionCreate(String inspectionId) => enqueueReplace(
+        entityType: 'inspection',
+        entityId: '$inspectionId:create',
+        operation: 'create',
+        payloadJson: jsonEncode({'inspection_id': inspectionId}),
+      );
+
   Future<int> enqueueAnswerDelete({
     required String localId,
     required String checklistId,
@@ -1638,6 +1781,17 @@ class AppDatabase extends _$AppDatabase {
         entityId: serverPhotoId,
         operation: 'delete',
         payloadJson: jsonEncode({'server_photo_id': serverPhotoId}),
+      );
+
+  Future<int> enqueueContractorCreate({
+    required String localId,
+    required String payloadJson,
+  }) =>
+      enqueueReplace(
+        entityType: 'contractor',
+        entityId: localId,
+        operation: 'create',
+        payloadJson: payloadJson,
       );
 
   /// Отметить, что пользователь запросил синхронизацию (кнопки создания,

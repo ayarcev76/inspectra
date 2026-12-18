@@ -19,10 +19,21 @@ class AppConfig {
 
   /// Действующий базовый URL в текущий момент.
   ///
-  /// Устанавливается автоопределением из [allowedServerUrls]. Слушатели
-  /// (например, `ApiClient`) обновляют `Dio.options.baseUrl` при изменении.
+  /// Устанавливается автоопределением из [allowedServerUrls] (с приоритетом
+  /// сохранённого последнего рабочего адреса). Слушатели (например, `ApiClient`)
+  /// обновляют `Dio.options.baseUrl` при изменении.
   static final ValueNotifier<String> baseUrl =
       ValueNotifier<String>(allowedServerUrls.first);
+
+  /// Таймаут проверки одного адреса при прозвоне сервера.
+  static const Duration probeTimeout = Duration(seconds: 2);
+
+  /// Ключ хранилища последнего успешного base URL.
+  static const String savedServerUrlKey = 'inspectra_server_base_url';
+
+  /// Допускается ли подключение к указанному адресу.
+  static bool isAllowedServerUrl(String url) =>
+      allowedServerUrls.contains(url);
 
   /// Корень сервера без префикса `/api/v1` — для построения прямых ссылок.
   static String get serverOrigin {

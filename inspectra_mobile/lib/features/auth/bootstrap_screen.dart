@@ -95,6 +95,16 @@ class BootstrapScreen extends StatelessWidget {
                           : const Icon(Icons.refresh),
                       label: const Text('Повторить'),
                     ),
+                    if (auth.canContinueOffline) ...[
+                      const SizedBox(height: 12),
+                      OutlinedButton.icon(
+                        onPressed: auth.bootstrapping
+                            ? null
+                            : () => auth.continueOffline(),
+                        icon: const Icon(Icons.cloud_off_outlined),
+                        label: const Text('Продолжить офлайн'),
+                      ),
+                    ],
                     const SizedBox(height: 12),
                     TextButton(
                       onPressed: auth.bootstrapping ? null : () => auth.logout(),
