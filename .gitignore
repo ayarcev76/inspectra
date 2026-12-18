@@ -96,3 +96,11 @@ inspectra_mobile/**/*.apk
 
 # Local backups
 backups/
+
+# Local tooling state and build/debug artifacts
+.gigatool/
+.multitool/
+frontend-web/dist/
+inspectra_mobile/devtools_options.yaml
+mobile-*.png
+inspect_mobile_db.py
