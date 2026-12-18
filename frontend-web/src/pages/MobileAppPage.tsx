@@ -21,7 +21,7 @@ import CloudSyncIcon from '@mui/icons-material/CloudSync';
 import InfoIcon from '@mui/icons-material/Info';
 import QRCode from 'qrcode';
 
-const APK_DOWNLOAD_URL = 'https://github.com/ayarcev76/inspectra/releases/download/v3.0.4/inspectra-mobile.apk';
+const APK_DOWNLOAD_URL = 'https://github.com/ayarcev76/inspectra/releases/download/v3.0.5/inspectra-mobile.apk';
 
 // Feature row component
 function FeatureRow({ icon, title, desc }: { icon: React.ReactNode; title: string; desc: string }) {
@@ -152,7 +152,7 @@ export default function MobileAppPage() {
                       boxShadow: '0 4px 12px rgba(16,185,129,0.3)',
                     }}
                   >
-                    Загрузить APK (v3.0.4)
+                    Загрузить APK (v3.0.5)
                   </Button>
                 </>
               ) : (
