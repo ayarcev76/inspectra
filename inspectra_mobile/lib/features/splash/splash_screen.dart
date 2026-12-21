@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../widgets/brand_shield.dart';
+import '../../widgets/server_status_indicator.dart';
 
 /// Фирменная стартовая заставка: логотип появляется и плавно «устанавливается»,
 /// пока загружаются и восстанавливаются данные приложения.
@@ -54,62 +55,75 @@ class _SplashScreenState extends State<SplashScreen>
     final dark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
       backgroundColor: dark ? const Color(0xFF0F172A) : Colors.white,
-      body: AnimatedBuilder(
-        animation: _controller,
-        builder: (context, _) {
-          // Пульсация после приземления (для живости до конца загрузки).
-          final idle = (1 - (_controller.value - 0.8).clamp(0.0, 0.2) / 0.2);
-          final pulse = 1.0 + 0.03 * (1 - idle);
-          return Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Opacity(
-                  opacity: _fadeIn.value,
-                  child: Transform.scale(
-                    scale: _logoScale.value * pulse,
-                    child: const BrandShield(size: 84),
-                  ),
-                ),
-                const SizedBox(height: 22),
-                Opacity(
-                  opacity: _textSlide.value.clamp(0.0, 1.0),
-                  child: Transform.translate(
-                    offset: Offset(0, 24 * (1 - _textSlide.value)),
-                    child: Column(
-                      children: [
-                        Text(
-                          'Инспектра',
-                          style: TextStyle(
-                            fontSize: 24,
-                            fontWeight: FontWeight.w800,
-                            color:
-                                dark ? Colors.white : const Color(0xFF0F172A),
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Система инспекций производственной безопасности',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: dark ? Colors.white70 : const Color(0xFF64748B),
-                          ),
-                        ),
-                        const SizedBox(height: 30),
-                        const SizedBox(
-                          width: 26,
-                          height: 26,
-                          child: CircularProgressIndicator(strokeWidth: 3),
-                        ),
-                      ],
+      body: Stack(
+        children: [
+          AnimatedBuilder(
+            animation: _controller,
+            builder: (context, _) {
+              // Пульсация после приземления (для живости до конца загрузки).
+              final idle =
+                  (1 - (_controller.value - 0.8).clamp(0.0, 0.2) / 0.2);
+              final pulse = 1.0 + 0.03 * (1 - idle);
+              return Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Opacity(
+                      opacity: _fadeIn.value,
+                      child: Transform.scale(
+                        scale: _logoScale.value * pulse,
+                        child: const BrandShield(size: 84),
+                      ),
                     ),
-                  ),
+                    const SizedBox(height: 22),
+                    Opacity(
+                      opacity: _textSlide.value.clamp(0.0, 1.0),
+                      child: Transform.translate(
+                        offset: Offset(0, 24 * (1 - _textSlide.value)),
+                        child: Column(
+                          children: [
+                            Text(
+                              'Инспектра',
+                              style: TextStyle(
+                                fontSize: 24,
+                                fontWeight: FontWeight.w800,
+                                color: dark
+                                    ? Colors.white
+                                    : const Color(0xFF0F172A),
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Система инспекций производственной безопасности',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: dark
+                                    ? Colors.white70
+                                    : const Color(0xFF64748B),
+                              ),
+                            ),
+                            const SizedBox(height: 30),
+                            const SizedBox(
+                              width: 26,
+                              height: 26,
+                              child: CircularProgressIndicator(strokeWidth: 3),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-          );
-        },
+              );
+            },
+          ),
+          const Positioned(
+            top: 12,
+            right: 16,
+            child: SafeArea(child: ServerStatusIndicator()),
+          ),
+        ],
       ),
     );
   }

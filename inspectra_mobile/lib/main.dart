@@ -63,21 +63,29 @@ void main() {
   // адрес, затем адреса из фиксированного списка. Если ни один не отвечает —
   // остаёмся офлайн с локальными данными.
   unawaited(services.serverProbe.probe());
-  unawaited(authProvider.bootstrap().then((_) async {
-    if (!connectivity.transportOnline) return;
-    await _probeAndSync(services, forceFullScan: false);
-  }));
+  unawaited(
+    authProvider.bootstrap().then((_) async {
+      if (!connectivity.transportOnline) return;
+      await _probeAndSync(services, forceFullScan: false);
+    }),
+  );
 
-  // Периодически пробуем найти сервер, если транспорт есть, но сервер
-  // недоступен (например, Wi-Fi не пропадал, а backend поднялся позже).
-  // Если сервер доступен, но остались несинхронизированные данные — запускаем
-  // автоматическую синхронизацию (в том числе для статуса «Ожидает синхронизации»).
+  // Периодически проверяем доступность сервера (индикатор-лампочка) и, если
+  // сервер недоступен, ищем его заново. Если сервер доступен, но остались
+  // несинхронизированные данные — запускаем автоматическую синхронизацию.
   Timer.periodic(_serverProbeRetryInterval, (_) {
     if (!connectivity.transportOnline) return;
-    if (!connectivity.serverReachable) {
-      unawaited(_probeAndSync(services, forceFullScan: true));
-      return;
-    }
-    unawaited(services.syncService.autoSyncIfPending());
+    unawaited(_periodicServerCheck(services));
   });
+}
+
+Future<void> _periodicServerCheck(AppServices services) async {
+  final connectivity = services.connectivity;
+  if (!connectivity.serverReachable) {
+    await _probeAndSync(services, forceFullScan: true);
+    return;
+  }
+  final url = await services.serverProbe.probe(forceFullScan: true);
+  if (url == null) return;
+  await services.syncService.autoSyncIfPending();
 }

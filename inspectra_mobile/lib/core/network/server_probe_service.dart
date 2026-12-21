@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -8,33 +10,48 @@ import 'connectivity_service.dart';
 
 /// Автоопределение доступного сервера.
 ///
-/// Приложение может подключаться только к адресам из фиксированного списка
-/// [AppConfig.allowedServerUrls]. Последний успешный адрес сохраняется в
-/// защищённом хранилище и проверяется первым. Параллельные вызовы [probe]
-/// объединяются; полный перебор адресов выполняется при старте, потере сервера
-/// и восстановлении связи ([forceFullScan]).
+/// Сначала проверяются сохранённый рабочий адрес и адреса из фиксированного
+/// списка [AppConfig.allowedServerUrls]. Если ни один не отвечает, а устройство
+/// находится в локальной сети (Wi‑Fi/ethernet/VPN), сканируется подсеть
+/// устройства `/24` по шаблону `http://<ip>:8000/health`. Найденный рабочий
+/// адрес сохраняется в защищённом хранилище и проверяется первым при следующем
+/// запуске. Если сервер не найден ни одним способом — приложение работает
+/// офлайн.
 class ServerProbeService {
   ServerProbeService({
     Dio? dio,
     FlutterSecureStorage? storage,
     Duration? timeout,
     ConnectivityService? connectivity,
-  })  : _storage = storage ?? const FlutterSecureStorage(),
-        _timeout = timeout ?? AppConfig.probeTimeout,
-        _connectivity = connectivity,
-        _dio = dio ??
-            Dio(
-              BaseOptions(
-                connectTimeout: timeout ?? AppConfig.probeTimeout,
-                receiveTimeout: timeout ?? AppConfig.probeTimeout,
-                sendTimeout: timeout ?? AppConfig.probeTimeout,
-              ),
-            );
+    List<String>? knownUrls,
+    Duration? scanTimeout,
+    int scanConcurrency = AppConfig.scanConcurrency,
+    Future<List<String>> Function()? subnetHostsProvider,
+  }) : _storage = storage ?? const FlutterSecureStorage(),
+       _timeout = timeout ?? AppConfig.probeTimeout,
+       _connectivity = connectivity,
+       _knownUrls = knownUrls ?? AppConfig.allowedServerUrls,
+       _scanTimeout = scanTimeout ?? AppConfig.scanTimeout,
+       _scanConcurrency = scanConcurrency < 1 ? 1 : scanConcurrency,
+       _subnetHostsProvider = subnetHostsProvider ?? _defaultSubnetHosts,
+       _dio =
+           dio ??
+           Dio(
+             BaseOptions(
+               connectTimeout: timeout ?? AppConfig.probeTimeout,
+               receiveTimeout: timeout ?? AppConfig.probeTimeout,
+               sendTimeout: timeout ?? AppConfig.probeTimeout,
+             ),
+           );
 
   final Dio _dio;
   final FlutterSecureStorage _storage;
   final Duration _timeout;
   final ConnectivityService? _connectivity;
+  final List<String> _knownUrls;
+  final Duration _scanTimeout;
+  final int _scanConcurrency;
+  final Future<List<String>> Function() _subnetHostsProvider;
 
   Future<String?>? _inFlight;
   String? _reachableUrl;
@@ -53,7 +70,8 @@ class ServerProbeService {
   /// Проверяет доступность адресов и возвращает живой base URL.
   ///
   /// [forceFullScan] заново проверяет адреса, даже если сервер ранее уже был
-  /// подтверждён (используется при восстановлении связи).
+  /// подтверждён (используется при восстановлении связи и периодической
+  /// проверке доступности).
   Future<String?> probe({bool forceFullScan = false}) {
     final existing = _inFlight;
     if (existing != null) return existing;
@@ -89,15 +107,25 @@ class ServerProbeService {
       return known;
     }
 
+    Future<String?> accept(String url) async {
+      _reachableUrl = url;
+      AppConfig.baseUrl.value = url;
+      connectivity?.markServerReachable();
+      await _saveUrl(url);
+      return url;
+    }
+
     for (final url in _candidateUrls()) {
       if (await _isReachable(url)) {
-        _reachableUrl = url;
-        AppConfig.baseUrl.value = url;
-        connectivity?.markServerReachable();
-        await _saveUrl(url);
-        return url;
+        return accept(url);
       }
     }
+
+    final scanned = await _scanSubnet();
+    if (scanned != null) {
+      return accept(scanned);
+    }
+
     _reachableUrl = null;
     connectivity?.markServerUnreachable();
     return null;
@@ -113,7 +141,7 @@ class ServerProbeService {
         !candidates.contains(preferred)) {
       candidates.add(preferred);
     }
-    for (final url in AppConfig.allowedServerUrls) {
+    for (final url in _knownUrls) {
       if (!candidates.contains(url)) {
         candidates.add(url);
       }
@@ -138,10 +166,7 @@ class ServerProbeService {
   Future<void> _saveUrl(String url) async {
     _savedUrl = url;
     try {
-      await _storage.write(
-        key: AppConfig.savedServerUrlKey,
-        value: url,
-      );
+      await _storage.write(key: AppConfig.savedServerUrlKey, value: url);
     } catch (_) {
       // Ошибка сохранения не должна прерывать прозвон.
     }
@@ -149,27 +174,175 @@ class ServerProbeService {
 
   /// Пингует health-эндпоинт сервера по переданному base URL.
   Future<bool> _isReachable(String baseUrl) async {
+    final uri = Uri.tryParse(baseUrl);
+    if (uri == null || uri.host.isEmpty) return false;
+    return _isHealthyHost(
+      uri.host,
+      scheme: uri.scheme,
+      port: uri.hasPort ? uri.port : (uri.scheme == 'https' ? 443 : 80),
+      timeout: _timeout,
+    );
+  }
+
+  /// Проверяет health-эндпоинт конкретного хоста и убеждается, что ответ
+  /// принадлежит серверу Inspectra (`status == ok`).
+  Future<bool> _isHealthyHost(
+    String host, {
+    String scheme = 'http',
+    required int port,
+    required Duration timeout,
+  }) async {
     try {
-      final origin = _originOf(baseUrl);
       final response = await _dio
           .getUri(
-            Uri.parse('$origin/health'),
+            Uri(
+              scheme: scheme,
+              host: host,
+              port: port,
+              path: AppConfig.healthPath,
+            ),
             options: Options(
-              validateStatus: (s) => s != null && s >= 200 && s < 500,
-              receiveTimeout: _timeout,
-              sendTimeout: _timeout,
+              validateStatus: (s) => s == 200,
+              connectTimeout: timeout,
+              receiveTimeout: timeout,
+              sendTimeout: timeout,
             ),
           )
-          .timeout(_timeout);
-      return response.statusCode != null && response.statusCode! < 500;
+          .timeout(timeout);
+      return _isInspectraHealth(response.data);
     } catch (_) {
       return false;
     }
   }
 
-  String _originOf(String baseUrl) {
-    final uri = Uri.parse(baseUrl);
-    final port = uri.hasPort ? ':${uri.port}' : '';
-    return '${uri.scheme}://${uri.host}$port';
+  bool _isInspectraHealth(dynamic data) {
+    dynamic payload = data;
+    if (payload is String) {
+      try {
+        payload = jsonDecode(payload);
+      } catch (_) {
+        return false;
+      }
+    }
+    return payload is Map && payload['status'] == 'ok';
+  }
+
+  /// Сканирует подсеть устройства `/24` в поисках готового сервера.
+  ///
+  /// Возвращает найденный base URL или null. Прогресс транслируется в
+  /// [ConnectivityService] для отображения «Ищу сервер…».
+  Future<String?> _scanSubnet() async {
+    final connectivity = _connectivity;
+    if (connectivity == null || !connectivity.canScanSubnet) return null;
+
+    List<String> hosts;
+    try {
+      hosts = await _subnetHostsProvider();
+    } catch (_) {
+      return null;
+    }
+    if (hosts.isEmpty) return null;
+
+    connectivity.startServerScan(hosts.length);
+    var cancelled = false;
+    String? found;
+    var checked = 0;
+    var next = 0;
+
+    Future<void> worker() async {
+      while (!cancelled) {
+        final index = next;
+        if (index >= hosts.length) return;
+        next++;
+        final host = hosts[index];
+        final ok = await _isHealthyHost(
+          host,
+          scheme: 'http',
+          port: AppConfig.serverPort,
+          timeout: _scanTimeout,
+        );
+        checked++;
+        connectivity.updateServerScan(checked, hosts.length);
+        if (ok && !cancelled) {
+          cancelled = true;
+          found = 'http://$host:${AppConfig.serverPort}${AppConfig.apiPrefix}';
+        }
+      }
+    }
+
+    try {
+      final workers = hosts.length < _scanConcurrency
+          ? hosts.length
+          : _scanConcurrency;
+      await Future.wait(List.generate(workers, (_) => worker()));
+    } finally {
+      connectivity.finishServerScan();
+    }
+    return found;
+  }
+
+  /// Определяет адреса для сканирования в подсети `/24` текущего устройства.
+  static Future<List<String>> _defaultSubnetHosts() async {
+    final interfaces = await NetworkInterface.list(
+      type: InternetAddressType.IPv4,
+      includeLoopback: false,
+    );
+    if (interfaces.isEmpty) return const [];
+
+    int priority(NetworkInterface iface) {
+      final name = iface.name.toLowerCase();
+      if (name.contains('rmnet') ||
+          name.contains('ccmni') ||
+          name.contains('wwan') ||
+          name.contains('pdp')) {
+        return -1;
+      }
+      if (name.contains('wlan') ||
+          name.contains('wifi') ||
+          name.contains('eth') ||
+          name.contains('en')) {
+        return 2;
+      }
+      return 1;
+    }
+
+    final sorted = interfaces.toList()
+      ..sort((a, b) => priority(b).compareTo(priority(a)));
+
+    InternetAddress? chosen;
+    for (final iface in sorted) {
+      if (priority(iface) < 0) continue;
+      for (final address in iface.addresses) {
+        if (_isPrivateIpv4(address.address)) {
+          chosen = address;
+          break;
+        }
+      }
+      if (chosen != null) break;
+    }
+    if (chosen == null) return const [];
+
+    final parts = chosen.address.split('.');
+    if (parts.length != 4) return const [];
+    final prefix = '${parts[0]}.${parts[1]}.${parts[2]}';
+    final own = parts[3];
+    final hosts = <String>[];
+    for (var i = 1; i <= 254; i++) {
+      if (i.toString() == own) continue;
+      hosts.add('$prefix.$i');
+    }
+    return hosts;
+  }
+
+  static bool _isPrivateIpv4(String ip) {
+    final parts = ip.split('.');
+    if (parts.length != 4) return false;
+    final a = int.tryParse(parts[0]);
+    final b = int.tryParse(parts[1]);
+    if (a == null || b == null) return false;
+    if (a == 10) return true;
+    if (a == 192 && b == 168) return true;
+    if (a == 172 && b >= 16 && b <= 31) return true;
+    return false;
   }
 }

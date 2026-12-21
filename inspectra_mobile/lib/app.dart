@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'features/auth/auth_provider.dart';
+import 'widgets/server_scan_banner.dart';
 
 /// Корневой виджет приложения.
 class InspectraApp extends StatefulWidget {
@@ -32,6 +33,17 @@ class _InspectraAppState extends State<InspectraApp> {
         GlobalCupertinoLocalizations.delegate,
       ],
       routerConfig: _router,
+      builder: (context, child) => Stack(
+        children: [
+          ?child,
+          const Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: ServerScanBanner(),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -29,12 +29,12 @@ class _FakeProbeAdapter implements HttpClientAdapter {
 }
 
 ResponseBody _healthResponse(int statusCode) => ResponseBody.fromString(
-      '{}',
-      statusCode,
-      headers: {
-        Headers.contentTypeHeader: [Headers.jsonContentType],
-      },
-    );
+  '{"status":"ok","database":"ok"}',
+  statusCode,
+  headers: {
+    Headers.contentTypeHeader: [Headers.jsonContentType],
+  },
+);
 
 Future<ResponseBody> _fail(RequestOptions options) async {
   throw DioException(
@@ -53,92 +53,131 @@ bool _matchesServer(RequestOptions options, String baseUrl) {
 
 void main() {
   const storage = FlutterSecureStorage();
+  const knownUrls = [
+    'http://10.0.2.2:8000/api/v1',
+    'http://10.0.0.2:8000/api/v1',
+  ];
 
   setUp(() async {
     FlutterSecureStorage.setMockInitialValues({});
     AppConfig.baseUrl.value = AppConfig.allowedServerUrls.first;
   });
 
-  test('выбирает первый живой сервер, сохраняет адрес и переиспользует его',
-      () async {
-    final adapter = _FakeProbeAdapter((options) async {
-      if (_matchesServer(options, AppConfig.allowedServerUrls[0])) {
-        return _healthResponse(503);
-      }
-      if (_matchesServer(options, AppConfig.allowedServerUrls[1])) {
+  test(
+    'выбирает первый живой сервер, сохраняет адрес и переиспользует его',
+    () async {
+      final adapter = _FakeProbeAdapter((options) async {
+        if (_matchesServer(options, knownUrls[0])) {
+          return _healthResponse(503);
+        }
+        if (_matchesServer(options, knownUrls[1])) {
+          return _healthResponse(200);
+        }
         return _healthResponse(200);
-      }
-      return _healthResponse(200);
-    });
-    final dio = Dio()..httpClientAdapter = adapter;
-    final probe = ServerProbeService(dio: dio, storage: storage);
+      });
+      final dio = Dio()..httpClientAdapter = adapter;
+      final probe = ServerProbeService(
+        dio: dio,
+        storage: storage,
+        knownUrls: knownUrls,
+      );
 
-    final result = await probe.probe();
+      final result = await probe.probe();
 
-    expect(result, AppConfig.allowedServerUrls[1]);
-    expect(AppConfig.baseUrl.value, AppConfig.allowedServerUrls[1]);
-    expect(adapter.requested, hasLength(2));
-    expect(adapter.requested.first, contains('/health'));
-    expect(
-      await storage.read(key: AppConfig.savedServerUrlKey),
-      AppConfig.allowedServerUrls[1],
-    );
+      expect(result, knownUrls[1]);
+      expect(AppConfig.baseUrl.value, knownUrls[1]);
+      expect(adapter.requested, hasLength(2));
+      expect(adapter.requested.first, contains('/health'));
+      expect(
+        await storage.read(key: AppConfig.savedServerUrlKey),
+        knownUrls[1],
+      );
 
-    // Сервер уже подтверждён живым — повторный сетевой прозвон не нужен.
-    expect(await probe.probe(), AppConfig.allowedServerUrls[1]);
-    expect(adapter.requested, hasLength(2));
-  });
+      // Сервер уже подтверждён живым — повторный сетевой прозвон не нужен.
+      expect(await probe.probe(), knownUrls[1]);
+      expect(adapter.requested, hasLength(2));
+    },
+  );
 
-  test('параллельные probe объединяются в один прозвон (single-flight)',
-      () async {
-    final completer = Completer<ResponseBody>();
-    final adapter = _FakeProbeAdapter((_) => completer.future);
-    final dio = Dio()..httpClientAdapter = adapter;
-    final probe = ServerProbeService(dio: dio, storage: storage);
+  test(
+    'сервер с ответом health без status=ok не считается доступным',
+    () async {
+      final adapter = _FakeProbeAdapter((options) async {
+        return ResponseBody.fromString(
+          '{"status":"degraded"}',
+          200,
+          headers: {
+            Headers.contentTypeHeader: [Headers.jsonContentType],
+          },
+        );
+      });
+      final dio = Dio()..httpClientAdapter = adapter;
+      final probe = ServerProbeService(
+        dio: dio,
+        storage: storage,
+        knownUrls: const ['http://10.0.2.2:8000/api/v1'],
+      );
 
-    final first = probe.probe();
-    final second = probe.probe();
-    expect(identical(first, second), isTrue);
+      expect(await probe.probe(), isNull);
+    },
+  );
 
-    completer.complete(_healthResponse(200));
-    expect(await first, AppConfig.allowedServerUrls.first);
-    expect(await second, AppConfig.allowedServerUrls.first);
-    expect(adapter.requested, hasLength(1));
-  });
+  test(
+    'параллельные probe объединяются в один прозвон (single-flight)',
+    () async {
+      final completer = Completer<ResponseBody>();
+      final adapter = _FakeProbeAdapter((_) => completer.future);
+      final dio = Dio()..httpClientAdapter = adapter;
+      final probe = ServerProbeService(
+        dio: dio,
+        storage: storage,
+        knownUrls: const ['http://10.0.2.2:8000/api/v1'],
+      );
 
-  test('сохранённый адрес проверяется первым, forceFullScan находит новый',
-      () async {
-    final saved = AppConfig.allowedServerUrls[2];
-    await storage.write(key: AppConfig.savedServerUrlKey, value: saved);
+      final first = probe.probe();
+      final second = probe.probe();
+      expect(identical(first, second), isTrue);
+
+      completer.complete(_healthResponse(200));
+      expect(await first, 'http://10.0.2.2:8000/api/v1');
+      expect(await second, 'http://10.0.2.2:8000/api/v1');
+      expect(adapter.requested, hasLength(1));
+    },
+  );
+
+  test(
+    'сохранённый адрес проверяется первым, forceFullScan находит новый',
+    () async {
+      const saved = 'http://192.168.1.50:8000/api/v1';
+      await storage.write(key: AppConfig.savedServerUrlKey, value: saved);
 
     var liveUrl = '';
     final adapter = _FakeProbeAdapter((options) async {
-      if (liveUrl.isNotEmpty && _matchesServer(options, liveUrl)) {
-        return _healthResponse(200);
-      }
-      return _fail(options);
-    });
-    final dio = Dio()..httpClientAdapter = adapter;
-    final probe = ServerProbeService(dio: dio, storage: storage);
+        if (liveUrl.isNotEmpty && _matchesServer(options, liveUrl)) {
+          return _healthResponse(200);
+        }
+        return _fail(options);
+      });
+      final dio = Dio()..httpClientAdapter = adapter;
+      final probe = ServerProbeService(
+        dio: dio,
+        storage: storage,
+        knownUrls: knownUrls,
+      );
 
-    expect(await probe.probe(), isNull);
-    expect(AppConfig.baseUrl.value, saved);
-    expect(adapter.requested, hasLength(3));
-    expect(
-      adapter.requested.first,
-      contains(Uri.parse(saved).host),
-    );
+      expect(await probe.probe(), isNull);
+      expect(AppConfig.baseUrl.value, saved);
+      expect(adapter.requested, hasLength(1 + knownUrls.length));
+      expect(adapter.requested.first, contains(Uri.parse(saved).host));
 
-    liveUrl = AppConfig.allowedServerUrls[1];
-    final result = await probe.probe(forceFullScan: true);
+      liveUrl = knownUrls[0];
+      final result = await probe.probe(forceFullScan: true);
 
-    expect(result, liveUrl);
-    expect(AppConfig.baseUrl.value, liveUrl);
-    expect(
-      await storage.read(key: AppConfig.savedServerUrlKey),
-      liveUrl,
-    );
-  });
+      expect(result, liveUrl);
+      expect(AppConfig.baseUrl.value, liveUrl);
+      expect(await storage.read(key: AppConfig.savedServerUrlKey), liveUrl);
+    },
+  );
 
   test('прозвон прекращается по короткому таймауту', () async {
     final pending = Completer<ResponseBody>();
@@ -147,6 +186,7 @@ void main() {
     final probe = ServerProbeService(
       dio: dio,
       storage: storage,
+      knownUrls: knownUrls,
       timeout: const Duration(milliseconds: 30),
     );
 
@@ -155,7 +195,7 @@ void main() {
     stopwatch.stop();
 
     expect(result, isNull);
-    expect(adapter.requested, hasLength(3));
+    expect(adapter.requested, hasLength(knownUrls.length));
     expect(stopwatch.elapsed, lessThan(const Duration(seconds: 1)));
   });
 
@@ -168,6 +208,7 @@ void main() {
       dio: dio,
       storage: storage,
       connectivity: connectivity,
+      knownUrls: const ['http://10.0.2.2:8000/api/v1'],
     );
 
     // Транспорт ещё не подтверждён — сетевой прозвон не выполняется.
@@ -184,4 +225,94 @@ void main() {
     expect(connectivity.online, isFalse);
     expect(connectivity.serverReachable, isFalse);
   });
+
+  test('сканирует подсеть /24, если известные адреса недоступны', () async {
+    final connectivity = ConnectivityService();
+    addTearDown(connectivity.dispose);
+    connectivity.setTransportOnlineForTests(true, localNetwork: true);
+
+    const foundUrl = 'http://192.168.1.42:8000/api/v1';
+    final adapter = _FakeProbeAdapter((options) async {
+      if (_matchesServer(options, foundUrl)) {
+        return _healthResponse(200);
+      }
+      return _fail(options);
+    });
+    final dio = Dio()..httpClientAdapter = adapter;
+    final hosts = [
+      for (var i = 1; i <= 254; i++)
+        if (i != 7) '192.168.1.$i',
+    ];
+    final probe = ServerProbeService(
+      dio: dio,
+      storage: storage,
+      connectivity: connectivity,
+      knownUrls: const ['http://10.0.2.2:8000/api/v1'],
+      scanTimeout: const Duration(milliseconds: 50),
+      scanConcurrency: 8,
+      subnetHostsProvider: () async => hosts,
+    );
+
+    final searchingStates = <bool>[];
+    connectivity.addListener(() => searchingStates.add(connectivity.searching));
+
+    final result = await probe.probe();
+
+    expect(result, foundUrl);
+    expect(AppConfig.baseUrl.value, foundUrl);
+    expect(connectivity.serverReachable, isTrue);
+    expect(connectivity.searching, isFalse);
+    expect(searchingStates, contains(true));
+    expect(await storage.read(key: AppConfig.savedServerUrlKey), foundUrl);
+  });
+
+  test('если сервер не найден даже сканированием — офлайн-режим', () async {
+    final connectivity = ConnectivityService();
+    addTearDown(connectivity.dispose);
+    connectivity.setTransportOnlineForTests(true, localNetwork: true);
+
+    final adapter = _FakeProbeAdapter(_fail);
+    final dio = Dio()..httpClientAdapter = adapter;
+    final probe = ServerProbeService(
+      dio: dio,
+      storage: storage,
+      connectivity: connectivity,
+      knownUrls: const ['http://10.0.2.2:8000/api/v1'],
+      scanTimeout: const Duration(milliseconds: 20),
+      scanConcurrency: 4,
+      subnetHostsProvider: () async => ['192.168.1.2', '192.168.1.3'],
+    );
+
+    expect(await probe.probe(), isNull);
+    expect(connectivity.serverReachable, isFalse);
+    expect(connectivity.searching, isFalse);
+    expect(connectivity.online, isFalse);
+  });
+
+  test(
+    'не сканирует подсеть без локальной сети (мобильный интернет)',
+    () async {
+      final connectivity = ConnectivityService();
+      addTearDown(connectivity.dispose);
+      connectivity.setTransportOnlineForTests(true, localNetwork: false);
+      expect(connectivity.canScanSubnet, isFalse);
+
+      var scanCalled = false;
+      final adapter = _FakeProbeAdapter(_fail);
+      final dio = Dio()..httpClientAdapter = adapter;
+      final probe = ServerProbeService(
+        dio: dio,
+        storage: storage,
+        connectivity: connectivity,
+        knownUrls: const ['http://10.0.2.2:8000/api/v1'],
+        subnetHostsProvider: () async {
+          scanCalled = true;
+          return ['192.168.1.2'];
+        },
+      );
+
+      expect(await probe.probe(), isNull);
+      expect(scanCalled, isFalse);
+    },
+  );
 }

@@ -11,19 +11,31 @@ class AppConfig {
   /// подключаться к серверу. Подключение выполняется только к этим адресам:
   /// приложение перебирает их по порядку и выбирает первый доступный;
   /// если ни один не отвечает — работает офлайн.
-  static const List<String> allowedServerUrls = [
-    'http://10.0.2.2:8000/api/v1',
-    'http://192.168.0.112:8000/api/v1',
-    'http://10.211.158.94:8000/api/v1',
-  ];
+  static const List<String> allowedServerUrls = ['http://10.0.2.2:8000/api/v1'];
+
+  /// Порт backend-сервера, который проверяется при сканировании подсети.
+  static const int serverPort = 8000;
+
+  /// Путь health-эндпоинта для проверки доступности сервера.
+  static const String healthPath = '/health';
+
+  /// Таймаут одной проверки адреса при сканировании подсети.
+  static const Duration scanTimeout = Duration(milliseconds: 400);
+
+  /// Число параллельных проверок при сканировании подсети /24.
+  static const int scanConcurrency = 32;
+
+  /// Префикс API в базовом URL.
+  static const String apiPrefix = '/api/v1';
 
   /// Действующий базовый URL в текущий момент.
   ///
   /// Устанавливается автоопределением из [allowedServerUrls] (с приоритетом
   /// сохранённого последнего рабочего адреса). Слушатели (например, `ApiClient`)
   /// обновляют `Dio.options.baseUrl` при изменении.
-  static final ValueNotifier<String> baseUrl =
-      ValueNotifier<String>(allowedServerUrls.first);
+  static final ValueNotifier<String> baseUrl = ValueNotifier<String>(
+    allowedServerUrls.first,
+  );
 
   /// Таймаут проверки одного адреса при прозвоне сервера.
   static const Duration probeTimeout = Duration(seconds: 2);
@@ -32,8 +44,17 @@ class AppConfig {
   static const String savedServerUrlKey = 'inspectra_server_base_url';
 
   /// Допускается ли подключение к указанному адресу.
-  static bool isAllowedServerUrl(String url) =>
-      allowedServerUrls.contains(url);
+  ///
+  /// Помимо фиксированного списка принимаются рабочие адреса, найденные
+  /// сканированием и сохранённые в защищённом хранилище (они имеют вид
+  /// `http(s)://host/api/v1`).
+  static bool isAllowedServerUrl(String url) {
+    if (allowedServerUrls.contains(url)) return true;
+    final uri = Uri.tryParse(url);
+    if (uri == null || uri.host.isEmpty) return false;
+    if (uri.scheme != 'http' && uri.scheme != 'https') return false;
+    return uri.path.startsWith(apiPrefix);
+  }
 
   /// Корень сервера без префикса `/api/v1` — для построения прямых ссылок.
   static String get serverOrigin {

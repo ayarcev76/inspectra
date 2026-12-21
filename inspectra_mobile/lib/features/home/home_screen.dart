@@ -12,7 +12,7 @@ import '../../data/repositories/inspections_repository.dart';
 import '../../widgets/app_bottom_nav.dart';
 import '../../widgets/brand_shield.dart';
 import '../../widgets/inspection_requisites.dart';
-import '../../widgets/offline_banner.dart';
+import '../../widgets/server_status_indicator.dart';
 import '../../widgets/status_chip.dart';
 import '../auth/auth_provider.dart';
 
@@ -58,9 +58,9 @@ class _HomeScreenState extends State<HomeScreen>
   void _triggerSync() {
     unawaited(
       AppServices.instance.syncService.requestSync().then<void>(
-            (_) {},
-            onError: (_) {},
-          ),
+        (_) {},
+        onError: (_) {},
+      ),
     );
   }
 
@@ -90,8 +90,9 @@ class _HomeScreenState extends State<HomeScreen>
     final greeting = _greeting();
     final dark = Theme.of(context).brightness == Brightness.dark;
 
-    final incomplete =
-        _items.where((i) => i.status == 'draft' || i.status == 'in_progress').length;
+    final incomplete = _items
+        .where((i) => i.status == 'draft' || i.status == 'in_progress')
+        .length;
     final total = _items.length;
     var inProgress = 0;
     var completed = 0;
@@ -105,7 +106,6 @@ class _HomeScreenState extends State<HomeScreen>
       body: SafeArea(
         child: Column(
           children: [
-            const OfflineBanner(),
             Expanded(
               child: RefreshIndicator(
                 onRefresh: _syncAndReload,
@@ -132,7 +132,9 @@ class _HomeScreenState extends State<HomeScreen>
                               Text(
                                 (user?.fullName ?? 'Пользователь').trim(),
                                 style: const TextStyle(
-                                    fontSize: 13, color: Color(0xFF64748B)),
+                                  fontSize: 13,
+                                  color: Color(0xFF64748B),
+                                ),
                               ),
                             ],
                           ),
@@ -147,6 +149,7 @@ class _HomeScreenState extends State<HomeScreen>
                           icon: const Icon(Icons.person_outline),
                           onPressed: () => context.push('/profile'),
                         ),
+                        const ServerStatusIndicator(),
                       ],
                     ),
                     const SizedBox(height: 20),
@@ -164,8 +167,11 @@ class _HomeScreenState extends State<HomeScreen>
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Icon(Icons.alarm,
-                                color: Color(0xFFB26A00), size: 22),
+                            const Icon(
+                              Icons.alarm,
+                              color: Color(0xFFB26A00),
+                              size: 22,
+                            ),
                             const SizedBox(width: 12),
                             Expanded(
                               child: Column(
@@ -184,8 +190,9 @@ class _HomeScreenState extends State<HomeScreen>
                                     'Завершите все инспекции до 21:00 текущего '
                                     'дня, чтобы данные корректно синхронизировались.',
                                     style: const TextStyle(
-                                        fontSize: 13,
-                                        color: Color(0xFF8A5A00)),
+                                      fontSize: 13,
+                                      color: Color(0xFF8A5A00),
+                                    ),
                                   ),
                                   const SizedBox(height: 8),
                                   SizedBox(
@@ -196,10 +203,12 @@ class _HomeScreenState extends State<HomeScreen>
                                       style: OutlinedButton.styleFrom(
                                         minimumSize: const Size(0, 36),
                                         visualDensity: VisualDensity.compact,
-                                        foregroundColor:
-                                            const Color(0xFF7A4E00),
+                                        foregroundColor: const Color(
+                                          0xFF7A4E00,
+                                        ),
                                         side: const BorderSide(
-                                            color: Color(0xFFD5B66A)),
+                                          color: Color(0xFFD5B66A),
+                                        ),
                                       ),
                                       child: const Text('Перейти к инспекциям'),
                                     ),
@@ -260,9 +269,24 @@ class _HomeScreenState extends State<HomeScreen>
     required int completed,
   }) {
     final stats = [
-      (label: 'Всего', value: total.toString(), icon: Icons.assessment_outlined, color: const Color(0xFF1976D2)),
-      (label: 'В работе', value: inProgress.toString(), icon: Icons.trending_up, color: const Color(0xFFF9A825)),
-      (label: 'Завершено', value: completed.toString(), icon: Icons.check_circle_outline, color: const Color(0xFF43A047)),
+      (
+        label: 'Всего',
+        value: total.toString(),
+        icon: Icons.assessment_outlined,
+        color: const Color(0xFF1976D2),
+      ),
+      (
+        label: 'В работе',
+        value: inProgress.toString(),
+        icon: Icons.trending_up,
+        color: const Color(0xFFF9A825),
+      ),
+      (
+        label: 'Завершено',
+        value: completed.toString(),
+        icon: Icons.check_circle_outline,
+        color: const Color(0xFF43A047),
+      ),
     ];
 
     return Row(
@@ -375,8 +399,9 @@ class _StatCard extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                  fontSize: 12,
-                  color: dark ? Colors.white70 : Colors.grey.shade600),
+                fontSize: 12,
+                color: dark ? Colors.white70 : Colors.grey.shade600,
+              ),
             ),
           ],
         ),

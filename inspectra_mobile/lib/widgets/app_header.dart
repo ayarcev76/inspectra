@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/theme/app_theme.dart';
+import 'server_status_indicator.dart';
 
 /// Фирменная градиентная шапка экрана в стиле веб-интерфейса
 /// (синий баннер с иконкой-плашкой, заголовком и подзаголовком).
@@ -89,13 +90,12 @@ class AppHeader extends StatelessWidget {
                     ),
                   ),
                 ],
-                if (child != null) ...[
-                  const SizedBox(height: 12),
-                  child!,
-                ],
+                if (child != null) ...[const SizedBox(height: 12), child!],
               ],
             ),
           ),
+          const SizedBox(width: 8),
+          const ServerStatusIndicator(onDark: true),
         ],
       ),
     );

@@ -12,7 +12,6 @@ import '../../data/repositories/inspections_repository.dart';
 import '../../widgets/app_bottom_nav.dart';
 import '../../widgets/inspection_requisites.dart';
 import '../../widgets/app_header.dart';
-import '../../widgets/offline_banner.dart';
 import '../../widgets/status_chip.dart';
 
 /// Список инспекций.
@@ -115,7 +114,6 @@ class _InspectionsListScreenState extends State<InspectionsListScreen>
       body: SafeArea(
         child: Column(
           children: [
-            const OfflineBanner(),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
               child: const AppHeader(

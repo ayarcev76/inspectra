@@ -27,4 +27,28 @@ void main() {
     expect(connectivity.online, isFalse);
     expect(connectivity.serverReachable, isFalse);
   });
+
+  test('прогресс сканирования подсети и признак локальной сети', () {
+    final connectivity = ConnectivityService();
+    addTearDown(connectivity.dispose);
+
+    connectivity.setTransportOnlineForTests(true, localNetwork: false);
+    expect(connectivity.canScanSubnet, isFalse);
+
+    connectivity.setTransportOnlineForTests(true, localNetwork: true);
+    expect(connectivity.canScanSubnet, isTrue);
+
+    connectivity.startServerScan(10);
+    expect(connectivity.searching, isTrue);
+    expect(connectivity.scanProgress, 0);
+
+    connectivity.updateServerScan(5, 10);
+    expect(connectivity.scanProgress, 0.5);
+
+    connectivity.finishServerScan();
+    expect(connectivity.searching, isFalse);
+    expect(connectivity.scanProgress, 0);
+    expect(connectivity.scanChecked, 0);
+    expect(connectivity.scanTotal, 0);
+  });
 }
