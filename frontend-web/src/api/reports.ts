@@ -8,6 +8,13 @@ export interface ContractorRating {
   rating: number;
 }
 
+export interface DashboardFilters {
+  enterprise_id?: string;
+  department_id?: string;
+  date_from?: string;
+  date_to?: string;
+}
+
 export interface DashboardSummary {
   inspections_by_status: Record<string, number>;
   total_inspections: number;
@@ -24,8 +31,12 @@ export interface DashboardSummary {
   }>;
 }
 
-/** Сводка дашборда: агрегаты общие, recent_inspections — в пределах scope. */
-export async function getDashboardSummary(): Promise<DashboardSummary> {
-  const response = await api.get<DashboardSummary>('/reports/dashboard/summary');
+/** Сводка дашборда с фильтрами по предприятию, подразделению и периоду. */
+export async function getDashboardSummary(
+  filters?: DashboardFilters
+): Promise<DashboardSummary> {
+  const response = await api.get<DashboardSummary>('/reports/dashboard/summary', {
+    params: filters,
+  });
   return response.data;
 }

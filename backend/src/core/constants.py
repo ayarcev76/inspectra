@@ -20,7 +20,6 @@ class InspectionStatus(str, Enum):
     DRAFT = "draft"
     IN_PROGRESS = "in_progress"
     COMPLETED = "completed"
-    SUBMITTED = "submitted"
     ARCHIVED = "archived"
 
 class AnswerStatus(str, Enum):
@@ -31,6 +30,7 @@ class AnswerStatus(str, Enum):
 class NAType(str, Enum):
     NOT_REQUIRED = "not_required"
     NO_DATA = "no_data"
+    CANNOT_CHECK = "cannot_check"
 
 class InspectionSource(str, Enum):
     WEB = "web"

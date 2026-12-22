@@ -5,7 +5,6 @@ const statusColors: Record<string, string> = {
   active: '#43a047',
   completed: '#2e7d32',
   in_progress: '#f9a825',
-  submitted: '#1e88e5',
   draft: '#78909c',
   archived: '#9e9e9e',
   pending: '#78909c',
@@ -21,7 +20,6 @@ const statusLabels: Record<string, string> = {
   draft: 'Черновик',
   in_progress: 'В процессе',
   completed: 'Завершено',
-  submitted: 'Отправлена',
   archived: 'Архив',
 };
 
@@ -29,7 +27,6 @@ const statusIcons: Record<string, React.ReactNode> = {
   active: <CheckCircle fontSize="small" />,
   completed: <CheckCircle fontSize="small" />,
   in_progress: <HourglassEmpty fontSize="small" />,
-  submitted: <CheckCircle fontSize="small" />,
   draft: <Pending fontSize="small" />,
   archived: <Block fontSize="small" />,
   pending: <Pending fontSize="small" />,

@@ -10,6 +10,8 @@ import ChecklistEditorPage from './pages/ChecklistEditorPage';
 import InspectionsPage from './pages/InspectionsPage';
 import InspectionDetailPage from './pages/InspectionDetailPage';
 import InspectionCreatePage from './pages/InspectionCreatePage';
+import InspectionChecklistPage from './pages/InspectionChecklistPage';
+import ViolationDetailPage from './pages/ViolationDetailPage';
 import OrganizationsPage from './pages/OrganizationsPage';
 import ContractorsPage from './pages/ContractorsPage';
 import UsersPage from './pages/UsersPage';
@@ -37,6 +39,8 @@ export function Routes() {
         <Route path="inspections" element={<InspectionsPage />} />
         <Route path="inspections/new" element={<InspectionCreatePage />} />
         <Route path="inspections/:id" element={<InspectionDetailPage />} />
+        <Route path="inspections/:id/checklists/:checklistId" element={<InspectionChecklistPage />} />
+        <Route path="inspections/:id/violations/:answerId" element={<ViolationDetailPage />} />
         <Route path="checklists" element={<ChecklistsPage />} />
         <Route path="checklists/new" element={<ChecklistEditorPage />} />
         <Route path="checklists/:id/edit" element={<ChecklistEditorPage />} />

@@ -53,6 +53,11 @@ export interface DepartmentItem {
   is_active: boolean;
 }
 
+export async function getEnterprisesList() {
+  const response = await api.get<EnterpriseItem[]>('/enterprises/');
+  return response.data;
+}
+
 export async function getEnterprises(organizationId: string) {
   const response = await api.get<EnterpriseItem[]>(`/organizations/${organizationId}/enterprises`);
   return response.data;

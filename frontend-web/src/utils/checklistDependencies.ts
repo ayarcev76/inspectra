@@ -152,7 +152,7 @@ export const AUTO_ANSWER_OPTIONS: Array<{
   value: string;
   label: string;
   auto_status: 'pass' | 'fail' | 'na';
-  auto_na_subtype: 'not_required' | 'no_data' | null;
+  auto_na_subtype: 'not_required' | 'no_data' | 'cannot_check' | null;
 }> = [
   { value: 'pass', label: 'Да', auto_status: 'pass', auto_na_subtype: null },
   { value: 'fail', label: 'Нет', auto_status: 'fail', auto_na_subtype: null },
@@ -168,6 +168,12 @@ export const AUTO_ANSWER_OPTIONS: Array<{
     auto_status: 'na',
     auto_na_subtype: 'no_data',
   },
+  {
+    value: 'na:cannot_check',
+    label: 'Не применимо — Невозможно проверить',
+    auto_status: 'na',
+    auto_na_subtype: 'cannot_check',
+  },
 ];
 
 export function encodeAutoAnswer(
@@ -180,7 +186,7 @@ export function encodeAutoAnswer(
 
 export function decodeAutoAnswer(value: string): {
   auto_status: 'pass' | 'fail' | 'na';
-  auto_na_subtype: 'not_required' | 'no_data' | null;
+  auto_na_subtype: 'not_required' | 'no_data' | 'cannot_check' | null;
 } {
   const option = AUTO_ANSWER_OPTIONS.find((o) => o.value === value);
   if (option) {

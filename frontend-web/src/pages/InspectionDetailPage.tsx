@@ -8,16 +8,12 @@ import {
   CardContent,
   Divider,
   Chip,
-  Accordion,
-  AccordionSummary,
-  AccordionDetails,
   TextField,
   Button,
   Alert,
   CircularProgress,
 } from '@mui/material';
 import {
-  ExpandMore as ExpandMoreIcon,
   Save as SaveIcon,
   Edit as EditIcon,
   CheckCircle as CheckCircleIcon,
@@ -30,10 +26,8 @@ import { getInspectionById, completeInspection, updateInspection, startInspectio
 import { getInspections } from '@/api/inspections';
 import { getApiErrorMessage } from '@/api/client';
 import type { Inspection, InspectionChecklist } from '@/types/inspection';
-import type { AnswerSaveResponse } from '@/types/inspection';
 import StatusBadge from '@/components/StatusBadge';
-import ChecklistFiller from '@/components/ChecklistFiller';
-import PhotoUploader from '@/components/PhotoUploader';
+import PhotoThumbnails from '@/components/PhotoThumbnails';
 import PageHeader from '@/components/PageHeader';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { checklistTypeLabel } from '@/utils/checklistTypeLabel';
@@ -66,12 +60,6 @@ export default function InspectionDetailPage() {
   const [saveLoading, setSaveLoading] = useState(false);
   const [editingWorkplace, setEditingWorkplace] = useState(false);
   const [workplaceValue, setWorkplaceValue] = useState('');
-
-  // Fill mode state
-  const [fillMode, setFillMode] = useState(false);
-  const [viewOnly, setViewOnly] = useState(false);
-  const [activeChecklistId, setActiveChecklistId] = useState<string | null>(null);
-  const [lastSaveResponse, setLastSaveResponse] = useState<AnswerSaveResponse | null>(null);
 
   const invalidateInspectionQueries = useCallback(async () => {
     await Promise.all([
@@ -167,19 +155,25 @@ export default function InspectionDetailPage() {
     0
   );
 
-  // Реальные нарушения: каждый ответ «Нет» — это нарушение.
+  // Нарушения: ответ «Нет» и «Не применимо — Нет данных» (считается как «Нет»).
   // Комментарий к ответу — описание нарушения,
   // нормативная ссылка пункта чек-листа — что именно нарушено.
   const violations = checklists.flatMap((icl: any) =>
     (icl.answers || [])
-      .filter((a: any) => a.status === 'fail')
+      .filter(
+        (a: any) =>
+          a.status === 'fail' || (a.status === 'na' && a.na_subtype === 'no_data')
+      )
       .map((a: any) => ({
         id: a.id,
+        status: a.status,
+        na_subtype: a.na_subtype || null,
         question: a.question || '',
         item_number: a.item_number || '',
         description: (a.comment || '').trim(),
         normative_refs: a.normative_refs || [],
         flags: a.flags || null,
+        photos: a.photos || [],
         checklist_name: icl.checklist_name || '',
       }))
   );
@@ -285,38 +279,6 @@ export default function InspectionDetailPage() {
     }
   };
 
-  const handleFillChecklist = (checklistId: string) => {
-    setActiveChecklistId(checklistId);
-    setFillMode(true);
-    setViewOnly(false);
-    setLastSaveResponse(null);
-  };
-
-  const handleViewChecklist = (checklistId: string) => {
-    setActiveChecklistId(checklistId);
-    setFillMode(true);
-    setViewOnly(true);
-    setLastSaveResponse(null);
-  };
-
-  const handleSaveComplete = async (response: AnswerSaveResponse) => {
-    setLastSaveResponse(response);
-    // Exit fill mode and reload inspection with updated data
-    setFillMode(false);
-    setViewOnly(false);
-    setActiveChecklistId(null);
-    await loadInspection();
-    await invalidateInspectionQueries();
-  };
-
-  const handleExitFillMode = async () => {
-    setFillMode(false);
-    setViewOnly(false);
-    setActiveChecklistId(null);
-    setLastSaveResponse(null);
-    await loadInspection();
-  };
-
   return (
     <Box>
       {error && (
@@ -359,7 +321,7 @@ export default function InspectionDetailPage() {
                 {saveLoading ? 'Сохранение...' : 'Сохранить'}
               </Button>
             )}
-            {inspection.status === 'draft' && !fillMode && (
+            {inspection.status === 'draft' && (
               <Button
                 variant="contained"
                 startIcon={<CheckCircleIcon />}
@@ -373,7 +335,7 @@ export default function InspectionDetailPage() {
                 Начать инспекцию
               </Button>
             )}
-            {inspection.status === 'in_progress' && !fillMode && (
+            {inspection.status === 'in_progress' && (
               <Button
                 variant="contained"
                 startIcon={<CheckCircleIcon />}
@@ -643,17 +605,12 @@ export default function InspectionDetailPage() {
 
       {/* Main Content */}
       <Grid container spacing={3}>
-        <Grid item xs={12} md={8}>
+        <Grid item xs={12} md={4} sx={{ order: { xs: 2, md: 2 } }}>
           <Paper sx={{ borderRadius: 3, overflow: 'hidden', boxShadow: '0 2px 20px rgba(0,0,0,0.08)' }}>
-            <Box sx={{ px: 2, py: 2, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <Box sx={{ px: 2, py: 2 }}>
               <Typography variant="h6" sx={{ fontWeight: 600 }}>
-                {inspectionNo ? `Инспекция ${inspectionNo}` : 'Заполнение чек-листа'}
+                Чек-листы инспекции
               </Typography>
-              {fillMode && (
-                <Button size="small" onClick={handleExitFillMode}>
-                  Выйти
-                </Button>
-              )}
             </Box>
             <Divider />
 
@@ -663,97 +620,115 @@ export default function InspectionDetailPage() {
                   Чек-листы будут доступны после начала инспекции
                 </Typography>
               </Box>
-            ) : fillMode && activeChecklistId ? (
-              <ChecklistFiller
-                inspectionId={inspection.id}
-                checklistId={activeChecklistId}
-                onSaveComplete={handleSaveComplete}
-                inspectionStatus={inspection.status}
-                readOnly={viewOnly || inspection.status !== 'in_progress'}
-              />
             ) : (
               <>
-                {/* Show checklists as accordions */}
-                {checklists.map((icl: InspectionChecklist, clIndex: number) => (
-                  <Accordion
-                    key={icl.id}
-                    sx={{ border: 'none', borderBottom: '1px solid #e0e0e0' }}
-                  >
-                    <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-                      <Box
-                        sx={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 1,
-                          flex: 1,
-                        }}
-                      >
-                        <Typography variant="body2" sx={{ fontWeight: 500, flex: 1 }}>
-                          {icl.checklist_name ||
-                            checklistTypeLabel(icl.checklist_type_code) ||
-                            `Чек-лист ${clIndex + 1}`}
+                {checklists.map((icl: InspectionChecklist, clIndex: number) => {
+                  const clAnswers = icl.answers || [];
+                  const passCount = clAnswers.filter((a: any) => a.status === 'pass').length;
+                  const failCount = clAnswers.filter((a: any) => a.status === 'fail').length;
+                  const naCount = clAnswers.filter((a: any) => a.status === 'na').length;
+                  const compactChipSx = {
+                    height: 20,
+                    fontSize: '0.7rem',
+                    fontWeight: 600,
+                    '& .MuiChip-label': { px: 0.75 },
+                  };
+                  const checklistName =
+                    icl.checklist_name ||
+                    checklistTypeLabel(
+                      icl.checklist_type_code || icl.checklist_type || ''
+                    ) ||
+                    `Чек-лист ${clIndex + 1}`;
+                  return (
+                    <Box
+                      key={icl.id}
+                      sx={{
+                        px: 2,
+                        py: 1.75,
+                        borderBottom: '1px solid #e0e0e0',
+                        display: 'flex',
+                        flexDirection: { xs: 'column', sm: 'row' },
+                        alignItems: { sm: 'center' },
+                        gap: 1.5,
+                      }}
+                    >
+                      <Box sx={{ flex: 1, minWidth: 0 }}>
+                        <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                          {checklistName}
                         </Typography>
-                        <Typography variant="body2" color="text.secondary">
-                          {typeof icl.total_items === 'number'
-                            ? `${answeredCountOf(icl)}/${icl.total_items} ответов`
-                            : `${icl.answers?.length || 0} ответов`}
-                        </Typography>
-                      </Box>
-                    </AccordionSummary>
-                    <AccordionDetails>
-                      {/* Show answer summary */}
-                      {icl.answers && icl.answers.length > 0 ? (
-                        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mb: 2 }}>
-                          <Chip
-                            label={`ДА: ${icl.answers.filter((a: any) => a.status === 'pass').length}`}
-                            size="small"
-                            color="success"
-                            variant="outlined"
-                          />
-                          <Chip
-                            label={`НЕТ: ${icl.answers.filter((a: any) => a.status === 'fail').length}`}
-                            size="small"
-                            color="error"
-                            variant="outlined"
-                          />
-                          <Chip
-                            label={`Н/П: ${icl.answers.filter((a: any) => a.status === 'na').length}`}
-                            size="small"
-                            variant="outlined"
-                          />
+                        <Box
+                          sx={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 1,
+                            flexWrap: 'wrap',
+                            mt: 0.5,
+                          }}
+                        >
+                          <Typography
+                            variant="body2"
+                            color="text.secondary"
+                            sx={{ whiteSpace: 'nowrap' }}
+                          >
+                            {typeof icl.total_items === 'number'
+                              ? `${answeredCountOf(icl)}/${icl.total_items} ответов`
+                              : `${icl.answers?.length || 0} ответов`}
+                          </Typography>
+                          {clAnswers.length > 0 && (
+                            <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
+                              <Chip
+                                label={`ДА ${passCount}`}
+                                size="small"
+                                color="success"
+                                variant="outlined"
+                                sx={compactChipSx}
+                              />
+                              <Chip
+                                label={`НЕТ ${failCount}`}
+                                size="small"
+                                color="error"
+                                variant="outlined"
+                                sx={compactChipSx}
+                              />
+                              <Chip
+                                label={`Н/П ${naCount}`}
+                                size="small"
+                                variant="outlined"
+                                sx={compactChipSx}
+                              />
+                            </Box>
+                          )}
                         </Box>
-                      ) : (
-                        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                          Нет ответов
-                        </Typography>
-                      )}
-
-                      {/* Fill button */}
+                      </Box>
                       {inspection.status === 'in_progress' && (
                         <Button
                           variant="contained"
+                          size="small"
                           startIcon={<EditIcon />}
-                          onClick={() => handleFillChecklist(icl.id)}
-                          fullWidth
-                          sx={{ mt: 1 }}
+                          onClick={() =>
+                            navigate(`/inspections/${inspection.id}/checklists/${icl.id}`)
+                          }
+                          sx={{ whiteSpace: 'nowrap' }}
                         >
                           Заполнить чек-лист
                         </Button>
                       )}
-                      {['completed', 'submitted', 'archived'].includes(inspection.status) && (
+                      {['completed', 'archived'].includes(inspection.status) && (
                         <Button
                           variant="outlined"
+                          size="small"
                           startIcon={<VisibilityIcon />}
-                          onClick={() => handleViewChecklist(icl.id)}
-                          fullWidth
-                          sx={{ mt: 1 }}
+                          onClick={() =>
+                            navigate(`/inspections/${inspection.id}/checklists/${icl.id}`)
+                          }
+                          sx={{ whiteSpace: 'nowrap' }}
                         >
                           Просмотреть чек-лист
                         </Button>
                       )}
-                    </AccordionDetails>
-                  </Accordion>
-                ))}
+                    </Box>
+                  );
+                })}
 
                 {checklists.length === 0 && (
                   <Box sx={{ p: 4, textAlign: 'center' }}>
@@ -765,8 +740,8 @@ export default function InspectionDetailPage() {
           </Paper>
         </Grid>
 
-        {/* Violations sidebar */}
-        <Grid item xs={12} md={4}>
+        {/* Violations */}
+        <Grid item xs={12} md={8} sx={{ order: { xs: 1, md: 1 } }}>
           <Paper sx={{ borderRadius: 3, overflow: 'hidden', boxShadow: '0 2px 20px rgba(0,0,0,0.08)' }}>
             <Box sx={{ px: 2, py: 2 }}>
               <Typography variant="h6" sx={{ fontWeight: 600 }}>
@@ -777,7 +752,24 @@ export default function InspectionDetailPage() {
             <Box sx={{ p: 2, display: 'flex', flexDirection: 'column', gap: 1 }}>
               {violations.length > 0 ? (
                 violations.map((v: any, i: number) => (
-                  <Card key={v.id || i} variant="outlined" sx={{ borderRadius: 2 }}>
+                  <Card
+                    key={v.id || i}
+                    variant="outlined"
+                    onClick={() =>
+                      v.id && navigate(`/inspections/${inspection.id}/violations/${v.id}`)
+                    }
+                    sx={{
+                      borderRadius: 2,
+                      cursor: v.id ? 'pointer' : 'default',
+                      transition: 'border-color 0.2s, box-shadow 0.2s',
+                      '&:hover': v.id
+                        ? {
+                            borderColor: 'primary.main',
+                            boxShadow: '0 4px 14px rgba(0,0,0,0.10)',
+                          }
+                        : undefined,
+                    }}
+                  >
                     <CardContent sx={{ p: 2 }}>
                       <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mb: 1 }}>
                         {v.flags?.stop_work && (
@@ -785,6 +777,14 @@ export default function InspectionDetailPage() {
                         )}
                         {v.flags?.gross_violation && (
                           <Chip label="Грубое нарушение" size="small" color="error" variant="outlined" />
+                        )}
+                        {v.status === 'na' && v.na_subtype === 'no_data' && (
+                          <Chip
+                            label="Не применимо — Нет данных"
+                            size="small"
+                            color="error"
+                            variant="outlined"
+                          />
                         )}
                         {v.checklist_name && (
                           <Chip label={v.checklist_name} size="small" variant="outlined" />
@@ -815,9 +815,16 @@ export default function InspectionDetailPage() {
                           ))}
                         </Box>
                       )}
-                      {/* Фото к нарушению (только для чтения) */}
+                      {/* Миниатюры фото к нарушению */}
                       {v.photos && v.photos.length > 0 && (
-                        <PhotoUploader answerId={v.id} readOnly />
+                        <Box sx={{ mt: 1 }}>
+                          <PhotoThumbnails
+                            photos={v.photos}
+                            size={56}
+                            maxVisible={4}
+                            stopPropagation
+                          />
+                        </Box>
                       )}
                     </CardContent>
                   </Card>
@@ -833,18 +840,6 @@ export default function InspectionDetailPage() {
           </Paper>
         </Grid>
       </Grid>
-
-      {/* Last save response toast */}
-      {lastSaveResponse && (
-        <Alert
-          severity="info"
-          sx={{ mt: 2 }}
-          onClose={() => setLastSaveResponse(null)}
-        >
-          Сохранено: балл {lastSaveResponse.score}%, нарушения {lastSaveResponse.violations_count},
-          отвечено {lastSaveResponse.answered_count}/{lastSaveResponse.total_count}
-        </Alert>
-      )}
     </Box>
   );
 }

@@ -16,8 +16,6 @@ class StatusChip extends StatelessWidget {
         return const Color(0xFFF9A825);
       case 'completed':
         return const Color(0xFF43A047);
-      case 'submitted':
-        return const Color(0xFF1976D2);
       case 'archived':
         return const Color(0xFF90A4AE);
       default:

@@ -115,8 +115,8 @@ class PhotoService {
     final bytes = await file.readAsBytes();
     final dateLine = DateFormat('dd.MM.yyyy HH:mm:ss').format(time);
     final geoLine = (latitude != null && longitude != null)
-        ? 'Координаты: ${latitude.toStringAsFixed(6)}, ${longitude.toStringAsFixed(6)}'
-        : 'Координаты: недоступны';
+        ? 'GPS: ${latitude.toStringAsFixed(6)}, ${longitude.toStringAsFixed(6)}'
+        : 'GPS: N/A';
 
     final stamped = await Isolate.run(
       () => _buildStampedImage(bytes, dateLine, geoLine),

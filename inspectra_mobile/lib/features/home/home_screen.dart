@@ -98,7 +98,7 @@ class _HomeScreenState extends State<HomeScreen>
     var completed = 0;
     for (final i in _items) {
       if (i.status == 'draft' || i.status == 'in_progress') inProgress++;
-      if (i.status == 'completed' || i.status == 'submitted') completed++;
+      if (i.status == 'completed') completed++;
     }
 
     return Scaffold(

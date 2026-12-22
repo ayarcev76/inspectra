@@ -11,7 +11,7 @@ from .checklist import NormativeRefOut, ItemFlagsOut, TimeEstimateOut, Checklist
 class InspectionItemAnswerCreate(BaseModel):
     checklist_item_id: str
     status: Literal["pass", "fail", "na"]
-    na_subtype: Optional[Literal["not_required", "no_data"]] = None
+    na_subtype: Optional[Literal["not_required", "no_data", "cannot_check"]] = None
     comment: Optional[str] = None
     # true, если ответ был сохранён на устройстве без сети (офлайн-синхронизация)
     is_offline: bool = False

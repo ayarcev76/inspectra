@@ -30,6 +30,7 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen>
   String _enterpriseName = 'Не указано';
   String _departmentName = 'Не указано';
   Map<String, List<LocalAnswer>> _localAnswers = {};
+  Map<String, Map<String, String>> _itemSectionByChecklist = {};
   Map<String, String> _checklistTypeNames = {};
   bool _loading = true;
   bool _busy = false;
@@ -129,10 +130,22 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen>
 
   Future<void> _refreshLocalAnswers(Inspection inspection) async {
     final map = <String, List<LocalAnswer>>{};
+    final sectionMaps = <String, Map<String, String>>{};
     for (final cl in inspection.checklists) {
       map[cl.id] = await _db.answersOfChecklist(cl.id);
+      final questions = await _repo.getCachedQuestions(cl.id);
+      if (questions != null) {
+        final itemSection = <String, String>{};
+        for (final section in questions.sections) {
+          for (final q in section.questions) {
+            itemSection[q.itemId] = section.sectionId;
+          }
+        }
+        sectionMaps[cl.id] = itemSection;
+      }
     }
     _localAnswers = map;
+    _itemSectionByChecklist = sectionMaps;
   }
 
   Future<void> _load({bool showLoading = true}) async {
@@ -387,41 +400,70 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen>
     return localCount > cl.answers.length ? localCount : cl.answers.length;
   }
 
-  /// Статусы ответов чек-листа: локальная БД приоритетнее серверного снимка.
-  (int pass, int fail, int answered) _answerStats(InspectionChecklist cl) {
+  /// Итоги ответов чек-листа: локальная БД приоритетнее серверного снимка.
+  ({int passed, int failed, int violations, int answered}) _answerStats(
+    InspectionChecklist cl,
+  ) {
+    final answers = <String, ({String? status, String? naSubtype})>{};
     final local = _localAnswers[cl.id];
     if (local != null && local.isNotEmpty) {
-      final pass = local.where((a) => a.status == 'pass').length;
-      final fail = local.where((a) => a.status == 'fail').length;
-      return (pass, fail, local.length);
+      for (final a in local) {
+        answers[a.checklistItemId] = (
+          status: a.status,
+          naSubtype: a.naSubtype,
+        );
+      }
+    } else {
+      for (final a in cl.answers) {
+        answers[a.checklistItemId] = (
+          status: a.status,
+          naSubtype: a.naSubtype,
+        );
+      }
     }
-    final pass = cl.answers.where((a) => a.status == 'pass').length;
-    final fail = cl.answers.where((a) => a.status == 'fail').length;
-    return (pass, fail, cl.answers.length);
+    final outcome = calculateChecklistOutcome(
+      answers: answers,
+      itemSection: _itemSectionByChecklist[cl.id] ?? const {},
+    );
+    return (
+      passed: outcome.passed,
+      failed: outcome.failed,
+      violations: outcome.violations,
+      answered: answers.length,
+    );
   }
 
-  (int pass, int fail, int answered) _inspectionStats(Inspection item) {
-    var pass = 0;
-    var fail = 0;
+  ({int passed, int failed, int violations, int answered}) _inspectionStats(
+    Inspection item,
+  ) {
+    var passed = 0;
+    var failed = 0;
+    var violations = 0;
     var answered = 0;
     for (final cl in item.checklists) {
       final s = _answerStats(cl);
-      pass += s.$1;
-      fail += s.$2;
-      answered += s.$3;
+      passed += s.passed;
+      failed += s.failed;
+      violations += s.violations;
+      answered += s.answered;
     }
-    return (pass, fail, answered);
+    return (
+      passed: passed,
+      failed: failed,
+      violations: violations,
+      answered: answered,
+    );
   }
 
   Widget _infoCard(BuildContext context, Inspection item) {
     final theme = Theme.of(context);
     final stats = _inspectionStats(item);
-    final hasLocalOrServerAnswers = stats.$3 > 0;
+    final hasLocalOrServerAnswers = stats.answered > 0;
     final score = hasLocalOrServerAnswers
-        ? calculateScore(stats.$1, stats.$2)
+        ? calculateScore(stats.passed, stats.failed)
         : item.score;
     final violations =
-        hasLocalOrServerAnswers ? stats.$2 : item.violationsCount;
+        hasLocalOrServerAnswers ? stats.violations : item.violationsCount;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),

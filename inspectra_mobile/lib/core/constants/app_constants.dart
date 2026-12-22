@@ -42,13 +42,13 @@ class AppConstants {
     'draft': 'Черновик',
     'in_progress': 'В работе',
     'completed': 'Завершена',
-    'submitted': 'Отправлена',
     'archived': 'Архив',
   };
 
   static const Map<String, String> naSubtypeLabels = {
     'not_required': 'Не требуется',
     'no_data': 'Нет данных',
+    'cannot_check': 'Невозможно проверить',
   };
 
   static const Map<String, String> scopeLabels = {

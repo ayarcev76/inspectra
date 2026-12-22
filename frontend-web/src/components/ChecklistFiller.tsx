@@ -19,7 +19,7 @@ import type {
 } from '@/types/inspection';
 import AnswerRow from './AnswerRow';
 import ScoreBar from './ScoreBar';
-import { calculateScore } from '@/utils/score';
+import { calculateChecklistStats } from '@/utils/score';
 import { recomputeAutoAnswers } from '@/utils/checklistDependencies';
 import { checklistTypeLabel } from '@/utils/checklistTypeLabel';
 import { getApiErrorMessage } from '@/api/client';
@@ -244,9 +244,11 @@ export default function ChecklistFiller({
   const totalCount = allQuestions.length;
   const allAnswered = totalCount > 0 && answeredCount === totalCount;
 
-  const violationsCount = Object.values(answers).filter((a) => a.status === 'fail').length;
-  const passedCount = Object.values(answers).filter((a) => a.status === 'pass').length;
-  const score = calculateScore(passedCount, violationsCount);
+  const scoreStats = data
+    ? calculateChecklistStats(answers, data.sections)
+    : { passed: 0, failed: 0, violations: 0, score: 0 };
+  const violationsCount = scoreStats.violations;
+  const score = scoreStats.score;
   const hasChanges = JSON.stringify(answers) !== lastSavedRef.current;
 
   if (loading) {
@@ -286,7 +288,7 @@ export default function ChecklistFiller({
       </Box>
 
       {/* Sections */}
-      {data.sections.map((section: SectionGroup) => (
+      {data.sections.map((section: SectionGroup, sectionIndex: number) => (
         <Accordion
           key={section.section_id}
           expanded={expandedSections[section.section_id] ?? false}
@@ -301,7 +303,7 @@ export default function ChecklistFiller({
           <AccordionSummary expandIcon={<ExpandMoreIcon />}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
               <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
-                {section.section_name}
+                {sectionIndex + 1}. {section.section_name}
               </Typography>
               <Typography variant="body2" color="text.secondary">
                 ({section.questions.length})

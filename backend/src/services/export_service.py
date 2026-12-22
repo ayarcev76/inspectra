@@ -120,7 +120,7 @@ class ExportService:
         inspections = result.scalars().all()
 
         total = len(inspections)
-        completed = sum(1 for i in inspections if i.status in ("completed", "submitted"))
+        completed = sum(1 for i in inspections if i.status == "completed")
         pass_count = 0
         fail_count = 0
         na_count = 0

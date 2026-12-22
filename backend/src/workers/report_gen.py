@@ -92,7 +92,7 @@ async def collect_period_stats(session, start_naive: datetime, end_naive: dateti
     )
     inspections = result.scalars().all()
 
-    completed_statuses = {"completed", "submitted"}
+    completed_statuses = {"completed"}
     total = len(inspections)
     completed = sum(1 for i in inspections if i.status in completed_statuses)
 
@@ -268,7 +268,7 @@ async def collect_monthly_reports(start: datetime, end_exclusive: datetime) -> l
             },
         )
         bucket["total_inspections"] += 1
-        if inspection.status in {"completed", "submitted"}:
+        if inspection.status == "completed":
             bucket["completed_inspections"] += 1
         for ic in inspection.checklists:
             for answer in ic.answers:

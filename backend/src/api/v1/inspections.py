@@ -40,7 +40,7 @@ from ...schemas.inspection import (
 from ...services.media_service import MediaService
 from ...services.tombstone_service import add_tombstone
 from ...services.checklist_dependencies import compute_auto_answers
-from ...core.scoring import calculate_score
+from ...core.scoring import calculate_score, count_outcomes, count_violations
 
 router = APIRouter(prefix="/inspections")
 
@@ -105,24 +105,48 @@ def _to_naive_utc(value: datetime | None) -> datetime | None:
     return value.astimezone(timezone.utc).replace(tzinfo=None)
 
 
+async def _item_section_map(db: AsyncSession, template: Checklist) -> dict:
+    """Сопоставить id пунктов шаблона с id их разделов."""
+    rows = await db.execute(
+        select(ChecklistItem.id, ChecklistItem.section_id)
+        .join(ChecklistSection, ChecklistItem.section_id == ChecklistSection.id)
+        .where(ChecklistSection.checklist_id == template.id)
+    )
+    return {row[0]: row[1] for row in rows.all()}
+
+
 async def _recompute_inspection_totals(db: AsyncSession, inspection_id) -> tuple:
     """Пересчитать score и число нарушений по ВСЕМ чек-листам инспекции.
 
     Возвращает (total_answered, passed_count, violations_count, score).
     """
-    stmt = (
-        select(InspectionItemAnswer)
-        .join(
-            InspectionChecklist,
-            InspectionItemAnswer.inspection_checklist_id == InspectionChecklist.id,
+    checklists = (
+        await db.execute(
+            select(InspectionChecklist).where(
+                InspectionChecklist.inspection_id == inspection_id
+            )
         )
-        .where(InspectionChecklist.inspection_id == inspection_id)
-    )
-    answers = (await db.execute(stmt)).scalars().all()
+    ).scalars().all()
+
+    answers = []
+    item_section: dict = {}
+    for ic in checklists:
+        ic_answers = (
+            await db.execute(
+                select(InspectionItemAnswer).where(
+                    InspectionItemAnswer.inspection_checklist_id == ic.id
+                )
+            )
+        ).scalars().all()
+        answers.extend(ic_answers)
+        template = await _resolve_template_for_ic(db, ic)
+        if template:
+            item_section.update(await _item_section_map(db, template))
+
     total = len(answers)
-    passed = sum(1 for a in answers if a.status == AnswerStatus.PASS.value)
-    violations = sum(1 for a in answers if a.status == AnswerStatus.FAIL.value)
-    score = calculate_score(passed, violations)
+    passed, failed = count_outcomes(answers, item_section)
+    violations = count_violations(answers)
+    score = calculate_score(passed, failed)
     return total, passed, violations, score
 
 
@@ -1055,10 +1079,7 @@ async def complete_inspection(
     if not inspection:
         raise HTTPException(status_code=404, detail="Инспекция не найдена")
     await ensure_inspection_access(db, user, inspection, write=True)
-    if inspection.status in (
-        InspectionStatus.COMPLETED.value,
-        InspectionStatus.SUBMITTED.value,
-    ):
+    if inspection.status == InspectionStatus.COMPLETED.value:
         # Идемпотентный повтор завершения (например, после обрыва связи).
         pass
     elif inspection.status != InspectionStatus.IN_PROGRESS.value:
@@ -1614,14 +1635,11 @@ async def save_checklist_answers(
     all_answers = all_answers_result.scalars().all()
 
     total_answered = len(all_answers)
-    passed_count = sum(
-        1 for a in all_answers if a.status == AnswerStatus.PASS.value
-    )
-    violations_count = sum(
-        1 for a in all_answers if a.status == AnswerStatus.FAIL.value
-    )
+    item_section = await _item_section_map(db, template)
+    passed_count, failed_count = count_outcomes(all_answers, item_section)
+    violations_count = count_violations(all_answers)
 
-    score = calculate_score(passed_count, violations_count)
+    score = calculate_score(passed_count, failed_count)
 
     # 4. Проверить warnings — batch-load flags для всех отвеченных пунктов
     warnings: List[str] = []

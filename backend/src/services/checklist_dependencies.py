@@ -10,7 +10,7 @@ from typing import Any, Dict, Iterable, List
 
 
 VALID_ANSWER_STATUSES = {"pass", "fail", "na"}
-VALID_NA_SUBTYPES = {"not_required", "no_data"}
+VALID_NA_SUBTYPES = {"not_required", "no_data", "cannot_check"}
 
 
 class DependencyValidationError(ValueError):

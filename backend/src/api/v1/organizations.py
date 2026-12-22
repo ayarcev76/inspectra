@@ -15,6 +15,7 @@ from ...api.deps import (
     ensure_enterprise_access,
     enterprise_scope_condition,
     accessible_organization_ids,
+    restricted_department_ids,
 )
 from ...models.organization import Organization
 from ...models.inspection import Enterprise, SubDepartment
@@ -438,7 +439,22 @@ async def list_departments(
     
     result = await db.execute(stmt)
     departments = result.scalars().all()
-    
+
+    restricted = restricted_department_ids(user)
+    if restricted is not None:
+        allowed = set(restricted)
+        changed = True
+        while changed:
+            changed = False
+            for department in departments:
+                if (
+                    department.id not in allowed
+                    and department.parent_id in allowed
+                ):
+                    allowed.add(department.id)
+                    changed = True
+        departments = [d for d in departments if d.id in allowed]
+
     return [
         {
             "id": str(d.id),

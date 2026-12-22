@@ -67,7 +67,7 @@ interface ItemDependencyData {
   trigger_client_item_id: string;
   trigger_status: 'pass' | 'fail';
   auto_status: 'pass' | 'fail' | 'na';
-  auto_na_subtype: 'not_required' | 'no_data' | null;
+  auto_na_subtype: 'not_required' | 'no_data' | 'cannot_check' | null;
 }
 
 // Local create types (not exported from @/types/checklist)

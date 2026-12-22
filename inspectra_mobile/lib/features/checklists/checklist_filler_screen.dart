@@ -566,15 +566,38 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen>
   }
 
   int get _answeredCount => _answers.values.where((a) => a.answered).length;
-  int get _violations =>
-      _answers.values.where((a) => a.status == 'fail').length;
   int get _totalCount => _data?.sections
           .fold<int>(0, (sum, s) => sum + s.questions.length) ??
       0;
-  int get _score {
-    final passed = _answers.values.where((a) => a.status == 'pass').length;
-    return calculateScore(passed, _violations);
+
+  ScoringOutcome get _scoringOutcome {
+    final data = _data;
+    if (data == null) {
+      return const ScoringOutcome(
+        passed: 0,
+        failed: 0,
+        violations: 0,
+        score: 0,
+      );
+    }
+    final itemSection = <String, String>{};
+    for (final section in data.sections) {
+      for (final q in section.questions) {
+        itemSection[q.itemId] = section.sectionId;
+      }
+    }
+    final answers = <String, ({String? status, String? naSubtype})>{};
+    _answers.forEach((itemId, state) {
+      answers[itemId] = (status: state.status, naSubtype: state.naSubtype);
+    });
+    return calculateChecklistOutcome(
+      answers: answers,
+      itemSection: itemSection,
+    );
   }
+
+  int get _violations => _scoringOutcome.violations;
+  int get _score => _scoringOutcome.score;
 
   @override
   Widget build(BuildContext context) {
@@ -747,7 +770,9 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen>
             ),
             child: Text(_lastError!),
           ),
-        ...data.sections.map((section) {
+        ...data.sections.asMap().entries.map((entry) {
+          final sectionIndex = entry.key;
+          final section = entry.value;
           final isExpanded = _expanded.contains(section.sectionId);
           return Card(
             margin: const EdgeInsets.only(bottom: 8),
@@ -762,7 +787,7 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen>
                 }
               }),
               title: Text(
-                section.sectionName,
+                '${sectionIndex + 1}. ${section.sectionName}',
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
               subtitle: Text('${section.questions.length} пунктов'),

@@ -6,7 +6,7 @@ import pytest
 
 from src.core.security import create_access_token, hash_password, password_fingerprint
 from src.models.checklist_type import ChecklistType
-from src.models.inspection import Enterprise, Inspection, InspectionChecklist
+from src.models.inspection import Enterprise, Inspection, InspectionChecklist, SubDepartment
 from src.models.organization import Organization
 from src.models.user import User, UserRoleEntry
 
@@ -28,6 +28,7 @@ async def _create_user(
     *,
     enterprise_id=None,
     organization_id=None,
+    department_id=None,
     scope_level: str = "department",
 ) -> User:
     user = User(
@@ -44,6 +45,7 @@ async def _create_user(
             role=role,
             enterprise_id=enterprise_id,
             organization_id=organization_id,
+            department_id=department_id,
             scope_level=scope_level,
         )
     )
@@ -349,6 +351,101 @@ def test_dashboard_aggregates_include_totals(client, world):
     assert data["total_inspections"] == 2
     assert "violations_count" in data
     assert "avg_score" in data
+
+
+def test_dashboard_summary_filters_by_enterprise(client, world):
+    response = client.get(
+        f"/api/v1/reports/dashboard/summary?enterprise_id={world.ent_a.id}",
+        headers=_auth(world.admin),
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["total_inspections"] == 1
+    assert sum(data["inspections_by_status"].values()) == 1
+    recent_ids = {item["id"] for item in data["recent_inspections"]}
+    assert str(world.ins_a.id) in recent_ids
+    assert str(world.ins_b.id) not in recent_ids
+
+
+def test_dashboard_summary_filters_by_date(client, world):
+    response = client.get(
+        "/api/v1/reports/dashboard/summary?date_from=2000-01-01&date_to=2000-01-02",
+        headers=_auth(world.admin),
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["total_inspections"] == 0
+    assert data["recent_inspections"] == []
+
+
+def test_dashboard_summary_rejects_inverted_dates(client, world):
+    response = client.get(
+        "/api/v1/reports/dashboard/summary?date_from=2026-12-22&date_to=2026-12-01",
+        headers=_auth(world.admin),
+    )
+    assert response.status_code == 422
+
+
+async def test_department_scope_limits_filters(client, world, test_session):
+    dept_a1 = SubDepartment(
+        enterprise_id=world.ent_a.id, name="Цех 1", order_index=0
+    )
+    dept_a2 = SubDepartment(
+        enterprise_id=world.ent_a.id, name="Цех 2", order_index=1
+    )
+    test_session.add_all([dept_a1, dept_a2])
+    await test_session.commit()
+    await test_session.refresh(dept_a1)
+    await test_session.refresh(dept_a2)
+    dept_child = SubDepartment(
+        enterprise_id=world.ent_a.id,
+        parent_id=dept_a1.id,
+        name="Участок 1",
+        order_index=0,
+    )
+    test_session.add(dept_child)
+    await test_session.commit()
+    await test_session.refresh(dept_child)
+
+    dept_user = await _create_user(
+        test_session,
+        "dept_user@test.com",
+        "inspector",
+        enterprise_id=world.ent_a.id,
+        department_id=dept_a1.id,
+        scope_level="department",
+    )
+
+    enterprises = client.get("/api/v1/enterprises/", headers=_auth(dept_user))
+    assert enterprises.status_code == 200
+    assert {item["id"] for item in enterprises.json()} == {str(world.ent_a.id)}
+
+    departments = client.get(
+        f"/api/v1/organizations/enterprises/{world.ent_a.id}/departments",
+        headers=_auth(dept_user),
+    )
+    assert departments.status_code == 200, departments.text
+    ids = {item["id"] for item in departments.json()}
+    assert ids == {str(dept_a1.id), str(dept_child.id)}
+    assert str(dept_a2.id) not in ids
+
+    allowed = client.get(
+        f"/api/v1/reports/dashboard/summary?department_id={dept_a1.id}",
+        headers=_auth(dept_user),
+    )
+    assert allowed.status_code == 200, allowed.text
+
+    foreign_dept = client.get(
+        f"/api/v1/reports/dashboard/summary?department_id={dept_a2.id}",
+        headers=_auth(dept_user),
+    )
+    assert foreign_dept.status_code == 403
+
+    foreign_ent = client.get(
+        f"/api/v1/reports/dashboard/summary?enterprise_id={world.ent_b.id}",
+        headers=_auth(dept_user),
+    )
+    assert foreign_ent.status_code == 403
 
 
 def test_admin_can_delete_empty_organization(client, world):

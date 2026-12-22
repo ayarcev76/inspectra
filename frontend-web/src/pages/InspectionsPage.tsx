@@ -26,7 +26,11 @@ import {
   DialogContent,
   DialogActions,
 } from '@mui/material';
-import { Delete as DeleteIcon, Edit as EditIcon } from '@mui/icons-material';
+import {
+  Delete as DeleteIcon,
+  Edit as EditIcon,
+  Visibility as VisibilityIcon,
+} from '@mui/icons-material';
 import { Search as SearchIcon, Add as AddIcon, FactCheck as FactCheckIcon } from '@mui/icons-material';
 import {
   useInspections,
@@ -44,7 +48,6 @@ const inspectionStatusMap: Record<string, { label: string; color: string }> = {
   draft: { label: 'Черновик', color: 'default' },
   in_progress: { label: 'В процессе', color: 'warning' },
   completed: { label: 'Завершено', color: 'success' },
-  submitted: { label: 'Отправлена', color: 'info' },
   archived: { label: 'Архив', color: 'default' },
 };
 
@@ -212,8 +215,15 @@ export default function InspectionsPage() {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {filtered.map((insp: Inspection) => (
-                  <TableRow key={insp.id} hover>
+                {filtered.map((insp: Inspection) => {
+                  const isViewOnly = ['completed', 'archived'].includes(insp.status);
+                  return (
+                  <TableRow
+                    key={insp.id}
+                    hover
+                    onClick={() => navigate(`/inspections/${insp.id}`)}
+                    sx={{ cursor: 'pointer' }}
+                  >
                     <TableCell>
                       <Typography variant="body2" sx={{ fontWeight: 500, fontFamily: 'monospace' }}>
                         {(insp as any).inspection_no || '—'}
@@ -294,17 +304,36 @@ export default function InspectionsPage() {
                       )}
                     </TableCell>
                     <TableCell align="center">
-                      <IconButton size="small" onClick={() => navigate(`/inspections/${insp.id}`)}>
-                        <EditIcon fontSize="small" />
+                      <IconButton
+                        size="small"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          navigate(`/inspections/${insp.id}`);
+                        }}
+                        title={isViewOnly ? 'Просмотреть инспекцию' : 'Открыть инспекцию'}
+                      >
+                        {isViewOnly ? (
+                          <VisibilityIcon fontSize="small" />
+                        ) : (
+                          <EditIcon fontSize="small" />
+                        )}
                       </IconButton>
                       {isAdmin && (
-                        <IconButton size="small" onClick={() => handleDelete(insp.id)} color="error">
+                        <IconButton
+                          size="small"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDelete(insp.id);
+                          }}
+                          color="error"
+                        >
                           <DeleteIcon fontSize="small" />
                         </IconButton>
                       )}
                     </TableCell>
                   </TableRow>
-                ))}
+                  );
+                })}
                 {filtered.length === 0 && (
                   <TableRow>
                     <TableCell colSpan={9} align="center">

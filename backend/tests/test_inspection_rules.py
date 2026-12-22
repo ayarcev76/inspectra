@@ -42,14 +42,23 @@ async def env(test_session):
     return SimpleNamespace(admin=admin, ent=ent)
 
 
-def _setup_inspection(client, env, items):
+def _setup_inspection(client, env, items=None, sections=None):
+    if sections is None:
+        sections = [items]
     checklist = client.post(
         "/api/v1/checklists/",
         headers=_auth(env.admin),
         json={
             "name": "Шаблон правил",
             "type": "workspace",
-            "sections": [{"name": "Раздел", "order_index": 0, "items": items}],
+            "sections": [
+                {
+                    "name": f"Раздел {idx + 1}",
+                    "order_index": idx,
+                    "items": section_items,
+                }
+                for idx, section_items in enumerate(sections)
+            ],
         },
     )
     assert checklist.status_code == 201, checklist.text
@@ -72,7 +81,11 @@ def _setup_inspection(client, env, items):
         headers=_auth(env.admin),
     )
     assert questions.status_code == 200, questions.text
-    q = questions.json()["sections"][0]["questions"]
+    q = [
+        question
+        for section in questions.json()["sections"]
+        for question in section["questions"]
+    ]
 
     started = client.post(f"/api/v1/inspections/{ins['id']}/start", headers=_auth(env.admin))
     assert started.status_code == 200, started.text
@@ -166,9 +179,9 @@ def test_cannot_complete_with_unanswered_items(client, env):
 def test_complete_scores_pass_over_pass_plus_fail(client, env):
     ins_id, ic_id, q = _setup_inspection(
         client, env,
-        [
-            {"question": "Вопрос 1", "order_index": 0},
-            {"question": "Вопрос 2", "order_index": 1},
+        sections=[
+            [{"question": "Вопрос 1", "order_index": 0}],
+            [{"question": "Вопрос 2", "order_index": 1}],
         ],
     )
     saved = _save(client, env, ic_id, [
@@ -186,6 +199,92 @@ def test_complete_scores_pass_over_pass_plus_fail(client, env):
     assert completed.status_code == 200, completed.text
     assert completed.json()["score"] == 50
     assert completed.json()["violations_count"] == 1
+
+
+def test_na_subtypes_count_as_pass_or_fail(client, env):
+    ins_id, ic_id, q = _setup_inspection(
+        client, env,
+        sections=[
+            [{"question": "Вопрос 1", "order_index": 0}],
+            [{"question": "Вопрос 2", "order_index": 0}],
+            [{"question": "Вопрос 3", "order_index": 0}],
+            [{"question": "Вопрос 4", "order_index": 0}],
+        ],
+    )
+    saved = _save(client, env, ic_id, [
+        {"checklist_item_id": str(q[0]["item_id"]), "status": "pass"},
+        {
+            "checklist_item_id": str(q[1]["item_id"]),
+            "status": "na",
+            "na_subtype": "not_required",
+        },
+        {
+            "checklist_item_id": str(q[2]["item_id"]),
+            "status": "na",
+            "na_subtype": "cannot_check",
+        },
+        {
+            "checklist_item_id": str(q[3]["item_id"]),
+            "status": "na",
+            "na_subtype": "no_data",
+        },
+    ])
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["score"] == 75
+    assert saved.json()["violations_count"] == 1
+
+    completed = client.post(f"/api/v1/inspections/{ins_id}/complete", headers=_auth(env.admin))
+    assert completed.status_code == 200, completed.text
+    assert completed.json()["score"] == 75
+    assert completed.json()["violations_count"] == 1
+
+
+def test_fail_in_section_marks_all_section_questions_failed(client, env):
+    ins_id, ic_id, q = _setup_inspection(
+        client, env,
+        items=[
+            {"question": "Вопрос 1", "order_index": 0},
+            {"question": "Вопрос 2", "order_index": 1},
+            {"question": "Вопрос 3", "order_index": 2},
+        ],
+    )
+    saved = _save(client, env, ic_id, [
+        {"checklist_item_id": str(q[0]["item_id"]), "status": "pass"},
+        {"checklist_item_id": str(q[1]["item_id"]), "status": "pass"},
+        {
+            "checklist_item_id": str(q[2]["item_id"]),
+            "status": "fail",
+            "comment": "Нарушение",
+        },
+    ])
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["score"] == 0
+    assert saved.json()["violations_count"] == 1
+
+    completed = client.post(f"/api/v1/inspections/{ins_id}/complete", headers=_auth(env.admin))
+    assert completed.status_code == 200, completed.text
+    assert completed.json()["score"] == 0
+
+
+def test_no_data_na_triggers_section_fail_rule(client, env):
+    ins_id, ic_id, q = _setup_inspection(
+        client, env,
+        items=[
+            {"question": "Вопрос 1", "order_index": 0},
+            {"question": "Вопрос 2", "order_index": 1},
+        ],
+    )
+    saved = _save(client, env, ic_id, [
+        {"checklist_item_id": str(q[0]["item_id"]), "status": "pass"},
+        {
+            "checklist_item_id": str(q[1]["item_id"]),
+            "status": "na",
+            "na_subtype": "no_data",
+        },
+    ])
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["score"] == 0
+    assert saved.json()["violations_count"] == 1
 
 
 async def test_photo_required_blocks_completion(client, env, test_session):
@@ -278,9 +377,9 @@ async def test_photo_required_no_requires_photo_on_fail(client, env, test_sessio
 def test_delete_answer_recomputes_score(client, env):
     ins_id, ic_id, q = _setup_inspection(
         client, env,
-        [
-            {"question": "Вопрос 1", "order_index": 0},
-            {"question": "Вопрос 2", "order_index": 1},
+        sections=[
+            [{"question": "Вопрос 1", "order_index": 0}],
+            [{"question": "Вопрос 2", "order_index": 1}],
         ],
     )
     saved = _save(client, env, ic_id, [

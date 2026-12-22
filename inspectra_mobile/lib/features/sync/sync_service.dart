@@ -892,7 +892,7 @@ class SyncService extends ChangeNotifier {
           );
           final alreadyDone = item.operation == 'start'
               ? fresh.status != 'draft'
-              : (fresh.status == 'completed' || fresh.status == 'submitted');
+              : fresh.status == 'completed';
           if (alreadyDone) {
             await _db.markQueueDone(item.id);
             return (1, 0);

@@ -2,7 +2,7 @@ import { BaseEntity } from './common';
 import { ChecklistDependency, ItemFlags, NormativeRef, TimeEstimate } from './checklist';
 
 // Inspection types match backend Inspection model
-export type InspectionStatus = 'draft' | 'in_progress' | 'completed' | 'submitted' | 'archived';
+export type InspectionStatus = 'draft' | 'in_progress' | 'completed' | 'archived';
 export type ChecklistType = 'repair' | 'hot_work' | 'work_at_height' | 'gas_dangerous' | 'earth_work' | 'lifting' | 'electrical' | 'workspace';
 export type AnswerStatus = 'pass' | 'fail' | 'na';
 
@@ -10,6 +10,8 @@ export interface InspectionChecklist extends BaseEntity {
   inspection_id: string;
   checklist_id: string;
   checklist_type: ChecklistType;
+  /** Код типа чек-листа, как его отдаёт API. */
+  checklist_type_code?: string;
   status: InspectionStatus;
   started_at: string | null;
   completed_at: string | null;

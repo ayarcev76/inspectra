@@ -4,7 +4,6 @@ const statusMap: Record<InspectionStatus, { label: string; color: string }> = {
   draft: { label: 'Р§РµСЂРЅРѕРІРёРє', color: '#78909c' },
   in_progress: { label: 'Р’ РїСЂРѕС†РµСЃСЃРµ', color: '#f9a825' },
   completed: { label: 'Р—Р°РІРµСЂС€РµРЅР°', color: '#43a047' },
-  submitted: { label: 'РћС‚РїСЂР°РІР»РµРЅР°', color: '#1e88e5' },
   archived: { label: 'РђСЂС…РёРІ', color: '#bdbdbd' },
 };
 
@@ -76,7 +75,7 @@ export const mockInspections: Inspection[] = [
     work_order_no: 'WO-2024-004',
     inspection_no: 'INSP-2024-004',
     checklist_types: ['electrical', 'electrical'],
-    status: 'submitted',
+    status: 'completed',
     started_at: '2024-11-08T08:00:00Z',
     completed_at: '2024-11-08T16:00:00Z',
     submitted_at: '2024-11-08T16:00:00Z',

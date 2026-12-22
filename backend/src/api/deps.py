@@ -208,6 +208,27 @@ def user_department_ids(user: User) -> Set[UUID]:
     return _role_field(user, "department_id")
 
 
+def restricted_department_ids(user: User) -> Set[UUID] | None:
+    """Подразделения, доступные пользователю по его зоне видимости.
+
+    None — пользователь видит все подразделения доступных ему предприятий
+    (администратор, роли уровня организации/предприятия или роль без
+    привязки к конкретному подразделению). Иначе — набор id подразделений,
+    к которым привязана роль уровня «подразделение».
+    """
+    if is_admin(user):
+        return None
+    entries = user.user_roles or []
+    if any(r.scope_level in ("organization", "enterprise") for r in entries):
+        return None
+    department_ids = {
+        r.department_id
+        for r in entries
+        if r.scope_level == "department" and r.department_id
+    }
+    return department_ids or None
+
+
 def require_roles(*required: str):
     """Требует одну из ролей; проверяет роли из БД, а не claims токена."""
     allowed = set(required)

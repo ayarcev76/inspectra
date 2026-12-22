@@ -14,6 +14,7 @@ import {
   Cancel as CancelIcon,
 } from '@mui/icons-material';
 import type { ChecklistQuestion } from '@/types/inspection';
+import { naSubtypeLabel } from '@/utils/score';
 import PhotoUploader from './PhotoUploader';
 
 interface AnswerRowProps {
@@ -102,13 +103,7 @@ export default function AnswerRow({
       : answerValue.status === 'fail'
       ? 'Нет'
       : answerValue.status === 'na'
-      ? `Не применимо — ${
-          answerValue.na_subtype === 'not_required'
-            ? 'Не требуется'
-            : answerValue.na_subtype === 'no_data'
-            ? 'Нет данных'
-            : '—'
-        }`
+      ? `Не применимо — ${naSubtypeLabel(answerValue.na_subtype)}`
       : '—';
 
   const handleSelect = useCallback((status: 'pass' | 'fail' | 'na') => {
@@ -360,11 +355,7 @@ export default function AnswerRow({
               Причина Н/П
             </Typography>
             <Typography variant="body2" sx={{ color: 'text.primary' }}>
-              {answerValue.na_subtype === 'not_required'
-                ? 'Не требуется'
-                : answerValue.na_subtype === 'no_data'
-                ? 'Нет данных'
-                : '—'}
+              {naSubtypeLabel(answerValue.na_subtype)}
             </Typography>
           </Box>
         ) : (
@@ -380,6 +371,7 @@ export default function AnswerRow({
             >
               <MenuItem value="not_required">Не требуется</MenuItem>
               <MenuItem value="no_data">Нет данных</MenuItem>
+              <MenuItem value="cannot_check">Невозможно проверить</MenuItem>
             </Select>
           </FormControl>
         )
