@@ -61,6 +61,35 @@ export async function completeInspection(id: string) {
   return response.data;
 }
 
+export type InspectionReportFormat = 'pdf' | 'docx';
+
+export async function downloadInspectionReport(
+  id: string,
+  format: InspectionReportFormat
+): Promise<{ blob: Blob; filename: string | null }> {
+  const response = await api.get(`/inspections/${id}/report`, {
+    params: { format },
+    responseType: 'blob',
+    timeout: 120000,
+  });
+  const disposition = response.headers?.['content-disposition'] as string | undefined;
+  let filename: string | null = null;
+  if (disposition) {
+    const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
+    const plainMatch = /filename="?([^";]+)"?/i.exec(disposition);
+    if (utf8Match) {
+      try {
+        filename = decodeURIComponent(utf8Match[1]);
+      } catch {
+        filename = utf8Match[1];
+      }
+    } else if (plainMatch) {
+      filename = plainMatch[1];
+    }
+  }
+  return { blob: response.data as Blob, filename };
+}
+
 export async function startInspection(id: string) {
   const response = await api.post<Inspection>(`/inspections/${id}/start`);
   return response.data;

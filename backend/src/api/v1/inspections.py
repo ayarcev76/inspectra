@@ -1,8 +1,8 @@
 import asyncio
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import JSONResponse, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, update
 from typing import Dict, List
@@ -39,6 +39,7 @@ from ...schemas.inspection import (
 )
 from ...services.media_service import MediaService
 from ...services.tombstone_service import add_tombstone
+from ...services import inspection_report_service
 from ...services.checklist_dependencies import compute_auto_answers
 from ...core.scoring import calculate_score, count_outcomes, count_violations
 
@@ -782,6 +783,71 @@ async def get_inspection(
         ],
         "checklists": enriched_checklists,
     })
+
+
+@router.get("/{inspection_id}/report")
+async def download_inspection_report(
+    inspection_id: UUID,
+    format: str = Query("pdf", pattern="^(pdf|docx)$"),
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user_full),
+):
+    """Скачать отчёт о проведённой инспекции в PDF или DOCX.
+
+    Отчёт доступен только для инспекций в статусах «Завершена» и «Архив».
+    """
+    inspection = await db.get(Inspection, inspection_id)
+    if not inspection:
+        raise HTTPException(status_code=404, detail="Инспекция не найдена")
+
+    await ensure_inspection_access(db, user, inspection)
+
+    status_value = (
+        inspection.status.value
+        if hasattr(inspection.status, "value")
+        else inspection.status
+    )
+    if status_value not in inspection_report_service.REPORT_ALLOWED_STATUSES:
+        raise HTTPException(
+            status_code=409,
+            detail="Отчёт доступен только для завершённых инспекций",
+        )
+
+    data = await inspection_report_service.build_inspection_report_data(
+        db, inspection_id
+    )
+    await inspection_report_service.prepare_report_photos(data)
+
+    if format == "docx":
+        content = await asyncio.to_thread(
+            inspection_report_service.render_report_docx, data
+        )
+        media_type = (
+            "application/vnd.openxmlformats-officedocument"
+            ".wordprocessingml.document"
+        )
+        extension = "docx"
+    else:
+        content = await asyncio.to_thread(
+            inspection_report_service.render_report_pdf, data
+        )
+        media_type = "application/pdf"
+        extension = "pdf"
+
+    safe_no = "".join(
+        ch for ch in (inspection.inspection_no or str(inspection.id))
+        if ch.isalnum() or ch in "-_"
+    ) or str(inspection.id)
+    filename = f"inspection-report-{safe_no}.{extension}"
+
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @router.post("/", status_code=201)

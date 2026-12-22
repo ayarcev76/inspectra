@@ -19,10 +19,18 @@ import {
   CheckCircle as CheckCircleIcon,
   Visibility as VisibilityIcon,
   FactCheck as FactCheckIcon,
+  Download as DownloadIcon,
 } from '@mui/icons-material';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { getInspectionById, completeInspection, updateInspection, startInspection } from '@/api/inspections';
+import {
+  getInspectionById,
+  completeInspection,
+  updateInspection,
+  startInspection,
+  downloadInspectionReport,
+  type InspectionReportFormat,
+} from '@/api/inspections';
 import { getInspections } from '@/api/inspections';
 import { getApiErrorMessage } from '@/api/client';
 import type { Inspection, InspectionChecklist } from '@/types/inspection';
@@ -58,6 +66,7 @@ export default function InspectionDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saveLoading, setSaveLoading] = useState(false);
+  const [reportLoading, setReportLoading] = useState<InspectionReportFormat | null>(null);
   const [editingWorkplace, setEditingWorkplace] = useState(false);
   const [workplaceValue, setWorkplaceValue] = useState('');
 
@@ -96,6 +105,32 @@ export default function InspectionDetailPage() {
   }, [loadInspection]);
 
   useRefreshOnFocus(loadInspection);
+
+  const handleDownloadReport = useCallback(
+    async (format: InspectionReportFormat) => {
+      if (!id) return;
+      setReportLoading(format);
+      setError(null);
+      try {
+        const { blob, filename } = await downloadInspectionReport(id, format);
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download =
+          filename ||
+          `inspection-report-${inspection?.inspection_no || id}.${format}`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+      } catch (err: unknown) {
+        setError(getApiErrorMessage(err, 'Не удалось скачать отчёт'));
+      } finally {
+        setReportLoading(null);
+      }
+    },
+    [id, inspection?.inspection_no]
+  );
 
   if (loading) {
     return (
@@ -348,6 +383,52 @@ export default function InspectionDetailPage() {
               >
                 {saveLoading ? 'Завершение...' : 'Завершить инспекцию'}
               </Button>
+            )}
+            {['completed', 'archived'].includes(inspection.status) && (
+              <>
+                <Button
+                  variant="contained"
+                  startIcon={
+                    reportLoading === 'pdf' ? (
+                      <CircularProgress size={18} sx={{ color: '#fff' }} />
+                    ) : (
+                      <DownloadIcon />
+                    )
+                  }
+                  onClick={() => handleDownloadReport('pdf')}
+                  disabled={reportLoading !== null}
+                  sx={{
+                    background: 'linear-gradient(135deg, rgba(255,255,255,0.25) 0%, rgba(255,255,255,0.05) 100%)',
+                    color: '#fff',
+                    border: '1px solid rgba(255,255,255,0.5)',
+                    '&:hover': { bgcolor: 'rgba(255,255,255,0.15)' },
+                  }}
+                >
+                  {reportLoading === 'pdf' ? 'Формирование...' : 'Скачать PDF'}
+                </Button>
+                <Button
+                  variant="outlined"
+                  startIcon={
+                    reportLoading === 'docx' ? (
+                      <CircularProgress size={18} sx={{ color: '#fff' }} />
+                    ) : (
+                      <DownloadIcon />
+                    )
+                  }
+                  onClick={() => handleDownloadReport('docx')}
+                  disabled={reportLoading !== null}
+                  sx={{
+                    color: '#fff',
+                    borderColor: 'rgba(255,255,255,0.5)',
+                    '&:hover': {
+                      borderColor: '#fff',
+                      bgcolor: 'rgba(255,255,255,0.12)',
+                    },
+                  }}
+                >
+                  {reportLoading === 'docx' ? 'Формирование...' : 'Скачать DOCX'}
+                </Button>
+              </>
             )}
           </Box>
         }

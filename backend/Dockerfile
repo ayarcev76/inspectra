@@ -15,12 +15,21 @@ FROM python:3.11-slim AS production
 
 WORKDIR /app
 
-# Создаём пользователя для запуска приложения
-RUN groupadd -r appuser && useradd -r -g appuser appuser
+# Создаём пользователя для запуска приложения и домашний каталог
+# (нужен fontconfig/WeasyPrint для кэша шрифтов)
+RUN groupadd -r appuser && useradd -r -g appuser -d /home/appuser -m appuser
+ENV HOME=/home/appuser
 
-# Устанавливаем postgresql-client для migrations
+# Устанавливаем postgresql-client для migrations, библиотеки Pango для WeasyPrint
+# и шрифты с поддержкой кириллицы
 RUN apt-get update && apt-get install -y --no-install-recommends \
     postgresql-client \
+    libpango-1.0-0 \
+    libpangoft2-1.0-0 \
+    libharfbuzz0b \
+    libfontconfig1 \
+    fontconfig \
+    fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
 # Копируем установленные пакеты из builder
