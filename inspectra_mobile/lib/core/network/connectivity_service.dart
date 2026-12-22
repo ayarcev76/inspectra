@@ -16,7 +16,6 @@ class ConnectivityService extends ChangeNotifier {
   StreamSubscription<List<ConnectivityResult>>? _subscription;
 
   bool _transportOnline = false;
-  bool _canScanSubnet = false;
   bool _serverReachable = false;
   bool _searching = false;
   int _scanChecked = 0;
@@ -24,10 +23,6 @@ class ConnectivityService extends ChangeNotifier {
 
   /// Есть ли сетевой транспорт (Wi-Fi/mobile/ethernet/vpn).
   bool get transportOnline => _transportOnline;
-
-  /// Есть ли локальная сеть (Wi-Fi/ethernet/VPN), в которой имеет смысл
-  /// сканировать подсеть устройства. В мобильной сети сканирование не нужно.
-  bool get canScanSubnet => _transportOnline && _canScanSubnet;
 
   /// Доступен ли сервер по последнему прозвону/запросу.
   bool get serverReachable => _serverReachable;
@@ -70,20 +65,12 @@ class ConnectivityService extends ChangeNotifier {
           r == ConnectivityResult.ethernet ||
           r == ConnectivityResult.vpn,
     );
-    final local = results.any(
-      (r) =>
-          r == ConnectivityResult.wifi ||
-          r == ConnectivityResult.ethernet ||
-          r == ConnectivityResult.vpn,
-    );
-    _setTransportOnline(transport, localNetwork: local);
+    _setTransportOnline(transport);
   }
 
-  void _setTransportOnline(bool value, {bool localNetwork = false}) {
-    final nextLocal = value && localNetwork;
-    if (value == _transportOnline && nextLocal == _canScanSubnet) return;
+  void _setTransportOnline(bool value) {
+    if (value == _transportOnline) return;
     _transportOnline = value;
-    _canScanSubnet = nextLocal;
     if (!value) {
       _serverReachable = false;
       _searching = false;
@@ -134,8 +121,7 @@ class ConnectivityService extends ChangeNotifier {
 
   /// Изменение транспортного состояния в тестах без platform-плагина.
   @visibleForTesting
-  void setTransportOnlineForTests(bool value, {bool localNetwork = false}) =>
-      _setTransportOnline(value, localNetwork: localNetwork);
+  void setTransportOnlineForTests(bool value) => _setTransportOnline(value);
 
   @override
   void dispose() {

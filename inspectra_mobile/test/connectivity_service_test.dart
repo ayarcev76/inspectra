@@ -28,15 +28,9 @@ void main() {
     expect(connectivity.serverReachable, isFalse);
   });
 
-  test('прогресс сканирования подсети и признак локальной сети', () {
+  test('прогресс сканирования подсети', () {
     final connectivity = ConnectivityService();
     addTearDown(connectivity.dispose);
-
-    connectivity.setTransportOnlineForTests(true, localNetwork: false);
-    expect(connectivity.canScanSubnet, isFalse);
-
-    connectivity.setTransportOnlineForTests(true, localNetwork: true);
-    expect(connectivity.canScanSubnet, isTrue);
 
     connectivity.startServerScan(10);
     expect(connectivity.searching, isTrue);

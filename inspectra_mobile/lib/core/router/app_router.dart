@@ -20,11 +20,11 @@ const String kInspectionsPath = '/inspections';
 const String kNotificationsPath = '/notifications';
 
 /// Минимальное время показа анимированной заставки (полный проигрыш).
-const Duration _minSplashDuration = Duration(milliseconds: 2400);
+const Duration _minSplashDuration = kSplashAnimationDuration;
 
 /// Верхний предел показа заставки — застраховка от зависания, если
 /// восстановление сессии затянулось (например, долгий прозвон сервера).
-const Duration _maxSplashDuration = Duration(milliseconds: 6000);
+const Duration _maxSplashDuration = Duration(milliseconds: 7000);
 
 /// Построить конфигурацию маршрутов с защитой по состоянию аутентификации.
 GoRouter buildRouter(AuthProvider auth) {

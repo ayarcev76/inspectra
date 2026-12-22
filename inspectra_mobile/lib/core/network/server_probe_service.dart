@@ -12,11 +12,11 @@ import 'connectivity_service.dart';
 ///
 /// Сначала проверяются сохранённый рабочий адрес и адреса из фиксированного
 /// списка [AppConfig.allowedServerUrls]. Если ни один не отвечает, а устройство
-/// находится в локальной сети (Wi‑Fi/ethernet/VPN), сканируется подсеть
-/// устройства `/24` по шаблону `http://<ip>:8000/health`. Найденный рабочий
-/// адрес сохраняется в защищённом хранилище и проверяется первым при следующем
-/// запуске. Если сервер не найден ни одним способом — приложение работает
-/// офлайн.
+/// имеет локальный приватный IPv4-интерфейс (Wi‑Fi, ethernet, VPN или точка
+/// доступа/тетеринг), сканируется подсеть `/24` по шаблону
+/// `http://<ip>:8000/health`. Найденный рабочий адрес сохраняется в защищённом
+/// хранилище и проверяется первым при следующем запуске. Если сервер не найден
+/// ни одним способом — приложение работает офлайн.
 class ServerProbeService {
   ServerProbeService({
     Dio? dio,
@@ -233,7 +233,11 @@ class ServerProbeService {
   /// [ConnectivityService] для отображения «Ищу сервер…».
   Future<String?> _scanSubnet() async {
     final connectivity = _connectivity;
-    if (connectivity == null || !connectivity.canScanSubnet) return null;
+    // В режиме точки доступа активным транспортом Android может считать
+    // мобильный интернет (Wi-Fi клиент при этом не активен), поэтому
+    // достаточно наличия транспорта. Локальные интерфейсы отбирает
+    // _defaultSubnetHosts().
+    if (connectivity == null || !connectivity.transportOnline) return null;
 
     List<String> hosts;
     try {
@@ -281,7 +285,12 @@ class ServerProbeService {
     return found;
   }
 
-  /// Определяет адреса для сканирования в подсети `/24` текущего устройства.
+  /// Определяет адреса для сканирования в подсетях `/24` текущего устройства.
+  ///
+  /// Учитываются приватные IPv4-интерфейсы Wi‑Fi/Ethernet/VPN и интерфейсы
+  /// точки доступа (на Android они могут называться `swlan0`, `softap0`,
+  /// `ap0`, `wlan1`, `rndis0` и т.п.). Мобильные интерфейсы (`rmnet*`,
+  /// `ccmni*`, `wwan*`) исключаются, чтобы не сканировать сеть оператора.
   static Future<List<String>> _defaultSubnetHosts() async {
     final interfaces = await NetworkInterface.list(
       type: InternetAddressType.IPv4,
@@ -289,18 +298,27 @@ class ServerProbeService {
     );
     if (interfaces.isEmpty) return const [];
 
-    int priority(NetworkInterface iface) {
-      final name = iface.name.toLowerCase();
-      if (name.contains('rmnet') ||
+    bool isCellular(String name) {
+      return name.contains('rmnet') ||
           name.contains('ccmni') ||
           name.contains('wwan') ||
-          name.contains('pdp')) {
-        return -1;
-      }
-      if (name.contains('wlan') ||
+          name.contains('pdp') ||
+          name.startsWith('clat') ||
+          name.startsWith('dummy');
+    }
+
+    int priority(NetworkInterface iface) {
+      final name = iface.name.toLowerCase();
+      if (isCellular(name)) return -1;
+      if (name.startsWith('swlan') ||
+          name.contains('softap') ||
+          name.startsWith('ap') ||
+          name.contains('wlan') ||
           name.contains('wifi') ||
+          name.contains('rndis') ||
+          name.contains('tether') ||
           name.contains('eth') ||
-          name.contains('en')) {
+          name.startsWith('en')) {
         return 2;
       }
       return 1;
@@ -309,27 +327,29 @@ class ServerProbeService {
     final sorted = interfaces.toList()
       ..sort((a, b) => priority(b).compareTo(priority(a)));
 
-    InternetAddress? chosen;
+    final prefixes = <String>[];
+    final ownIps = <String>{};
     for (final iface in sorted) {
       if (priority(iface) < 0) continue;
       for (final address in iface.addresses) {
-        if (_isPrivateIpv4(address.address)) {
-          chosen = address;
-          break;
-        }
+        if (!_isPrivateIpv4(address.address)) continue;
+        ownIps.add(address.address);
+        final parts = address.address.split('.');
+        if (parts.length != 4) continue;
+        final prefix = '${parts[0]}.${parts[1]}.${parts[2]}';
+        if (!prefixes.contains(prefix)) prefixes.add(prefix);
       }
-      if (chosen != null) break;
     }
-    if (chosen == null) return const [];
+    if (prefixes.isEmpty) return const [];
 
-    final parts = chosen.address.split('.');
-    if (parts.length != 4) return const [];
-    final prefix = '${parts[0]}.${parts[1]}.${parts[2]}';
-    final own = parts[3];
     final hosts = <String>[];
-    for (var i = 1; i <= 254; i++) {
-      if (i.toString() == own) continue;
-      hosts.add('$prefix.$i');
+    final seen = <String>{};
+    for (final prefix in prefixes) {
+      for (var i = 1; i <= 254; i++) {
+        final host = '$prefix.$i';
+        if (ownIps.contains(host) || !seen.add(host)) continue;
+        hosts.add(host);
+      }
     }
     return hosts;
   }

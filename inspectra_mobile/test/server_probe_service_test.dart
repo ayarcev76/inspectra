@@ -229,7 +229,7 @@ void main() {
   test('сканирует подсеть /24, если известные адреса недоступны', () async {
     final connectivity = ConnectivityService();
     addTearDown(connectivity.dispose);
-    connectivity.setTransportOnlineForTests(true, localNetwork: true);
+    connectivity.setTransportOnlineForTests(true);
 
     const foundUrl = 'http://192.168.1.42:8000/api/v1';
     final adapter = _FakeProbeAdapter((options) async {
@@ -269,7 +269,7 @@ void main() {
   test('если сервер не найден даже сканированием — офлайн-режим', () async {
     final connectivity = ConnectivityService();
     addTearDown(connectivity.dispose);
-    connectivity.setTransportOnlineForTests(true, localNetwork: true);
+    connectivity.setTransportOnlineForTests(true);
 
     final adapter = _FakeProbeAdapter(_fail);
     final dio = Dio()..httpClientAdapter = adapter;
@@ -289,30 +289,34 @@ void main() {
     expect(connectivity.online, isFalse);
   });
 
-  test(
-    'не сканирует подсеть без локальной сети (мобильный интернет)',
-    () async {
-      final connectivity = ConnectivityService();
-      addTearDown(connectivity.dispose);
-      connectivity.setTransportOnlineForTests(true, localNetwork: false);
-      expect(connectivity.canScanSubnet, isFalse);
+  test('сканирует подсеть в режиме точки доступа (мобильный транспорт)',
+      () async {
+    final connectivity = ConnectivityService();
+    addTearDown(connectivity.dispose);
+    // Телефон раздаёт Wi-Fi: активный транспорт Android может считаться
+    // мобильным интернетом, но локальный hotspot-интерфейс существует.
+    connectivity.setTransportOnlineForTests(true);
 
-      var scanCalled = false;
-      final adapter = _FakeProbeAdapter(_fail);
-      final dio = Dio()..httpClientAdapter = adapter;
-      final probe = ServerProbeService(
-        dio: dio,
-        storage: storage,
-        connectivity: connectivity,
-        knownUrls: const ['http://10.0.2.2:8000/api/v1'],
-        subnetHostsProvider: () async {
-          scanCalled = true;
-          return ['192.168.1.2'];
-        },
-      );
+    const foundUrl = 'http://192.168.43.42:8000/api/v1';
+    final adapter = _FakeProbeAdapter((options) async {
+      if (_matchesServer(options, foundUrl)) {
+        return _healthResponse(200);
+      }
+      return _fail(options);
+    });
+    final dio = Dio()..httpClientAdapter = adapter;
+    final probe = ServerProbeService(
+      dio: dio,
+      storage: storage,
+      connectivity: connectivity,
+      knownUrls: const ['http://10.0.2.2:8000/api/v1'],
+      scanTimeout: const Duration(milliseconds: 50),
+      scanConcurrency: 4,
+      subnetHostsProvider: () async => ['192.168.43.2', '192.168.43.42'],
+    );
 
-      expect(await probe.probe(), isNull);
-      expect(scanCalled, isFalse);
-    },
-  );
+    expect(await probe.probe(), foundUrl);
+    expect(connectivity.serverReachable, isTrue);
+    expect(await storage.read(key: AppConfig.savedServerUrlKey), foundUrl);
+  });
 }
