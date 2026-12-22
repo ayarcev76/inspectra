@@ -91,8 +91,15 @@ const adminNavItems: NavItem[] = [
   { label: 'Настройки', icon: <SettingsIcon />, path: '/settings' },
 ];
 
+const inspectorHiddenPaths = ['/organizations', '/checklists'];
+
 export function getVisibleNavItems(userRoles: string[]): NavItem[] {
-  const visible = navItems;
+  // Инспекторам не показываем разделы «Организация» и «Чек-листы»
+  const hideForInspector =
+    userRoles.includes('inspector') && !userRoles.includes('admin');
+  const visible = hideForInspector
+    ? navItems.filter((item) => !inspectorHiddenPaths.includes(item.path))
+    : navItems;
   // Админские разделы — только для администраторов
   if (userRoles.includes('admin')) {
     return [...visible, ...adminNavItems];

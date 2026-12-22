@@ -1103,6 +1103,15 @@ class AppDatabase extends _$AppDatabase {
     return result;
   }
 
+  /// Коды типов, для которых в кэше есть хотя бы один активный шаблон.
+  Future<Set<String>> activeTemplateTypeCodes() async {
+    final rows = await (select(cachedTemplates)
+          ..where((t) =>
+              t.userId.equals(currentUserId) & t.isActive.equals(true)))
+        .get();
+    return rows.map((t) => t.typeCode).toSet();
+  }
+
   Future<ChecklistTemplate?> findTemplateForChecklist({
     String? templateId,
     required String typeCode,

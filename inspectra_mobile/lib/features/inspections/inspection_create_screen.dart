@@ -80,6 +80,7 @@ class _InspectionCreateScreenState extends State<InspectionCreateScreen>
   List<SubDepartment> _departments = [];
   List<ContractorOrganization> _contractors = [];
   List<ChecklistType> _checklistTypes = [];
+  Set<String> _availableTypeCodes = {};
 
   String? _organizationId;
   String? _enterpriseId;
@@ -127,6 +128,8 @@ class _InspectionCreateScreenState extends State<InspectionCreateScreen>
       // без ожидания сетевых запросов и их таймаутов.
       final enterprises = await _orgRepo.getEnterprises(allowNetwork: false);
       final types = await _orgRepo.getChecklistTypes(allowNetwork: false);
+      final availableTypeCodes = await AppServices.instance.database
+          .activeTemplateTypeCodes();
       final scoped = _applyEnterpriseScope(enterprises, user);
 
       List<Organization> organizations = [];
@@ -139,6 +142,7 @@ class _InspectionCreateScreenState extends State<InspectionCreateScreen>
       setState(() {
         _enterprises = scoped;
         _checklistTypes = types;
+        _availableTypeCodes = availableTypeCodes;
         _organizations = organizations;
         _contractors = contractors;
         _loading = false;
@@ -162,6 +166,8 @@ class _InspectionCreateScreenState extends State<InspectionCreateScreen>
     try {
       final enterprises = await _orgRepo.getEnterprises(forceRefresh: true);
       final types = await _orgRepo.getChecklistTypes(forceRefresh: true);
+      final availableTypeCodes = await AppServices.instance.database
+          .activeTemplateTypeCodes();
       final organizations = user?.isAdmin == true
           ? await _orgRepo.getOrganizations(forceRefresh: true)
           : <Organization>[];
@@ -170,6 +176,7 @@ class _InspectionCreateScreenState extends State<InspectionCreateScreen>
       setState(() {
         _enterprises = _applyEnterpriseScope(enterprises, user);
         _checklistTypes = types;
+        _availableTypeCodes = availableTypeCodes;
         _organizations = organizations;
         _contractors = contractors;
       });
@@ -291,6 +298,28 @@ class _InspectionCreateScreenState extends State<InspectionCreateScreen>
     setState(() {
       permit.issuedAt = picked;
       permit.dateController.text = _formatPermitDate(picked);
+    });
+  }
+
+  void _toggleWorkType(String code) {
+    if (!_selectedTypes.contains(code) && !_availableTypeCodes.contains(code)) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('Будет доступно позже')),
+        );
+      return;
+    }
+    setState(() {
+      if (_selectedTypes.contains(code)) {
+        _selectedTypes.remove(code);
+        _permits.remove(code)?.dispose();
+      } else {
+        _selectedTypes.add(code);
+        if (_workPermitLabels.containsKey(code)) {
+          _permits.putIfAbsent(code, () => _WorkPermitState());
+        }
+      }
     });
   }
 
@@ -689,19 +718,7 @@ class _InspectionCreateScreenState extends State<InspectionCreateScreen>
                                 width: cardWidth,
                                 height: cardHeight,
                                 selected: _selectedTypes.contains(t.code),
-                                onTap: () => setState(() {
-                                  if (_selectedTypes.contains(t.code)) {
-                                    _selectedTypes.remove(t.code);
-                                    _permits.remove(t.code)?.dispose();
-                                  } else {
-                                    _selectedTypes.add(t.code);
-                                    if (_workPermitLabels
-                                        .containsKey(t.code)) {
-                                      _permits.putIfAbsent(
-                                          t.code, () => _WorkPermitState());
-                                    }
-                                  }
-                                }),
+                                onTap: () => _toggleWorkType(t.code),
                               ))
                           .toList(),
                     );

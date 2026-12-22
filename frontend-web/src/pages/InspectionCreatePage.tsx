@@ -20,6 +20,7 @@ import {
   DialogTitle,
   DialogContent,
   DialogActions,
+  Snackbar,
 } from '@mui/material';
 import {
   ArrowBack as ArrowBackIcon,
@@ -84,7 +85,8 @@ import { getContractors, createContractor } from '@/api/contractors';
 import type { ContractorOrganization } from '@/types/contractor';
 import { getDepartments, type EnterpriseItem, type DepartmentItem } from '@/api/organizations';
 import { getChecklistTypes } from '@/api/checklistTypes';
-import type { ChecklistTypeEntity } from '@/types/checklist';
+import { getChecklists } from '@/api/checklists';
+import type { Checklist, ChecklistTypeEntity } from '@/types/checklist';
 import { authStore } from '@/stores/authStore';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 
@@ -126,6 +128,9 @@ export default function InspectionCreatePage() {
   const [enterprises, setEnterprises] = useState<EnterpriseItem[]>([]);
   const [departments, setDepartments] = useState<DepartmentItem[]>([]);
   const [checklistTypes, setChecklistTypes] = useState<ChecklistTypeEntity[]>([]);
+  // Коды типов, для которых есть хотя бы один активный чек-лист (шаблон).
+  const [availableChecklistTypes, setAvailableChecklistTypes] = useState<Set<string>>(new Set());
+  const [unavailableNotice, setUnavailableNotice] = useState(false);
   const [contractors, setContractors] = useState<ContractorOrganization[]>([]);
 
   // Form state
@@ -182,6 +187,21 @@ export default function InspectionCreatePage() {
         // Ignore
       }
 
+      // Load active checklists to know which types are available
+      try {
+        const checklists = await getChecklists({ limit: 100, is_active: true });
+        setAvailableChecklistTypes(
+          new Set(
+            checklists
+              .filter((cl: Checklist) => cl.is_active !== false)
+              .map((cl: Checklist) => cl.type)
+              .filter(Boolean)
+          )
+        );
+      } catch {
+        setAvailableChecklistTypes(new Set());
+      }
+
       await loadContractors();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Ошибка загрузки данных');
@@ -221,6 +241,10 @@ export default function InspectionCreatePage() {
 
   const handleChecklistTypeChange = (code: string) => {
     const willSelect = !selectedChecklistTypes.includes(code);
+    if (willSelect && !availableChecklistTypes.has(code)) {
+      setUnavailableNotice(true);
+      return;
+    }
     setSelectedChecklistTypes((prev) =>
       prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]
     );
@@ -800,6 +824,14 @@ export default function InspectionCreatePage() {
           </Box>
         </Box>
       </Paper>
+
+      <Snackbar
+        open={unavailableNotice}
+        autoHideDuration={2500}
+        onClose={() => setUnavailableNotice(false)}
+        message="Будет доступно позже"
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      />
 
       <Dialog
         open={contractorDialogOpen}

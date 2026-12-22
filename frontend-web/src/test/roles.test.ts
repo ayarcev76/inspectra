@@ -16,4 +16,18 @@ describe('видимость административных разделов �
       expect(labels).toContain('Инспекции');
     }
   });
+
+  it('inspector не видит разделы «Организация» и «Чек-листы»', () => {
+    const labels = getVisibleNavItems(['inspector']).map((item) => item.label);
+    expect(labels).not.toContain('Организация');
+    expect(labels).not.toContain('Чек-листы');
+  });
+
+  it('admin, coordinator и scheduler видят «Организация» и «Чек-листы»', () => {
+    for (const role of ['admin', 'coordinator', 'scheduler']) {
+      const labels = getVisibleNavItems([role]).map((item) => item.label);
+      expect(labels).toContain('Организация');
+      expect(labels).toContain('Чек-листы');
+    }
+  });
 });
