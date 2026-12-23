@@ -47,6 +47,18 @@ flutter test
 flutter build apk --debug        # build/app/outputs/flutter-apk/app-debug.apk
 ```
 
+Сборка APK с Firebase Cloud Messaging (значения — из `google-services.json` Android-приложения `com.inspectra.inspectra_mobile`):
+
+```bash
+flutter build apk --debug \
+  --dart-define=FIREBASE_API_KEY=... \
+  --dart-define=FIREBASE_APP_ID=... \
+  --dart-define=FIREBASE_MESSAGING_SENDER_ID=... \
+  --dart-define=FIREBASE_PROJECT_ID=...
+```
+
+Если `FIREBASE_*` не заданы, приложение запускается без push (сервис работает в выключенном режиме). На сервере должны быть настроены `FCM_PROJECT_ID` и `FCM_SERVICE_ACCOUNT_FILE`/`FCM_SERVICE_ACCOUNT_JSON` (см. `DEPLOY.md`).
+
 Установка на устройство:
 
 ```bash

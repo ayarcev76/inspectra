@@ -65,6 +65,20 @@ python3 -c "import secrets; print(secrets.token_urlsafe(48))"   # JWT_SECRET
 
 Push-уведомления (опционально): `PUSH_NOTIFICATIONS_ENABLED=true`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `FCM_PROJECT_ID`, `FCM_SERVICE_ACCOUNT_FILE` / `FCM_SERVICE_ACCOUNT_JSON`. Для e-mail включите `NOTIFICATIONS_ENABLED=true` и настройте `SMTP_*` в `backend/.env` (или переменных сервиса backend).
 
+### Мобильный push (Firebase Cloud Messaging)
+
+1. В [Firebase Console](https://console.firebase.google.com/) создайте проект и добавьте Android-приложение с package name `com.inspectra.inspectra_mobile`.
+2. В настройках проекта → **Service accounts** → **Generate new private key** скачайте JSON сервисного аккаунта и положите его в `secrets/firebase-service-account.json` (папка `secrets/` игнорируется git и монтируется в контейнеры как `/app/secrets`).
+3. В `.env` укажите:
+
+```env
+FCM_PROJECT_ID=<project_id из JSON>
+FCM_SERVICE_ACCOUNT_FILE=/app/secrets/firebase-service-account.json
+```
+
+4. Пересоздайте сервисы: `docker compose up -d --force-recreate backend celery-worker celery-beat`. Проверка: `GET /api/v1/push/status` должен вернуть `"fcm_configured": true`.
+5. Для сборки APK возьмите параметры Android-приложения из `google-services.json` (Project settings → Your apps) и передайте через `--dart-define`: `FIREBASE_API_KEY`, `FIREBASE_APP_ID`, `FIREBASE_MESSAGING_SENDER_ID`, `FIREBASE_PROJECT_ID`.
+
 > В production не используйте `docker-compose.override.yml` (dev-оверрайд с hot-reload).
 
 ## 5. Запуск

@@ -53,6 +53,9 @@ class _HomeScreenState extends State<HomeScreen>
   void onScreenShown() {
     _load(showLoading: false);
     _triggerSync();
+    unawaited(
+      AppServices.instance.notificationsController.refreshUnreadCount(),
+    );
   }
 
   void _triggerSync() {
@@ -139,10 +142,22 @@ class _HomeScreenState extends State<HomeScreen>
                             ],
                           ),
                         ),
-                        IconButton(
-                          tooltip: 'Уведомления',
-                          icon: const Icon(Icons.notifications_outlined),
-                          onPressed: () => context.push(kNotificationsPath),
+                        ListenableBuilder(
+                          listenable: AppServices
+                              .instance.notificationsController,
+                          builder: (context, _) {
+                            final unread = AppServices
+                                .instance.notificationsController.unreadCount;
+                            return IconButton(
+                              tooltip: 'Уведомления',
+                              icon: Badge.count(
+                                count: unread,
+                                isLabelVisible: unread > 0,
+                                child: const Icon(Icons.notifications_outlined),
+                              ),
+                              onPressed: () => context.push(kNotificationsPath),
+                            );
+                          },
                         ),
                         IconButton(
                           tooltip: 'Профиль',

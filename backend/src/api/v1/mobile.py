@@ -69,7 +69,13 @@ def _parse_since(value: Optional[str]) -> Optional[datetime]:
 
 
 def _user_payload(user) -> Dict[str, Any]:
-    scope_level, organization_id, enterprise_id = AuthService._compute_scope(user)
+    (
+        scope_level,
+        organization_id,
+        enterprise_id,
+        department_id,
+        contractor_organization_id,
+    ) = AuthService._compute_scope(user)
     return {
         "id": str(user.id),
         "email": user.email,
@@ -84,6 +90,11 @@ def _user_payload(user) -> Dict[str, Any]:
                 "enterprise_id": str(ur.enterprise_id) if ur.enterprise_id else None,
                 "organization_id": str(ur.organization_id) if ur.organization_id else None,
                 "department_id": str(ur.department_id) if ur.department_id else None,
+                "contractor_organization_id": (
+                    str(ur.contractor_organization_id)
+                    if getattr(ur, "contractor_organization_id", None)
+                    else None
+                ),
                 "scope_level": ur.scope_level,
             }
             for ur in (user.user_roles or [])
@@ -91,6 +102,8 @@ def _user_payload(user) -> Dict[str, Any]:
         "scope_level": scope_level,
         "organization_id": organization_id,
         "enterprise_id": enterprise_id,
+        "department_id": department_id,
+        "contractor_organization_id": contractor_organization_id,
     }
 
 

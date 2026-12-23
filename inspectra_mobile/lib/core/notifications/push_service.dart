@@ -22,6 +22,9 @@ class PushService {
   static final GlobalKey<ScaffoldMessengerState> messengerKey =
       GlobalKey<ScaffoldMessengerState>();
 
+  /// Счётчик полученных foreground-сообщений: по нему экраны обновляют inbox.
+  final ValueNotifier<int> foregroundMessageTick = ValueNotifier<int>(0);
+
   String? _token;
   bool _configured = false;
   bool _initialized = false;
@@ -70,7 +73,7 @@ class PushService {
         _token = newToken;
         unawaited(registerForCurrentUser());
       });
-      FirebaseMessaging.onMessage.listen(_showForegroundMessage);
+      FirebaseMessaging.onMessage.listen(_handleForegroundMessage);
     } catch (e) {
       debugPrint('Push: не удалось инициализировать Firebase: $e');
       _configured = false;
@@ -110,6 +113,11 @@ class PushService {
     } catch (_) {
       // Сервер недоступен — токен отвяжется при следующем входе/выходе.
     }
+  }
+
+  void _handleForegroundMessage(RemoteMessage message) {
+    foregroundMessageTick.value++;
+    _showForegroundMessage(message);
   }
 
   void _showForegroundMessage(RemoteMessage message) {

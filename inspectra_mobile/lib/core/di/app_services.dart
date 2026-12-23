@@ -4,6 +4,7 @@ import '../network/connectivity_service.dart';
 import '../network/server_probe_service.dart';
 import '../../data/remote/auth_api.dart';
 import '../../data/remote/checklist_types_api.dart';
+import '../../data/remote/inbox_api.dart';
 import '../../data/remote/inspections_api.dart';
 import '../../data/remote/media_api.dart';
 import '../../data/remote/mobile_api.dart';
@@ -15,6 +16,7 @@ import '../../data/repositories/organizations_repository.dart';
 import '../../features/photos/photo_cache_service.dart';
 import '../auth/token_storage.dart';
 import '../network/api_client.dart';
+import '../notifications/notifications_controller.dart';
 import '../notifications/push_service.dart';
 
 /// Простой контейнер сервисов (ручная инициализация зависимостей).
@@ -38,6 +40,9 @@ class AppServices {
   late final InspectionsApi inspectionsApi = InspectionsApi(apiClient);
   late final MediaApi mediaApi = MediaApi(apiClient);
   late final MobileApi mobileApi = MobileApi(apiClient);
+  late final InboxApi inboxApi = InboxApi(apiClient);
+  late final NotificationsController notificationsController =
+      NotificationsController(api: inboxApi, pushService: pushService);
 
   late final AppDatabase database = AppDatabase();
 

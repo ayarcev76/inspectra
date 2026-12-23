@@ -1,6 +1,9 @@
 package com.inspectra.inspectra_mobile
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.os.Build
+import android.os.Bundle
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -16,6 +19,28 @@ import java.security.spec.ECGenParameterSpec
 class MainActivity : FlutterFragmentActivity() {
     private val channelName = "com.inspectra.inspectra_mobile/biometric"
     private val keyAlias = "inspectra_biometric_key"
+    private val pushChannelId = "inspectra_notifications"
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        createPushNotificationChannel()
+    }
+
+    // Канал уведомлений по умолчанию для FCM (Android 8+), чтобы push
+    // приходили в канал «Уведомления Inspectra», а не в системный fallback.
+    private fun createPushNotificationChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        if (manager.getNotificationChannel(pushChannelId) != null) return
+        val channel = NotificationChannel(
+            pushChannelId,
+            "Уведомления Inspectra",
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = "Push-уведомления об инспекциях и событиях"
+        }
+        manager.createNotificationChannel(channel)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)

@@ -32,6 +32,9 @@ __pycache__/
 login.json
 response.json
 *.sqlite
+secrets/
+*service-account*.json
+google-services.json
 
 # MinIO data
 /data/
