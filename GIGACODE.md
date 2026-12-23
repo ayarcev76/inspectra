@@ -1,151 +1,127 @@
-# Inspectra — GigaCode Context
+# Inspectra — контекст для разработчика / ИИ-ассистента
 
-## Project
-B2B SaaS для инспекций промышленной безопасности. 4 роли: Admin, Scheduler, Coordinator, Inspector.
-3 кода: FastAPI бэкенд, React фронтенд, Flutter мобильное приложение.
+**Обновлено:** 23.12.2026
 
-> ⚠️ **ОБЯЗАТЕЛЬНО: После каждого изменения кода — пересобирай контейнеры, запускай их и проверяй, что изменения применились в контейнере!**
-> Это неотъемлемая часть завершения любой задачи — проект запускается в Docker.
+## Проект
+
+B2B-система инспекций промышленной безопасности. Три кодовые базы: FastAPI backend, React web, Flutter mobile.
+Роли: `admin`, `inspector`, `manager`, `contractor` (миграция `031_role_model_manager_contractor`). У пользователя может быть несколько ролей и scope (`admin` / `organization` / `enterprise` / `department`).
+
+> ⚠️ **ОБЯЗАТЕЛЬНО: после каждого изменения кода — пересобирай контейнеры, запускай их и проверяй, что изменения применились в контейнере.**
 > ```bash
-> docker compose up -d --build backend    # после изменений в backend/
-> docker compose up -d --build frontend   # после изменений в frontend-web/
-> docker compose up -d --build            # после изменений в обоих
+> docker compose up -d --build backend celery-worker celery-beat   # после backend/
+> docker compose up -d --build frontend                            # после frontend-web/
+> docker compose up -d --build                                     # после обоих
 > ```
-> Без пересборки контейнеры не увидят изменения.
-> **После пересборки и запуска обязательно убедись, что изменения реально применились в контейнере:**
 > ```bash
-> docker compose ps                                             # контейнеры запущены и healthy
-> docker compose exec backend grep -n "<маркер изменения>" /app/<путь_к_файлу>   # изменения внутри образа
-> docker compose logs --tail=50 backend                         # старт без ошибок
-> docker compose logs --tail=50 frontend
+> docker compose ps
+> docker compose exec backend grep -n "<маркер изменения>" /app/<путь>
+> docker compose logs --tail=50 backend
+> curl http://localhost:8000/health
 > ```
+> Dev-оверрайд (`docker-compose.override.yml`) монтирует `backend/src`, `backend/migrations`, `frontend-web/src`; миграции при старте API применяет `docker-entrypoint.sh` (`alembic upgrade head`).
 
-## Docker (docker-compose.yml) — 7 сервисов
-```
-docker compose up -d          # запустить всё
-docker compose up -d postgres redis minio  # только инфраструктура
-docker compose logs -f backend    # логи
-docker compose exec backend bash  # shell в контейнере
-docker compose down -v            # полная очистка
-```
+## Docker (7 сервисов)
 
-Сервисы: postgres:15, redis:7, minio (S3), backend (FastAPI:8000), celery-worker, celery-beat, frontend (nginx:80).
-Dev-оверрайд: `docker-compose.override.yml` — монтирует исходники для hot-reload.
-
-## Backend (backend/)
 ```
-python -m uvicorn src.main:app --reload   # dev-сервер (port 8000)
-alembic upgrade head                       # миграции
+docker compose up -d                         # запустить всё
+docker compose up -d postgres redis minio    # только инфраструктура
+docker compose logs -f backend
+docker compose exec backend bash
+docker compose down -v                       # остановить и удалить тома
 ```
 
-Структура: `src/{main,config,core,api/v1,models,schemas,services,workers}`
-- `src/main.py` — FastAPI app, middleware, error handlers, startup periodic_cleanup
-- `src/config.py` — pydantic-settings, `.env` через `model_config.env_file`
-- `src/api/deps.py` — `get_current_user` (JWT decode + blacklist check), `require_role`, `require_any_role`
-- `src/api/v1/router.py` — prefix `/api/v1`, 9 тегов: auth, users, checklists, inspections, media, platforms, reports, registration, settings
-- `src/core/token_blacklist.py` — in-memory blacklist, cleanup каждые 300с
-- `src/core/dependencies.py` — `get_db` (AsyncSession), engine
-- `src/models/base.py` — Base, TimestampMixin, UUIDMixin, `pg_enum()` helper
-- `src/services/` — business logic: auth, checklist, export, inspection, media, rbac
-- `src/workers/` — Celery: app, notification, photo_sync, report_gen
-- `src/schemas/` — Pydantic v2 schemas (base + domain)
+Сервисы: `postgres:15-alpine` (5432), `redis:7-alpine` (6379), `minio` (9000/9001), `backend` (FastAPI:8000), `celery-worker`, `celery-beat`, `frontend` (nginx:80).
 
-## Frontend (frontend-web/)
+## Backend (`backend/`)
+
 ```
-npm run dev          # Vite, port 3000, proxy /api → localhost:8000
-npm run build        # production сборка
+cd backend
+python -m uvicorn src.main:app --reload    # dev-сервер (8000)
+alembic upgrade head                        # миграции
+pytest                                      # тесты (отдельная БД inspectra_test)
 ```
 
-Структура: `src/{api,App.tsx,components,hooks,lib,main.tsx,mock,pages,routes.tsx,stores,theme,types}`
-- `src/routes.tsx` — **обычные import** (НЕ React.lazy). RouteGuard для auth/role. 11 маршрутов + login/register.
-- `src/api/client.ts` — axios instance с **refresh token retry** (401 → auto refresh → retry).
-- `src/stores/authStore.ts` — Zustand, **без persist middleware**. Синхронное localStorage: load при init, save на каждое изменение. **Проверка TTL токена при загрузке** — если access token истёк, сессия сбрасывается.
-- `src/stores/toastStore.ts` — toast notifications.
-- `src/theme/` — MUI theme.
-- `@/` alias → `./src/`.
-- **Важно:** `PlansPage.tsx` использует `useEffect` для загрузки данных (не `useState`).
+Структура `src/`: `main.py`, `config.py`, `api/v1`, `core`, `models`, `schemas`, `services`, `repositories`, `workers`.
 
-## Mobile (inspectra_mobile/)
-Flutter 3.44+, Dart 3.12.2. Стек: Provider (state), Dio (HTTP), Drift/SQLite
-(локальная БД), go_router (навигация), camera/image_picker/geolocator/image
-(фото со штампом даты/времени/геометки), connectivity_plus (офлайн-индикатор).
+Роутеры `/api/v1` (теги): `auth`, `users`, `checklists`, `checklist-types`, `inspections`, `media`, `reports`, `registration`, `settings`, `organizations`, `mobile`, `contractors`, `notifications`, `push`; плюс глобальный алиас `GET /enterprises/` и `/health`.
 
-Офлайн-первое приложение инспектора: авторизация, создание инспекции
-(каскад Организация → Предприятие → Подразделение с фильтрацией по scope),
-заполнение чек-листов, фото со штампом, очередь синхронизации.
+Ключевые модули:
+- `src/config.py` — pydantic-settings, `.env`; `JWT_SECRET` обязателен и проверяется на слабость/длину.
+- `src/api/deps.py` — `get_current_user`, `get_current_user_full`, `require_role`, scope-условия (`enterprise_scope_condition`, `inspection_scope_condition`, `ensure_*_access`).
+- `src/core/token_blacklist.py` — in-memory blacklist по самому JWT; очистка каждые 300 с.
+- `src/core/rate_limiter.py` — login 5/5 мин, registration 3/10 мин, refresh 30/мин, biometric 10/5 мин.
+- `src/core/scoring.py` — единая формула оценки (правила «Н/П» и раздела).
+- `src/services/` — `auth_service` (в т.ч. `_compute_scope`), `checklist_service`, `checklist_dependencies`, `inspection_service`, `inspection_report_service` (PDF/DOCX), `export_service`, `media_service`, `notification_service`, `push_service`, `rbac_service`, `tombstone_service`, `user_service`.
+- `src/workers/` — Celery app + `report_gen` (еженедельная презентация чт 09:00, месячные отчёты 1-го числа 00:05, Europe/Moscow). Расписание в `src/workers/app.py`.
+- Миграции: `backend/migrations/versions/` (последняя `035_user_notifications`).
+
+Бизнес-правила, которые нельзя ломать:
+- Ответы/фото доступны только в статусе инспекции `in_progress`; иначе 409.
+- Завершение инспекции требует всех ответов, комментариев у нарушений и обязательных фото.
+- Зависимости пунктов: валидация без циклов/дублей; автоответы с `is_auto=true`.
+- Офлайн-синхронизация: `client_uuid`, `client_answer_id`, `SyncTombstone`, 409 `ANSWER_CONFLICT`.
+
+## Frontend (`frontend-web/`)
+
+```
+npm run dev       # Vite, прокси /api → localhost:8000
+npm run build
+npm test          # Vitest + Testing Library
+```
+
+Структура `src/`: `api`, `components`, `hooks`, `lib`, `pages`, `push`, `stores`, `theme`, `types`, `routes.tsx`.
+- `routes.tsx` — обычные import (НЕ `React.lazy`), `RouteGuard` для auth/role. Актуальные маршруты: `/`, `/inspections`, `/inspections/new`, `/inspections/:id`, `/inspections/:id/checklists/:checklistId`, `/inspections/:id/violations/:answerId`, `/checklists`, `/checklists/new`, `/checklists/:id`, `/checklists/:id/edit`, `/organizations`, `/contractors` (admin), `/users` (admin), `/settings` (admin), `/settings/notifications` (admin), `/notifications`, `/mobile-app`, `/profile`.
+- `src/api/client.ts` — axios с refresh-token retry (401 → refresh → retry).
+- `src/stores/authStore.ts` — Zustand без `persist`; синхронный localStorage + проверка TTL JWT при загрузке.
+- `src/components/AppLayout.tsx` — меню; инспектору/подрядчику скрыты «Организация» и «Чек-листы».
+- `apex`-подобных библиотек нет; UI — MUI 5.
+
+## Mobile (`inspectra_mobile/`)
+
+Flutter (Dart 3.12.2), версия `3.0.9+12`. Стек: Provider, Dio, Drift/SQLite, go_router, camera/geolocator/image, connectivity_plus, local_auth, firebase_messaging.
 
 ```
 flutter pub get
-dart run build_runner build        # генерация Drift (app_database.g.dart)
-flutter run                        # запуск (API_BASE_URL по умолчанию 10.0.2.2:8000)
-flutter build apk --debug          # сборка APK (compileSdk = 37)
+dart run build_runner build          # Drift (app_database.g.dart)
+flutter analyze --no-pub             # без --no-pub зависает!
+flutter test
+flutter build apk --debug
 ```
 
-Структура `lib/`: `core/` (config, network, auth, di, router, theme, constants),
-`data/` (models, remote, repositories, local/Drift), `features/` (auth,
-inspections, checklists, photos, sync, profile, splash).
+Структура `lib/`: `core/` (config, network, auth, di, router, theme, notifications), `data/` (models, remote, repositories, local/Drift), `features/` (splash, auth, home, inspections, checklists, photos, sync, notifications, profile), `widgets/`.
 
-> Конфигурация API задаётся `--dart-define=API_BASE_URL=http://host:8000/api/v1`.
-> По умолчанию `http://10.0.2.2:8000/api/v1` (хост из Android-эмулятора).
-> Адрес сервера можно сменить в приложении: **Профиль → «Адрес сервера»**
-> (сохраняется в secure storage, применяется к `Dio.options.baseUrl` в рантайме).
-> Для физического устройства по USB: `adb reverse tcp:8000 tcp:8000`.
+- Офлайн-первый режим: bootstrap после входа, локальная БД, очередь синхронизации, delta-sync/tombstones.
+- Адрес сервера: `allowedServerUrls` (`http://10.0.2.2:8000/api/v1`), прозвон, сканирование подсети /24, индикатор доступности. Для устройства по USB: `adb reverse tcp:8000 tcp:8000`.
+- Биометрия: Android Keystore + ECDSA P-256; iOS не поддержан.
+- Правила заполнения: ответы/фото только в `in_progress`; для `draft`/`completed` — чтение; бэкенд отклоняет 409.
+- Фото: сразу в `LocalPhotos`, загрузка через очередь; дубли локальных/серверных не показываются.
 
-Правила редактирования: ответы/фото доступны только когда инспекция «В работе»
-(`in_progress`). Для `draft`/`completed` экран заполнения переходит в режим
-только чтения (баннер, неактивные кнопки); бэкенд также отклоняет сохранение
-ответов (HTTP 409).
+## Auth
 
-Фото (офлайн-первый режим): снятый файл сразу пишется в `LocalPhotos` и, если
-ответ уже синхронизирован, загружается на сервер; иначе — уходит при
-синхронизации (`SyncService`, по сети/таймеру). Локальные и серверные фото не
-дублируются в UI.
+- JWT HS256: access 15 мин, refresh 7 дней; rotation — старый токен в blacklist.
+- Blacklist работает по самому JWT-токену (не по refresh_id).
+- Logout: `POST /auth/logout` + blacklist токена.
+- Все бизнес-эндпоинты защищены через `get_current_user` / `get_current_user_full`.
+- Биометрия: `POST /auth/biometric/register|challenge|login`, `DELETE /auth/biometric/devices/{id}`; флаг `BIOMETRIC_ENABLED`.
+- Админ для локального входа: `admin@inspectra.ru` / `admin123` (сменить в production).
 
-## Auth Pattern
-- JWT HS256: access token 15 мин, refresh 7 дней.
-- Refresh token rotation: старый токен блокируется при рефреше.
-- **Blacklist работает по самому JWT-токену** (не по refresh_id).
-- Logout → POST /auth/logout + blacklist текущего refresh-токена.
-- Все бизнес-эндпоинты защищены через `get_current_user` (HTTPBearer).
-- JWT_SECRET в `.env` (не в git).
+## Известные паттерны и подводные камни
 
-## Known Patterns & Pitfalls
-- **UsersPage** — использовать `editingUserIdRef` для отслеживания редактирования, `key={openDialog}` на Dialog, явные `id` на TextField, `setSearch('')` при открытии диалога.
-- **authStore** — без `persist` middleware. Синхронное чтение/запись localStorage. **Проверка TTL токена** при загрузке из localStorage.
-- **CORS_ORIGINS** — принимает строку или список (field_validator).
-- **Backend commit** — авто-commit в `get_db` обернут в try/except для совместимости с явными commit в endpoint'ах.
-- **user_roles** — обновляются отдельно при смене роли.
-- **Scope logic** — вынесена в `AuthService._compute_scope()`. Не дублируй.
-- **Media upload** — использовать `asyncio.to_thread()` вместо `run_in_executor`.
-- **Reports** — использовать batch-load через `id.in_(...)` вместо N+1 `db.get()`.
+- **UsersPage** — `editingUserIdRef`, `key={openDialog}` на Dialog, явные `id` на TextField, `setSearch('')` при открытии диалога.
+- **authStore** — без `persist`; синхронный localStorage; проверка TTL.
+- **CORS_ORIGINS** — строка или список (`field_validator`).
+- **Backend commit** — авто-commit в `get_db` обёрнут в try/except для совместимости с явными commit.
+- **user_roles** — несколько ролей, обновляются отдельно; scope считается в `AuthService._compute_scope()`.
+- **Media upload** — `asyncio.to_thread()` вместо `run_in_executor`.
+- **Reports** — batch-load через `id.in_(...)`, без N+1.
 - **Checklist creation** — один `flush()` в конце, не в цикле.
-- **List endpoints** — оборачивай `result.scalars().all()` в `list()`.
+- **List endpoints** — `list(result.scalars().all())`.
+- **Mobile state** — экраны читают локальную БД; сеть только в bootstrap и синхронизации.
 
-## Routes (frontend)
-| Path | Component | Auth |
-|------|-----------|------|
-| `/login` | LoginPage | Public |
-| `/register` | RegisterPage | Public |
-| `/` | DashboardPage | Required |
-| `/inspections` | InspectionsPage | Required |
-| `/inspections/:id` | InspectionDetailPage | Required |
-| `/checklists` | ChecklistsPage (tabs: checklists + safety-rules) | Required |
-| `/checklists/new` | ChecklistEditorPage | Required |
-| `/checklists/:id/edit` | ChecklistEditorPage | Required |
-| `/checklists/:id` | ChecklistEditorPage | Required |
-| `/organizations` | OrganizationsPage | Required |
-| `/users` | UsersPage | Admin |
-| `/settings` | SettingsPage | Admin |
-| `/plans` | PlansPage | Required |
-| `/assignments` | AssignmentsPage | Required |
-| `/mobile-app` | MobileAppPage | Required |
-| `/profile` | ProfilePage | Required |
-| `*` | Navigate → `/` | — |
+## Окружение и секреты
 
-> ⚠️ `/safety-rules` удалён. Теперь это вкладка "Ключевые правила" в `/checklists`.
-
-## Env & Secrets
-- `backend/.env` — dev окружение (не коммитить).
-- `backend/.env.example` — шаблон.
-- `DEPLOY.md` — план деплоя на Ubuntu VDS.
-- Production: `JWT_SECRET`, `POSTGRES_PASSWORD`, `MINIO_PASSWORD` — генерировать через `openssl rand -hex 32`.
+- Корневой `.env` — для docker compose (шаблон `.env.example`).
+- `backend/.env` — dev-окружение backend (шаблон `backend/.env.example`).
+- Production: `JWT_SECRET`, `POSTGRES_PASSWORD`, `MINIO_SECRET_KEY` — генерировать `openssl rand -hex 32` / `secrets.token_urlsafe(48)`; не коммитить.
+- `DEPLOY.md` — план развёртывания на Ubuntu VDS.

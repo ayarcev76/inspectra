@@ -35,7 +35,7 @@ async def create_initial_admin():
         # Создаём администратора
         admin = User(
             email="admin@inspectra.ru",
-            password_hash=hash_password("admin_pass_123"),
+            password_hash=hash_password("admin123"),
             full_name="Администратор Системы",
             is_active=True,
         )
@@ -52,7 +52,7 @@ async def create_initial_admin():
         await db.commit()
         print("[OK] Администратор создан:")
         print(f"   Email:    admin@inspectra.ru")
-        print(f"   Пароль:   admin_pass_123")
+        print(f"   Пароль:   admin123")
         print(f"   Роль:     admin")
         print(f"\n[WARN] Обязательно измените пароль после первого входа!")
 

@@ -1,231 +1,158 @@
-# ============================================================
-# Inspectra — Деплой на VDS Ubuntu
-# ============================================================
-# 
-# ПЛАН:
-# 1. Подготовка сервера (Ubuntu 22.04 LTS)
-# 2. Установка Docker + Docker Compose
-# 3. Настройка безопасности
-# 4. Настройка домена и HTTPS (Let's Encrypt)
-# 5. Деплой приложения
-# 6. Мониторинг и бэкапы
-# ============================================================
+# Inspectra — развёртывание на VDS Ubuntu
 
-# ------------------------------------------------------------
-# ЭТАП 1: Подготовка сервера
-# ------------------------------------------------------------
+**Обновлено:** 23.12.2026
 
-# Обновить систему
+Цель: развернуть Inspectra на сервере Ubuntu 22.04 LTS (2 CPU / 4 GB RAM / 40 GB SSD) через Docker Compose с HTTPS.
+
+## 1. Подготовка сервера
+
+```bash
 sudo apt update && sudo apt upgrade -y
+sudo apt install -y git curl ufw fail2ban ca-certificates
+```
 
-# Установить базовые утилиты
-sudo apt install -y curl git vim
+## 2. Установка Docker и Docker Compose
 
-# ------------------------------------------------------------
-# ЭТАП 2: Установка Docker + Docker Compose
-# ------------------------------------------------------------
-
-# Добавить репозиторий Docker
-curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg
-echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
-
-# Установить Docker
-sudo apt update
-sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-
-# Добавить текущего пользователя в группу docker (без sudo)
+```bash
+curl -fsSL https://get.docker.com | sh
 sudo usermod -aG docker $USER
-# Выйти и войти снова, или: newgrp docker
+newgrp docker
+docker --version && docker compose version
+```
 
-# ------------------------------------------------------------
-# ЭТАП 3: Подготовка окружения
-# ------------------------------------------------------------
+## 3. Получение кода
 
-# Создать директорию для проекта
-sudo mkdir -p /opt/inspectra
+```bash
+sudo mkdir -p /opt/inspectra && sudo chown $USER:$USER /opt/inspectra
+git clone <your-repo-url> /opt/inspectra
 cd /opt/inspectra
+```
 
-# Создать .env файл с production-параметрами
-sudo tee .env << 'EOF'
-# База данных
+## 4. Настройка `.env`
+
+Скопируйте шаблон и заполните секреты:
+
+```bash
+cp .env.example .env
+```
+
+Обязательные переменные:
+
+```env
 POSTGRES_DB=inspectra
-POSTGRES_USER=inspectra_prod
-POSTGRES_PASSWORD=СЛЮЧАЙНЫЙ_ПАРОЛЬ_32_СИМВОЛА
-POSTGRES_HOST=localhost
-POSTGRES_PORT=5432
-DATABASE_URL=postgresql+asyncpg://inspectra_prod:СЛЮЧАЙНЫЙ_ПАРОЛЬ_32_СИМВОЛА@postgres:5432/inspectra
+POSTGRES_USER=inspectra
+POSTGRES_HOST=postgres
+POSTGRES_PASSWORD=<сгенерировать>
 
-# Redis
-REDIS_URL=redis://redis:6379/0
+MINIO_ROOT_USER=minio
+MINIO_ROOT_PASSWORD=<сгенерировать>
+MINIO_SECRET_KEY=<то же, что MINIO_ROOT_PASSWORD>
 
-# MinIO (S3 хранилище для фото)
-MINIO_ENDPOINT=minio:9000
-MINIO_ACCESS_KEY=minio_prod
-MINIO_SECRET_KEY=ЕЩЁ_СЛЮЧАЙНЫЙ_ПАРОЛЬ_32_СИМВОЛА
-
-# JWT
-JWT_SECRET=СЮДА_ГЕНЕРАТОМ_ГЕНЕРИРУЕМ_256_БИТ_КЛЮЧ
+JWT_SECRET=<сгенерировать, минимум 32 символа>
 JWT_ALGORITHM=HS256
+JWT_ACCESS_TOKEN_MINUTES=15
+JWT_REFRESH_TOKEN_DAYS=7
 
-# CORS — укажи свой домен
-CORS_ORIGINS=https://inspectra.example.com,https://www.inspectra.example.com
+CORS_ORIGINS=https://inspectra.example.com
+```
 
-# Port
-API_PORT=8000
-DEBUG=false
-EOF
+Генерация секретов:
 
-# Сгенерировать безопасные пароли:
-#   openssl rand -hex 16         # для POSTGRES_PASSWORD и MINIO_SECRET_KEY
-#   openssl rand -hex 32         # для JWT_SECRET
+```bash
+openssl rand -hex 24   # POSTGRES_PASSWORD / MINIO_*
+python3 -c "import secrets; print(secrets.token_urlsafe(48))"   # JWT_SECRET
+```
 
-# ------------------------------------------------------------
-# ЭТАП 4: Деплой приложения
-# ------------------------------------------------------------
+Push-уведомления (опционально): `PUSH_NOTIFICATIONS_ENABLED=true`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `FCM_PROJECT_ID`, `FCM_SERVICE_ACCOUNT_FILE` / `FCM_SERVICE_ACCOUNT_JSON`. Для e-mail включите `NOTIFICATIONS_ENABLED=true` и настройте `SMTP_*` в `backend/.env` (или переменных сервиса backend).
 
-# Загрузить код на сервер (git clone или scp)
-# git clone <your-repo-url> .
-# или
-# scp -r ./* user@your-server:/opt/inspectra/
+> В production не используйте `docker-compose.override.yml` (dev-оверрайд с hot-reload).
 
-# Проверить Dockerfile'ы и docker-compose.yml
+## 5. Запуск
 
-# Собрать и запустить
-sudo docker compose build
-sudo docker compose up -d
+```bash
+docker compose up -d --build
+docker compose ps
+curl http://localhost:8000/health
+```
 
-# Проверить статус
-sudo docker compose ps
+Миграции Alembic применяются автоматически при старте `backend` (`docker-entrypoint.sh`).
 
-# Посмотреть логи бэкенда
-sudo docker compose logs -f backend
+Создание администратора (если БД пустая):
 
-# Создать админа (запустить на бэкенде)
-sudo docker compose exec backend python setup_test_admin.py
+```bash
+docker compose exec backend python create_initial_admin.py
+```
 
-# ------------------------------------------------------------
-# ЭТАП 5: Настройка домена и HTTPS (Let's Encrypt)
-# ------------------------------------------------------------
+Локальные учётные данные по умолчанию: `admin@inspectra.ru` / `admin123` — **обязательно смените пароль** после первого входа.
 
-# Если есть домен (например, inspectra.example.com):
+## 6. Домен и HTTPS (Let's Encrypt)
 
-# 1. Настроить A-запись домена на IP сервера
-# 2. Установить Certbot
-sudo apt install -y certbot python3-certbot-nginx
+1. Направьте A-запись домена на IP сервера.
+2. Установите certbot и получите сертификат (веб-сервер на порту 80 должен быть доступен):
 
-# 3. Получить SSL-сертификат (создаём временный nginx.conf)
-sudo tee /etc/nginx/sites-available/inspectra << 'EOF'
-server {
-    listen 80;
-    server_name inspectra.example.com;
-
-    location / {
-        return 301 https://$host$request_uri;
-    }
-
-    location /.well-known/acme-challenge/ {
-        root /var/www/certbot;
-    }
-}
-EOF
-
-sudo ln -s /etc/nginx/sites-available/inspectra /etc/nginx/sites-enabled/
-sudo nginx -t && sudo systemctl reload nginx
-
-# Генерация сертификата
+```bash
+sudo apt install -y certbot
 sudo certbot certonly --standalone -d inspectra.example.com
+```
 
-# 4. Обновить nginx.conf для HTTPS
-#    В frontend-web/nginx.conf заменить 80 на 443 ssl
-#    Добавить SSL конфиг
+3. Обновите `frontend-web/nginx.conf`: `server_name inspectra.example.com;`, добавьте SSL-конфигурацию (443, сертификаты `/etc/letsencrypt/live/inspectra.example.com/`), проксирование `/api` на `backend:8000` и редирект 80 → 443.
+4. Смонтируйте `/etc/letsencrypt` в контейнер `frontend` и пробросьте порт 443 в `docker-compose.yml`, затем пересоберите:
 
-# 5. Настроить автоматическое обновление сертификатов
+```bash
+docker compose up -d --build frontend
+```
+
+5. Автопродление:
+
+```bash
 sudo crontab -e
-# Добавить:
-# 0 3 * * * certbot renew --quiet && docker compose restart nginx
+# 0 3 * * * certbot renew --quiet --deploy-hook "docker compose -f /opt/inspectra/docker-compose.yml restart frontend"
+```
 
-# ------------------------------------------------------------
-# ЭТАП 6: Обновить frontend-web/nginx.conf для production
-# ------------------------------------------------------------
+## 7. Безопасность сервера
 
-# В frontend-web/nginx.conf заменить:
-#   server_name localhost; → server_name inspectra.example.com;
-#   добавить SSL конфиг после получения сертификата
-
-# ------------------------------------------------------------
-# ЭТАП 7: Безопасность (дополнительно)
-# ------------------------------------------------------------
-
-# firewall (ufw)
-sudo ufw allow 22/tcp    # SSH
-sudo ufw allow 80/tcp    # HTTP
-sudo ufw allow 443/tcp   # HTTPS
+```bash
+sudo ufw allow 22
+sudo ufw allow 80
+sudo ufw allow 443
 sudo ufw enable
+sudo systemctl enable --now fail2ban
+```
 
-# Отключить root SSH-логин
-sudo sed -i 's/^PermitRootLogin.*/PermitRootLogin no/' /etc/ssh/sshd_config
-sudo systemctl reload sshd
+В `/etc/ssh/sshd_config`: `PermitRootLogin no`, вход по ключу; перезапустить `ssh`.
 
-# Создать пользователя без sudo (опционально)
-sudo adduser deployer
-sudo usermod -aG sudo deployer
+## 8. Бэкапы PostgreSQL
 
-# ------------------------------------------------------------
-# ЭТАП 8: Бэкапы
-# ------------------------------------------------------------
+Скрипт `/opt/inspectra/backup-db.sh`:
 
-# Бэкап PostgreSQL
-sudo tee /opt/inspectra/backup-db.sh << 'EOF'
-#!/bin/bash
-BACKUP_DIR=/opt/inspectra/backups
-mkdir -p $BACKUP_DIR
-DATE=$(date +%Y%m%d_%H%M%S)
-docker compose exec -T postgres pg_dump -U inspectra_prod inspectra | gzip > $BACKUP_DIR/db_$DATE.sql.gz
-# Хранить последние 7 дней
-find $BACKUP_DIR -name "db_*.sql.gz" -mtime +7 -delete
-EOF
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+cd /opt/inspectra
+mkdir -p backups
+docker compose exec -T postgres pg_dump -U inspectra inspectra > "backups/inspectra-$(date +%F).sql"
+find backups -name 'inspectra-*.sql' -mtime +7 -delete
+```
 
-sudo chmod +x /opt/inspectra/backup-db.sh
+```bash
+chmod +x backup-db.sh
+crontab -e
+# 0 2 * * * /opt/inspectra/backup-db.sh
+```
 
-# Добавить в cron (ежедневный бэкап в 2:00)
-echo "0 2 * * * /opt/inspectra/backup-db.sh" | sudo tee /etc/cron.d/inspectra-backup
+## 9. Мониторинг (опционально)
 
-# ------------------------------------------------------------
-# ЭТАП 9: Мониторинг (опционально, Prometheus + Grafana)
-# ------------------------------------------------------------
+- Логи: `docker compose logs -f --tail=200 backend`, ротация через `logging` driver (`json-file`, `max-size`, `max-file`) в `docker-compose.yml`.
+- Healthcheck backend — `GET /health` (уже в Dockerfile).
+- По желанию добавить Prometheus + Grafana отдельными сервисами.
 
-# Добавить в docker-compose.yml:
-#   prometheus:
-#     image: prom/prometheus
-#     volumes:
-#       - ./prometheus.yml:/etc/prometheus/prometheus.yml
-#       - prometheus_data:/prometheus
-#     ports:
-#       - "9090:9090"
+## 10. Обновление
 
-#   grafana:
-#     image: grafana/grafana
-#     ports:
-#       - "3000:3000"
+```bash
+cd /opt/inspectra
+git pull
+docker compose up -d --build
+docker compose ps && curl http://localhost:8000/health
+```
 
-# ------------------------------------------------------------
-# ИТОГОВАЯ СТРУКТУРА НА СЕРВЕРЕ
-# ------------------------------------------------------------
-
-# /opt/inspectra/
-# ├── docker-compose.yml
-# ├── .env                      # production секреты
-# ├── backend/
-# │   ├── Dockerfile
-# │   ├── requirements.txt
-# │   ├── src/
-# │   ├── migrations/
-# │   └── setup_test_admin.py
-# ├── frontend-web/
-# │   ├── Dockerfile
-# │   ├── nginx.conf
-# │   ├── docker-entrypoint.sh
-# │   └── src/
-# ├── inspectra_mobile/         # Flutter (пустой проект)
-# ├── backups/                  # бэкапы БД
-# └── backup-db.sh
+Мобильное приложение: APK для страницы `/mobile-app` кладётся в `frontend-web/public/` (файлы `*.apk`) и попадает в образ при сборке `frontend`.
