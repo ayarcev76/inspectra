@@ -236,7 +236,7 @@ Vitest + Testing Library + jsdom: `npm test` (8 тестовых файлов: �
 
 ## 5. Mobile (`inspectra_mobile/`)
 
-**Версия:** `3.1.0+13` (Flutter, Android; iOS-часть биометрии не реализована).
+**Версия:** `3.1.1+14` (Flutter, Android; iOS-часть биометрии не реализована).
 
 Офлайн-первое приложение инспектора:
 
