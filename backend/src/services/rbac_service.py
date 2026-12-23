@@ -47,13 +47,13 @@ class RBACService:
         """Проверить, является ли пользователь администратором."""
         return await self.has_role(user_id, UserRole.ADMIN.value)
 
-    async def check_scheduler(self, user_id: str) -> bool:
+    async def check_manager(self, user_id: str) -> bool:
         """Проверить, является ли пользователь руководителем."""
-        return await self.has_role(user_id, UserRole.SCHEDULER.value)
+        return await self.has_role(user_id, UserRole.MANAGER.value)
 
-    async def check_coordinator(self, user_id: str) -> bool:
-        """Проверить, является ли пользователь координатором."""
-        return await self.has_role(user_id, UserRole.COORDINATOR.value)
+    async def check_contractor(self, user_id: str) -> bool:
+        """Проверить, является ли пользователь представителем подрядчика."""
+        return await self.has_role(user_id, UserRole.CONTRACTOR.value)
 
     async def check_inspector(self, user_id: str) -> bool:
         """Проверить, является ли пользователь инспектором."""

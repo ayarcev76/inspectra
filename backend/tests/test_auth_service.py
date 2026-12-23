@@ -29,7 +29,7 @@ def mock_user():
     role1 = MagicMock(spec=UserRoleEntry)
     role1.role = "inspector"
     role2 = MagicMock(spec=UserRoleEntry)
-    role2.role = "coordinator"
+    role2.role = "manager"
     user.user_roles = [role1, role2]
 
     return user, user_id
@@ -102,7 +102,7 @@ class TestRefresh:
         real_token = create_refresh_token(
             {
                 "sub": str(user_id),
-                "roles": ["inspector", "coordinator"],
+                "roles": ["inspector", "manager"],
                 "pv": password_fingerprint(user.password_hash),
             }
         )

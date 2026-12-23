@@ -29,6 +29,7 @@ class UserRoleOut(BaseModel):
     enterprise_id: Optional[UUID] = None
     organization_id: Optional[UUID] = None
     department_id: Optional[UUID] = None
+    contractor_organization_id: Optional[UUID] = None
     scope_level: str = "admin"
     role: str
     created_at: datetime
@@ -54,6 +55,7 @@ class UserRoleCreate(BaseModel):
     enterprise_id: Optional[str] = None
     organization_id: Optional[str] = None
     department_id: Optional[str] = None
+    contractor_organization_id: Optional[str] = None
     scope_level: str = "admin"
     role: str
 

@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Paper,
   Typography,
@@ -16,6 +17,7 @@ import {
   Web as WebIcon,
   MobileFriendly as MobileIcon,
   Assessment as ReportIcon,
+  Notifications as NotificationsIcon,
 } from '@mui/icons-material';
 import { useSettings, useUpdateSettingsBulk } from '@/hooks/useSettings';
 import PageHeader from '@/components/PageHeader';
@@ -199,6 +201,7 @@ function SettingsSection({
 // ── Main Page ─────────────────────────────────────────────────────────
 
 export default function SettingsPage() {
+  const navigate = useNavigate();
   const { data: settings, isLoading, error } = useSettings();
   const updateBulk = useUpdateSettingsBulk();
   const [saving, setSaving] = useState(false);
@@ -302,6 +305,36 @@ export default function SettingsPage() {
           {saveError}
         </Alert>
       )}
+
+      <Paper
+        elevation={0}
+        sx={{
+          p: 2,
+          mb: 3,
+          borderRadius: 3,
+          border: '1px solid #e2e8f0',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 2,
+          flexWrap: 'wrap',
+        }}
+      >
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+          <NotificationsIcon color="primary" />
+          <Box>
+            <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+              Уведомления
+            </Typography>
+            <Typography variant="body2" color="text.secondary">
+              События, каналы доставки и получатели с учётом ролей и зон видимости.
+            </Typography>
+          </Box>
+        </Box>
+        <Button variant="contained" onClick={() => navigate('/settings/notifications')}>
+          Настроить уведомления
+        </Button>
+      </Paper>
 
       {/* Sections */}
       {SETTINGS_SECTIONS.map((section) => (

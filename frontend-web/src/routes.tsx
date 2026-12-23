@@ -17,6 +17,8 @@ import ContractorsPage from './pages/ContractorsPage';
 import UsersPage from './pages/UsersPage';
 import ProfilePage from './pages/ProfilePage';
 import SettingsPage from './pages/SettingsPage';
+import NotificationsPage from './pages/NotificationsPage';
+import InboxPage from './pages/InboxPage';
 import MobileAppPage from './pages/MobileAppPage';
 
 export function Routes() {
@@ -70,6 +72,15 @@ export function Routes() {
             </RouteGuard>
           }
         />
+        <Route
+          path="settings/notifications"
+          element={
+            <RouteGuard requiredRole="admin">
+              <NotificationsPage />
+            </RouteGuard>
+          }
+        />
+        <Route path="notifications" element={<InboxPage />} />
         <Route path="mobile-app" element={<MobileAppPage />} />
         <Route path="profile" element={<ProfilePage />} />
       </Route>

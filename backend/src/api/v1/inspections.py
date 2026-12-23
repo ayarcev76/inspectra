@@ -41,6 +41,7 @@ from ...services.media_service import MediaService
 from ...services.tombstone_service import add_tombstone
 from ...services import inspection_report_service
 from ...services.checklist_dependencies import compute_auto_answers
+from ...services.notification_service import dispatch_event
 from ...core.scoring import calculate_score, count_outcomes, count_violations
 
 router = APIRouter(prefix="/inspections")
@@ -863,16 +864,17 @@ async def create_inspection(
     создавая дубликат и новый номер.
     """
     enterprise_id = UUID(body.enterprise_id)
-    # Создавать инспекции могут инспектор и координатор в пределах своего scope.
+    # Создавать инспекции могут инспектор и администратор в пределах своего scope.
+    # Руководитель и подрядчик работают в режиме просмотра.
     # ensure_enterprise_access(..., write=True) предназначен для редактирования
     # самого предприятия и запрещён инспектору, поэтому здесь проверяем доступ
     # к предприятию на чтение (scope) и роль создателя.
     if not is_admin(user):
         roles = {r.role for r in (user.user_roles or [])}
-        if not ({"inspector", "coordinator"} & roles):
+        if "inspector" not in roles:
             raise HTTPException(
                 status_code=403,
-                detail="Создание инспекции доступно инспектору или координатору",
+                detail="Создание инспекции доступно инспектору",
             )
     await ensure_enterprise_access(db, user, enterprise_id, write=False)
 
@@ -1096,12 +1098,14 @@ async def start_inspection(
     if not inspection:
         raise HTTPException(status_code=404, detail="Инспекция не найдена")
     await ensure_inspection_access(db, user, inspection, write=True)
+    transitioned = False
     if inspection.status == InspectionStatus.IN_PROGRESS.value:
         # Идемпотентный повтор: инспекция уже начата — возвращаем текущее состояние.
         pass
     elif inspection.status != InspectionStatus.DRAFT.value:
         raise HTTPException(status_code=400, detail="Можно начать только из черновика")
     else:
+        transitioned = True
         inspection.status = InspectionStatus.IN_PROGRESS.value
         inspection.started_at = inspection.started_at or datetime.now(timezone.utc).replace(tzinfo=None)
     inspection.updated_at = datetime.now(timezone.utc)
@@ -1131,6 +1135,9 @@ async def start_inspection(
         if template:
             ic.checklist_name = template.name
 
+    if transitioned:
+        await dispatch_event(db, "inspection_started", inspection=inspection)
+
     return JSONResponse(content=_inspection_to_dict(inspection))
 
 
@@ -1145,6 +1152,7 @@ async def complete_inspection(
     if not inspection:
         raise HTTPException(status_code=404, detail="Инспекция не найдена")
     await ensure_inspection_access(db, user, inspection, write=True)
+    transitioned = False
     if inspection.status == InspectionStatus.COMPLETED.value:
         # Идемпотентный повтор завершения (например, после обрыва связи).
         pass
@@ -1153,6 +1161,7 @@ async def complete_inspection(
     else:
         await _validate_inspection_completion(db, inspection)
 
+        transitioned = True
         inspection.status = InspectionStatus.COMPLETED.value
         inspection.completed_at = datetime.now(timezone.utc).replace(tzinfo=None)
         inspection.updated_at = datetime.now(timezone.utc)
@@ -1187,6 +1196,9 @@ async def complete_inspection(
         template = await _resolve_template_for_ic(db, ic)
         if template:
             ic.checklist_name = template.name
+
+    if transitioned:
+        await dispatch_event(db, "inspection_completed", inspection=inspection)
 
     return JSONResponse(content=_inspection_to_dict(inspection))
 
@@ -1789,6 +1801,28 @@ async def save_checklist_answers(
         inspection.updated_at = datetime.now(timezone.utc)
 
     await db.flush()
+
+    submitted_item_ids = {UUID(a.checklist_item_id) for a in body.answers}
+    critical_labels: List[str] = []
+    for answer in all_answers:
+        if answer.checklist_item_id not in submitted_item_ids:
+            continue
+        if answer.status != AnswerStatus.FAIL.value:
+            continue
+        flags = flags_by_item.get(answer.checklist_item_id)
+        if flags is None:
+            continue
+        if flags.stop_work and "Остановка работ" not in critical_labels:
+            critical_labels.append("Остановка работ")
+        if flags.gross_violation and "Грубое нарушение" not in critical_labels:
+            critical_labels.append("Грубое нарушение")
+    if critical_labels and inspection is not None:
+        await dispatch_event(
+            db,
+            "inspection_critical_violation",
+            inspection=inspection,
+            context={"violation_labels": ", ".join(critical_labels)},
+        )
 
     return AnswerSaveResponse(
         score=insp_score,

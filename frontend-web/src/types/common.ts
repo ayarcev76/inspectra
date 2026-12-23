@@ -1,4 +1,4 @@
-export type UserRole = 'admin' | 'inspector' | 'coordinator' | 'scheduler';
+export type UserRole = 'admin' | 'inspector' | 'manager' | 'contractor';
 
 export type UserScopeLevel = 'admin' | 'organization' | 'enterprise' | 'department';
 
@@ -8,6 +8,7 @@ export interface UserRoleEntry {
   enterprise_id: string | null;
   organization_id: string | null;
   department_id: string | null;
+  contractor_organization_id: string | null;
   scope_level: UserScopeLevel;
   role: UserRole;
   created_at: string;

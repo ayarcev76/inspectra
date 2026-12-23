@@ -9,6 +9,7 @@ from typing import List
 from uuid import UUID
 
 from ...core.dependencies import get_db
+from ...core.constants import UserRole
 from ...models.user import User, UserRoleEntry
 from ...schemas.user import UserCreate, UserOut, UserUpdate, UserRoleCreate, UserListResponse
 from ...api.deps import get_current_user, get_current_user_full, get_current_user_with_scope
@@ -16,6 +17,66 @@ from ...api.v1.registration import get_admin_user
 from ...core.security import hash_password, verify_password, validate_password_strength
 
 router = APIRouter(prefix="/users")
+
+ALLOWED_ROLES = {role.value for role in UserRole}
+MANAGER_SCOPES = {"organization", "enterprise", "department"}
+
+
+def _uuid_or_none(value) -> UUID | None:
+    if not value:
+        return None
+    try:
+        return UUID(str(value))
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=422, detail="Некорректный идентификатор области видимости")
+
+
+def _build_role_entry(user_id: UUID, role_data: dict) -> UserRoleEntry:
+    """Проверить и собрать запись роли пользователя.
+
+    scope_level='admin' разрешён только роли admin. Руководитель может быть
+    привязан к организации, предприятию или подразделению; подрядчик — к
+    подрядной организации.
+    """
+    role_name = role_data.get("role", "inspector")
+    if role_name not in ALLOWED_ROLES:
+        raise HTTPException(status_code=422, detail=f"Неизвестная роль: {role_name}")
+
+    organization_id = _uuid_or_none(role_data.get("organization_id"))
+    enterprise_id = _uuid_or_none(role_data.get("enterprise_id"))
+    department_id = _uuid_or_none(role_data.get("department_id"))
+    contractor_organization_id = _uuid_or_none(role_data.get("contractor_organization_id"))
+
+    if role_name == "admin":
+        scope_level = "admin"
+        organization_id = enterprise_id = department_id = contractor_organization_id = None
+    elif role_name == "contractor":
+        if not contractor_organization_id:
+            raise HTTPException(
+                status_code=422,
+                detail="Для роли «Подрядчик» укажите подрядную организацию",
+            )
+        scope_level = "organization"
+        organization_id = enterprise_id = department_id = None
+    else:
+        scope_level = role_data.get("scope_level", "department")
+        if scope_level not in MANAGER_SCOPES:
+            scope_level = "department"
+        contractor_organization_id = None
+        if scope_level == "organization":
+            enterprise_id = department_id = None
+        elif scope_level == "enterprise":
+            department_id = None
+
+    return UserRoleEntry(
+        user_id=user_id,
+        role=role_name,
+        organization_id=organization_id,
+        enterprise_id=enterprise_id,
+        department_id=department_id,
+        contractor_organization_id=contractor_organization_id,
+        scope_level=scope_level,
+    )
 
 
 async def _get_user_with_roles(db: AsyncSession, user_id: UUID) -> User | None:
@@ -46,6 +107,9 @@ def _user_dict(user: User) -> dict:
                 "enterprise_id": str(r.enterprise_id) if r.enterprise_id else None,
                 "organization_id": str(r.organization_id) if r.organization_id else None,
                 "department_id": str(r.department_id) if r.department_id else None,
+                "contractor_organization_id": (
+                    str(r.contractor_organization_id) if r.contractor_organization_id else None
+                ),
                 "scope_level": r.scope_level,
                 "role": r.role,
                 "created_at": r.created_at.isoformat() if r.created_at else None,
@@ -194,17 +258,7 @@ async def create_user(
     # Создаём роли если указаны
     if body.roles:
         for role_data in body.roles:
-            role_name = role_data.get("role", "inspector")
-            default_scope = "admin" if role_name == "admin" else "department"
-            role_entry = UserRoleEntry(
-                user_id=user.id,
-                role=role_name,
-                enterprise_id=UUID(role_data["enterprise_id"]) if role_data.get("enterprise_id") else None,
-                organization_id=UUID(role_data["organization_id"]) if role_data.get("organization_id") else None,
-                department_id=UUID(role_data["department_id"]) if role_data.get("department_id") else None,
-                scope_level=role_data.get("scope_level", default_scope),
-            )
-            db.add(role_entry)
+            db.add(_build_role_entry(user.id, role_data))
 
     await db.flush()
 
@@ -249,17 +303,7 @@ async def update_user(
 
         # Создаём новые роли
         for role_data in new_roles:
-            role_name = role_data.get("role", "inspector")
-            default_scope = "admin" if role_name == "admin" else "department"
-            role_entry = UserRoleEntry(
-                user_id=user.id,
-                role=role_name,
-                enterprise_id=UUID(role_data["enterprise_id"]) if role_data.get("enterprise_id") else None,
-                organization_id=UUID(role_data["organization_id"]) if role_data.get("organization_id") else None,
-                department_id=UUID(role_data["department_id"]) if role_data.get("department_id") else None,
-                scope_level=role_data.get("scope_level", default_scope),
-            )
-            db.add(role_entry)
+            db.add(_build_role_entry(user.id, role_data))
 
     await db.flush()
 

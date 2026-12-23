@@ -137,7 +137,7 @@ async def get_inspector_monthly_report(
     target_id = UUID(inspector_id)
     if not is_admin(user) and target_id != user.id:
         roles = role_names(user)
-        if not ({"coordinator", "scheduler"} & roles):
+        if not ({"manager", "contractor"} & roles):
             raise HTTPException(status_code=403, detail="Нет доступа к отчёту другого инспектора")
 
     now = datetime.now()

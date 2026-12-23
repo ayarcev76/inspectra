@@ -20,14 +20,16 @@ Future<void> _probeAndSync(
   }
 }
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
 
   final services = AppServices.instance;
+  await services.pushService.initialize();
   final authProvider = AuthProvider(
     services.authRepository,
     syncService: services.syncService,
+    pushService: services.pushService,
   );
   final connectivity = services.connectivity;
 

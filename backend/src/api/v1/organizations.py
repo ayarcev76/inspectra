@@ -29,11 +29,8 @@ router = APIRouter(prefix="/organizations")
 
 
 def _assert_org_access(user, organization_id):
-    """Разрешить доступ только администратору или владельцу организации."""
-    scope = user.get("scope_level")
-    if scope == "admin":
-        return
-    if scope == "organization" and organization_id is not None and user.get("organization_id") == organization_id:
+    """Изменение структуры организаций доступно только администратору."""
+    if user.get("scope_level") == "admin":
         return
     raise HTTPException(status_code=403, detail="Доступ запрещён")
 

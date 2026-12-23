@@ -4,17 +4,20 @@ import 'package:flutter/foundation.dart';
 
 import '../../data/models/user.dart';
 import '../../data/repositories/auth_repository.dart';
+import '../../core/notifications/push_service.dart';
 import '../sync/sync_service.dart';
 
 /// Состояние аутентификации и первичной загрузки данных для UI.
 class AuthProvider extends ChangeNotifier {
-  AuthProvider(this._repository, {SyncService? syncService})
-      : _sync = syncService {
+  AuthProvider(this._repository, {SyncService? syncService, PushService? pushService})
+      : _sync = syncService,
+        _push = pushService {
     _repository.onSessionExpired = _onSessionExpired;
   }
 
   final AuthRepository _repository;
   final SyncService? _sync;
+  final PushService? _push;
 
   /// Верхний предел ожидания фонового обновления токенов, чтобы оно
   /// не удерживало UI. После таймаута результат всё равно применяется,
@@ -70,6 +73,7 @@ class AuthProvider extends ChangeNotifier {
     if (_user != null) {
       _needsBootstrap = await _computeNeedsBootstrap();
       notifyListeners();
+      unawaited(_push?.registerForCurrentUser());
       if (_needsBootstrap) {
         unawaited(_runBootstrap());
       }
@@ -148,6 +152,7 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
     try {
       _user = await _repository.login(email.trim(), password);
+      unawaited(_push?.registerForCurrentUser());
       // Первичную загрузку требуется выполнить только если у пользователя ещё
       // нет локальных данных (bootstrap ранее не завершался). Если кеш
       // сохранён, пропускаем bootstrap — работаем с данными последней
@@ -178,6 +183,7 @@ class AuthProvider extends ChangeNotifier {
         return false;
       }
       _user = result.user;
+      unawaited(_push?.registerForCurrentUser());
       _needsBootstrap = await _computeNeedsBootstrap();
       if (_needsBootstrap) {
         unawaited(_runBootstrap());
@@ -292,6 +298,7 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<void> logout() async {
+    await _push?.unregister();
     await _repository.logout();
     _user = null;
     _needsBootstrap = false;

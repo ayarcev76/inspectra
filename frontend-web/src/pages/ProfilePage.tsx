@@ -38,12 +38,13 @@ import { toastStore } from '@/stores/toastStore';
 import { UserRole } from '@/types/common';
 import { getMyProfile, updateMyProfile, changePassword } from '@/api/users';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import WebPushSettings from '@/components/WebPushSettings';
 
 const roleLabels: Record<UserRole, string> = {
   admin: 'Администратор',
   inspector: 'Инспектор',
-  coordinator: 'Координатор',
-  scheduler: 'Планировщик',
+  manager: 'Руководитель',
+  contractor: 'Подрядчик',
 };
 
 interface TabPanelProps {
@@ -558,62 +559,12 @@ export default function ProfilePage() {
 
         {/* Вкладка: Уведомления */}
         <TabPanel value={tabValue} index={2}>
-          <Box sx={{ maxWidth: 480 }}>
+          <Box>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-              Настройте способы и тип уведомлений, которые вы хотите получать от системы.
+              Push-уведомления доставляются на это устройство. Список событий и получателей
+              задаётся администратором в настройках системы.
             </Typography>
-
-            <Stack spacing={2.5}>
-              {[
-                { label: 'Новые инспекции', desc: 'Уведомлять о создании новых инспекций', enabled: true },
-                { label: 'Статус инспекций', desc: 'Изменения статуса ваших инспекций', enabled: true },
-                { label: 'Нарушения', desc: 'Обнаружение новых нарушений', enabled: true },
-                { label: 'Заявки', desc: 'Новые заявки на обработку', enabled: false },
-                { label: 'Отчёты', desc: 'Еженедельные сводки по email', enabled: false },
-              ].map((item) => (
-                <Box
-                  key={item.label}
-                  sx={{
-                    p: 2,
-                    borderRadius: 2,
-                    border: `1px solid ${theme.palette.divider}`,
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    backgroundColor: item.enabled ? alpha(theme.palette.primary.main, 0.02) : 'transparent',
-                  }}
-                >
-                  <Box>
-                    <Typography variant="body2" sx={{ fontWeight: 600 }}>{item.label}</Typography>
-                    <Typography variant="caption" color="text.secondary">{item.desc}</Typography>
-                  </Box>
-                  <Box
-                    sx={{
-                      width: 44,
-                      height: 24,
-                      borderRadius: 12,
-                      backgroundColor: item.enabled ? theme.palette.primary.main : '#cbd5e1',
-                      display: 'flex',
-                      alignItems: 'center',
-                      px: 0.5,
-                      justifyContent: 'flex-end',
-                      cursor: 'pointer',
-                      transition: 'background-color 0.2s',
-                    }}
-                  >
-                    <Box
-                      sx={{
-                        width: 18,
-                        height: 18,
-                        borderRadius: '50%',
-                        backgroundColor: 'white',
-                        boxShadow: '0 1px 3px rgba(0,0,0,0.15)',
-                      }}
-                    />
-                  </Box>
-                </Box>
-              ))}
-            </Stack>
+            <WebPushSettings />
           </Box>
         </TabPanel>
       </Paper>

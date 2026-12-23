@@ -12,6 +12,8 @@ from .inspection import (
     InspectionWorkPermit, Enterprise, SubDepartment,
 )
 from .organization import ContractorOrganization
+from .notification import NotificationSetting, NotificationRecipient, UserNotification
+from .push import WebPushSubscription, MobilePushToken
 from .sync import SyncTombstone
 
 __all__ = [
@@ -33,6 +35,10 @@ __all__ = [
     "InspectionWorkPermit", "Enterprise", "SubDepartment",
     # Contractor organizations
     "ContractorOrganization",
+    # Notifications
+    "NotificationSetting", "NotificationRecipient", "UserNotification",
+    # Push subscriptions
+    "WebPushSubscription", "MobilePushToken",
     # Sync
     "SyncTombstone",
 ]

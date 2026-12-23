@@ -3,8 +3,8 @@ from enum import Enum
 class UserRole(str, Enum):
     ADMIN = "admin"
     INSPECTOR = "inspector"
-    COORDINATOR = "coordinator"
-    SCHEDULER = "scheduler"
+    MANAGER = "manager"
+    CONTRACTOR = "contractor"
 
 class ChecklistType(str, Enum):
     REPAIR = "repair"

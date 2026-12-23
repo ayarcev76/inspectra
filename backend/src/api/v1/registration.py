@@ -25,6 +25,7 @@ from ...schemas.registration_request import (
 )
 from ...schemas.auth import TokenResponse
 from ...core.errors import APIError
+from ...services.notification_service import dispatch_event
 from ...api.deps import get_current_user
 from ...api.v1.users import get_current_user as get_current_user_from_users
 
@@ -128,6 +129,12 @@ async def create_registration_request(
     db.add(request_obj)
     await db.commit()
     await db.refresh(request_obj)
+
+    await dispatch_event(
+        db,
+        "registration_request_created",
+        context={"full_name": request_obj.full_name, "email": request_obj.email},
+    )
 
     return {
         "message": "Заявка успешно создана",

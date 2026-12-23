@@ -40,6 +40,8 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { authStore } from '@/stores/authStore';
 import { uiStore } from '@/stores/uiStore';
 import { toastStore } from '@/stores/toastStore';
+import { syncWebPushIfGranted } from '@/push/webPush';
+import { useUnreadCount } from '@/hooks/useInbox';
 
 const DRAWER_WIDTH = 256;
 const DRAWER_WIDTH_COLLAPSED = 72;
@@ -94,9 +96,10 @@ const adminNavItems: NavItem[] = [
 const inspectorHiddenPaths = ['/organizations', '/checklists'];
 
 export function getVisibleNavItems(userRoles: string[]): NavItem[] {
-  // Инспекторам не показываем разделы «Организация» и «Чек-листы»
+  // Инспекторам и подрядчикам не показываем разделы «Организация» и «Чек-листы»
   const hideForInspector =
-    userRoles.includes('inspector') && !userRoles.includes('admin');
+    (userRoles.includes('inspector') || userRoles.includes('contractor')) &&
+    !userRoles.includes('admin');
   const visible = hideForInspector
     ? navItems.filter((item) => !inspectorHiddenPaths.includes(item.path))
     : navItems;
@@ -126,6 +129,13 @@ export default function AppLayout({ children }: AppLayoutProps) {
   const userRoles = user?.roles || [];
   const visibleItems = getVisibleNavItems(userRoles);
 
+  // Если браузер уже разрешил уведомления, обновляем привязку подписки к пользователю.
+  useEffect(() => {
+    if (user?.id) {
+      void syncWebPushIfGranted();
+    }
+  }, [user?.id]);
+
   // Часы
   const [time, setTime] = useState(new Date());
   useEffect(() => {
@@ -134,7 +144,8 @@ export default function AppLayout({ children }: AppLayoutProps) {
   }, []);
 
   // Уведомления
-  const [showNotifications, setShowNotifications] = useState(false);
+  const unreadCountQuery = useUnreadCount();
+  const unreadCount = unreadCountQuery.data ?? 0;
 
   // Профиль
   const [profileAnchor, setProfileAnchor] = useState<null | HTMLElement>(null);
@@ -402,7 +413,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
             {/* Notifications */}
             <Tooltip title="Уведомления">
               <IconButton
-                onClick={() => setShowNotifications(!showNotifications)}
+                onClick={() => navigate('/notifications')}
                 sx={{
                   width: 40,
                   height: 40,
@@ -410,7 +421,9 @@ export default function AppLayout({ children }: AppLayoutProps) {
                 }}
               >
                 <Badge
-                  badgeContent={3}
+                  badgeContent={unreadCount}
+                  max={99}
+                  invisible={unreadCount === 0}
                   color="error"
                   sx={{
                     '& .MuiBadge-badge': {

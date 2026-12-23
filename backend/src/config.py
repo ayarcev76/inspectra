@@ -43,6 +43,14 @@ class Settings(BaseSettings):
     SMTP_PASSWORD: str = ""
     SMTP_FROM: str = ""
     SMTP_STARTTLS: bool = True
+    # Push-уведомления (Web Push + мобильные через FCM HTTP v1)
+    PUSH_NOTIFICATIONS_ENABLED: bool = True
+    VAPID_PUBLIC_KEY: str = ""
+    VAPID_PRIVATE_KEY: str = ""
+    VAPID_SUBJECT: str = "mailto:admin@inspectra.ru"
+    FCM_PROJECT_ID: str = ""
+    FCM_SERVICE_ACCOUNT_FILE: str = ""
+    FCM_SERVICE_ACCOUNT_JSON: str = ""
     FCM_SERVER_KEY: str = ""
     CORS_ORIGINS: Union[List[str], str] = ["http://localhost", "http://localhost:5173", "http://localhost:3000"]
     debug: bool = False

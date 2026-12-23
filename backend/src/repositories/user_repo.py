@@ -15,7 +15,11 @@ def _default_scope(role_name: str) -> str:
     Для остальных ролей по умолчанию используется наименьший
     привилегированный уровень, чтобы не выдавать лишние права.
     """
-    return "admin" if role_name == "admin" else "department"
+    if role_name == "admin":
+        return "admin"
+    if role_name == "contractor":
+        return "organization"
+    return "department"
 
 
 class UserRepository(BaseRepository[User]):

@@ -40,10 +40,11 @@ class AuthService:
         self.blacklist = get_blacklist()
 
     @staticmethod
-    def _compute_scope(user) -> tuple[str, str | None, str | None]:
+    def _compute_scope(user) -> tuple[str, str | None, str | None, str | None, str | None]:
         """Вычислить scope пользователя из его ролей.
 
-        Возвращает (scope_level, organization_id, enterprise_id).
+        Возвращает (scope_level, organization_id, enterprise_id,
+        department_id, contractor_organization_id).
 
         Административный scope выдаётся ТОЛЬКО при наличии роли 'admin'.
         Роль с неадминистративным именем никогда не получает scope 'admin',
@@ -52,23 +53,32 @@ class AuthService:
         scope_level = "department"
         organization_id: str | None = None
         enterprise_id: str | None = None
+        department_id: str | None = None
+        contractor_organization_id: str | None = None
 
-        for ur in user.user_roles:
+        for ur in (user.user_roles or []):
             if not hasattr(ur, 'scope_level'):
                 continue
             if ur.role == "admin":
-                return "admin", None, None
+                return "admin", None, None, None, None
+            if ur.role == "contractor":
+                cid = getattr(ur, "contractor_organization_id", None)
+                if cid:
+                    contractor_organization_id = str(cid)
+                    scope_level = "organization"
+                continue
             if ur.scope_level == "organization" and not organization_id:
                 scope_level = "organization"
                 organization_id = str(ur.organization_id) if ur.organization_id else None
             elif ur.scope_level == "enterprise" and not enterprise_id:
                 scope_level = "enterprise"
                 enterprise_id = str(ur.enterprise_id) if ur.enterprise_id else None
-            elif ur.scope_level == "department" and not enterprise_id:
+            elif ur.scope_level == "department" and not department_id:
                 scope_level = "department"
-                enterprise_id = str(ur.enterprise_id) if ur.enterprise_id else None
+                enterprise_id = str(ur.enterprise_id) if ur.enterprise_id else enterprise_id
+                department_id = str(ur.department_id) if ur.department_id else None
 
-        return scope_level, organization_id, enterprise_id
+        return scope_level, organization_id, enterprise_id, department_id, contractor_organization_id
 
     async def login(
         self,
@@ -89,7 +99,7 @@ class AuthService:
         roles = [ur.role for ur in user.user_roles] if user.user_roles else []
 
         # Определяем scope пользователя
-        scope_level, organization_id, enterprise_id = self._compute_scope(user)
+        scope_level, organization_id, enterprise_id, department_id, contractor_organization_id = self._compute_scope(user)
 
         # Создаём токены
         access_token = create_access_token(
@@ -99,6 +109,8 @@ class AuthService:
                 "scope_level": scope_level,
                 "organization_id": organization_id,
                 "enterprise_id": enterprise_id,
+                "department_id": department_id,
+                "contractor_organization_id": contractor_organization_id,
                 "pv": password_fingerprint(user.password_hash),
             },
         )
@@ -109,6 +121,8 @@ class AuthService:
                 "scope_level": scope_level,
                 "organization_id": organization_id,
                 "enterprise_id": enterprise_id,
+                "department_id": department_id,
+                "contractor_organization_id": contractor_organization_id,
                 "pv": password_fingerprint(user.password_hash),
             },
         )
@@ -160,7 +174,7 @@ class AuthService:
 
         # Создаём новые токены
         roles = [ur.role for ur in user.user_roles] if user.user_roles else []
-        scope_level, organization_id, enterprise_id = self._compute_scope(user)
+        scope_level, organization_id, enterprise_id, department_id, contractor_organization_id = self._compute_scope(user)
 
         new_access = create_access_token(
             data={
@@ -169,6 +183,8 @@ class AuthService:
                 "scope_level": scope_level,
                 "organization_id": organization_id,
                 "enterprise_id": enterprise_id,
+                "department_id": department_id,
+                "contractor_organization_id": contractor_organization_id,
                 "pv": password_fingerprint(user.password_hash),
             },
         )
@@ -179,6 +195,8 @@ class AuthService:
                 "scope_level": scope_level,
                 "organization_id": organization_id,
                 "enterprise_id": enterprise_id,
+                "department_id": department_id,
+                "contractor_organization_id": contractor_organization_id,
                 "pv": password_fingerprint(user.password_hash),
             },
         )
@@ -406,13 +424,15 @@ class AuthService:
             return None
 
         roles = [ur.role for ur in user.user_roles] if user.user_roles else []
-        scope_level, organization_id, enterprise_id = self._compute_scope(user)
+        scope_level, organization_id, enterprise_id, department_id, contractor_organization_id = self._compute_scope(user)
         token_data = {
             "sub": str(user.id),
             "roles": roles,
             "scope_level": scope_level,
             "organization_id": organization_id,
             "enterprise_id": enterprise_id,
+            "department_id": department_id,
+            "contractor_organization_id": contractor_organization_id,
             "pv": password_fingerprint(user.password_hash),
         }
         access_token = create_access_token(data=token_data)
@@ -448,7 +468,7 @@ class AuthService:
 
     def _user_to_dict(self, user: User) -> Dict[str, Any]:
         """Преобразовать пользователя в словарь."""
-        scope_level, organization_id, enterprise_id = self._compute_scope(user)
+        scope_level, organization_id, enterprise_id, department_id, contractor_organization_id = self._compute_scope(user)
         last_login = getattr(user, "last_login", None)
 
         return {
@@ -467,6 +487,8 @@ class AuthService:
                     "role": ur.role,
                     "enterprise_id": str(ur.enterprise_id) if ur.enterprise_id else None,
                     "organization_id": str(ur.organization_id) if ur.organization_id else None,
+                    "department_id": str(getattr(ur, "department_id", None)) if getattr(ur, "department_id", None) else None,
+                    "contractor_organization_id": str(getattr(ur, "contractor_organization_id", None)) if getattr(ur, "contractor_organization_id", None) else None,
                     "scope_level": ur.scope_level,
                 }
                 for ur in (user.user_roles or [])
@@ -474,4 +496,6 @@ class AuthService:
             "scope_level": scope_level,
             "organization_id": organization_id,
             "enterprise_id": enterprise_id,
+            "department_id": department_id,
+            "contractor_organization_id": contractor_organization_id,
         }

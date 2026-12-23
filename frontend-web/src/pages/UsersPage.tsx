@@ -58,17 +58,18 @@ import {
 } from '@/api/registration';
 import { getUsers, createUser, updateUser, deleteUser } from '@/api/users';
 import { getOrganizationsTree } from '@/api/organizations';
+import { getContractors } from '@/api/contractors';
 import type { OrganizationTreeItem, DepartmentTreeItem } from '@/types/organization';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import PageHeader from '@/components/PageHeader';
 
-const ALL_ROLES: UserRole[] = ['admin', 'inspector', 'coordinator', 'scheduler'];
+const ALL_ROLES: UserRole[] = ['admin', 'inspector', 'manager', 'contractor'];
 
 const roleLabels: Record<UserRole, string> = {
   admin: 'Администратор',
   inspector: 'Инспектор',
-  coordinator: 'Координатор',
-  scheduler: 'Планировщик',
+  manager: 'Руководитель',
+  contractor: 'Подрядчик',
 };
 
 const requestStatusLabels: Record<string, string> = {
@@ -89,6 +90,18 @@ interface RoleScopeForm {
   organization_id: string | null;
   enterprise_id: string | null;
   department_id: string | null;
+  contractor_organization_id: string | null;
+}
+
+function defaultScopeForRole(role: UserRole): RoleScopeForm {
+  return {
+    scope_level:
+      role === 'admin' ? 'admin' : role === 'contractor' ? 'organization' : 'department',
+    organization_id: null,
+    enterprise_id: null,
+    department_id: null,
+    contractor_organization_id: null,
+  };
 }
 
 function formatLastLogin(value?: string | null): string {
@@ -154,6 +167,7 @@ export default function UsersPage() {
   const [formRoles, setFormRoles] = useState<string[]>([]);
   const [formRoleScopes, setFormRoleScopes] = useState<Record<string, RoleScopeForm>>({});
   const [orgTree, setOrgTree] = useState<OrganizationTreeItem[]>([]);
+  const [contractors, setContractors] = useState<{ id: string; name: string }[]>([]);
 
   const editingUserIdRef = useRef<string | null>(null);
 
@@ -188,6 +202,19 @@ export default function UsersPage() {
   useEffect(() => {
     fetchOrgTree();
   }, [fetchOrgTree]);
+
+  const fetchContractors = useCallback(async () => {
+    try {
+      const data = await getContractors(false);
+      setContractors(data.map((c) => ({ id: c.id, name: c.name })));
+    } catch {
+      setContractors([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchContractors();
+  }, [fetchContractors]);
 
   // Загрузка заявок
   const fetchRequests = useCallback(async () => {
@@ -228,6 +255,7 @@ export default function UsersPage() {
         enterprise_id: ur.enterprise_id,
         organization_id: ur.organization_id,
         department_id: ur.department_id ?? null,
+        contractor_organization_id: ur.contractor_organization_id ?? null,
       };
     }
     return scopes;
@@ -250,7 +278,13 @@ export default function UsersPage() {
     }
     return '—';
   };
+  const findContractorName = (id: string | null) =>
+    contractors.find((c) => c.id === id)?.name ?? '—';
   const describeScope = (ur: UserRoleEntry): string => {
+    if (ur.role === 'admin') return 'Всё';
+    if (ur.role === 'contractor') {
+      return `Подрядчик: ${findContractorName(ur.contractor_organization_id ?? null)}`;
+    }
     switch (ur.scope_level) {
       case 'admin': return 'Всё';
       case 'organization': return `Орг.: ${findOrgName(ur.organization_id)}`;
@@ -293,7 +327,7 @@ export default function UsersPage() {
     setFormEmail('');
     setFormPassword('');
     setFormRoles(['inspector']);
-    setFormRoleScopes({ inspector: { scope_level: 'department', organization_id: null, enterprise_id: null, department_id: null } });
+    setFormRoleScopes({ inspector: defaultScopeForRole('inspector') });
     setOpenDialog(true);
   };
 
@@ -311,11 +345,17 @@ export default function UsersPage() {
       toastStore.getState().addToast({ message: 'Выберите хотя бы одну роль', type: 'warning' });
       return;
     }
-    // Без привязки к организации/предприятию/подразделению пользователь не
-    // увидит справочники (пустой список предприятий). Не даём сохранить такую роль.
+    // Проверяем привязку к области видимости в зависимости от роли.
     for (const role of formRoles) {
       const scope = formRoleScopes[role];
-      if (!scope) continue;
+      if (!scope || role === 'admin') continue;
+      if (role === 'contractor') {
+        if (!scope.contractor_organization_id) {
+          toastStore.getState().addToast({ message: 'Выберите подрядную организацию для роли «Подрядчик»', type: 'warning' });
+          return;
+        }
+        continue;
+      }
       const needsOrg = scope.scope_level === 'organization' || scope.scope_level === 'enterprise' || scope.scope_level === 'department';
       const needsEnt = scope.scope_level === 'enterprise' || scope.scope_level === 'department';
       const needsDept = scope.scope_level === 'department';
@@ -336,8 +376,35 @@ export default function UsersPage() {
     try {
       // Формируем роли в новом формате
       const rolesPayload = formRoles.map((role) => {
-        const scope = formRoleScopes[role] || { scope_level: 'admin', organization_id: null, enterprise_id: null, department_id: null };
-        return { role, ...scope };
+        const scope = formRoleScopes[role] || defaultScopeForRole(role as UserRole);
+        if (role === 'admin') {
+          return {
+            role,
+            scope_level: 'admin',
+            organization_id: null,
+            enterprise_id: null,
+            department_id: null,
+            contractor_organization_id: null,
+          };
+        }
+        if (role === 'contractor') {
+          return {
+            role,
+            scope_level: 'organization',
+            organization_id: null,
+            enterprise_id: null,
+            department_id: null,
+            contractor_organization_id: scope.contractor_organization_id,
+          };
+        }
+        return {
+          role,
+          scope_level: scope.scope_level,
+          organization_id: scope.organization_id,
+          enterprise_id: scope.enterprise_id,
+          department_id: scope.department_id,
+          contractor_organization_id: null,
+        };
       });
 
       if (editingUserIdRef.current) {
@@ -626,7 +693,7 @@ export default function UsersPage() {
                                     label={roleLabels[role]}
                                     size="small"
                                     variant="outlined"
-                                    color={role === 'admin' ? 'secondary' : role === 'coordinator' ? 'primary' : role === 'scheduler' ? 'warning' : 'default'}
+                                    color={role === 'admin' ? 'secondary' : role === 'manager' ? 'primary' : role === 'contractor' ? 'warning' : 'default'}
                                   />
                                 ))}
                               </Box>
@@ -693,12 +760,7 @@ export default function UsersPage() {
                     const newScopes = { ...formRoleScopes };
                     for (const role of roles) {
                       if (!newScopes[role]) {
-                        newScopes[role] = {
-                          scope_level: role === 'admin' ? 'admin' : 'department',
-                          organization_id: null,
-                          enterprise_id: null,
-                          department_id: null,
-                        };
+                        newScopes[role] = defaultScopeForRole(role);
                       }
                     }
                     setFormRoleScopes(newScopes);
@@ -723,15 +785,17 @@ export default function UsersPage() {
 
               {/* Область видимости (scope) для каждой выбранной роли */}
               {formRoles.map((role) => {
-                const scope = formRoleScopes[role] || { scope_level: role === 'admin' ? 'admin' : 'department', organization_id: null, enterprise_id: null, department_id: null };
+                const scope = formRoleScopes[role] || defaultScopeForRole(role as UserRole);
                 const selectedOrg = orgTree.find((o) => o.id === scope.organization_id);
                 const enterpriseOptions = selectedOrg?.enterprises ?? [];
                 const selectedEnt = enterpriseOptions.find((e) => e.id === scope.enterprise_id);
                 const departmentOptions = selectedEnt ? flattenDepartments(selectedEnt.departments) : [];
 
-                const needsOrg = scope.scope_level === 'organization' || scope.scope_level === 'enterprise' || scope.scope_level === 'department';
-                const needsEnt = scope.scope_level === 'enterprise' || scope.scope_level === 'department';
-                const needsDept = scope.scope_level === 'department';
+                const isAdminRole = role === 'admin';
+                const isContractorRole = role === 'contractor';
+                const needsOrg = !isAdminRole && !isContractorRole && (scope.scope_level === 'organization' || scope.scope_level === 'enterprise' || scope.scope_level === 'department');
+                const needsEnt = !isAdminRole && !isContractorRole && (scope.scope_level === 'enterprise' || scope.scope_level === 'department');
+                const needsDept = !isAdminRole && !isContractorRole && scope.scope_level === 'department';
 
                 const updateScope = (patch: Partial<RoleScopeForm>) => {
                   setFormRoleScopes((prev) => ({ ...prev, [role]: { ...scope, ...patch } }));
@@ -745,75 +809,93 @@ export default function UsersPage() {
                     <Typography variant="body2" sx={{ fontWeight: 600, mb: 1 }}>
                       Область видимости: {roleLabels[role as UserRole]}
                     </Typography>
-                    <Grid container spacing={2}>
-                      <Grid item xs={12} sm={needsDept ? 3 : needsEnt ? 4 : 6}>
-                        <FormControl fullWidth size="small">
-                          <InputLabel>Уровень</InputLabel>
-                          <Select
-                            value={scope.scope_level}
-                            label="Уровень"
-                            onChange={(e) =>
-                              updateScope({ scope_level: e.target.value, organization_id: null, enterprise_id: null, department_id: null })
-                            }
-                          >
-                            <MenuItem value="admin">Администратор (всё)</MenuItem>
-                            <MenuItem value="organization">Организация</MenuItem>
-                            <MenuItem value="enterprise">Предприятие</MenuItem>
-                            <MenuItem value="department">Подразделение</MenuItem>
-                          </Select>
-                        </FormControl>
-                      </Grid>
-                      {needsOrg && (
+                    {isAdminRole ? (
+                      <Typography variant="body2" color="text.secondary">
+                        Полный доступ ко всем данным системы.
+                      </Typography>
+                    ) : isContractorRole ? (
+                      <FormControl fullWidth size="small">
+                        <InputLabel>Подрядная организация</InputLabel>
+                        <Select
+                          value={scope.contractor_organization_id || ''}
+                          label="Подрядная организация"
+                          onChange={(e) => updateScope({ contractor_organization_id: e.target.value || null })}
+                        >
+                          {contractors.map((c) => (
+                            <MenuItem key={c.id} value={c.id}>{c.name}</MenuItem>
+                          ))}
+                        </Select>
+                      </FormControl>
+                    ) : (
+                      <Grid container spacing={2}>
                         <Grid item xs={12} sm={needsDept ? 3 : needsEnt ? 4 : 6}>
                           <FormControl fullWidth size="small">
-                            <InputLabel>Организация</InputLabel>
+                            <InputLabel>Уровень</InputLabel>
                             <Select
-                              value={scope.organization_id || ''}
-                              label="Организация"
+                              value={scope.scope_level}
+                              label="Уровень"
                               onChange={(e) =>
-                                updateScope({ organization_id: e.target.value || null, enterprise_id: null, department_id: null })
+                                updateScope({ scope_level: e.target.value, organization_id: null, enterprise_id: null, department_id: null })
                               }
                             >
-                              {orgTree.map((o) => (
-                                <MenuItem key={o.id} value={o.id}>{o.name}</MenuItem>
-                              ))}
+                              <MenuItem value="organization">Организация</MenuItem>
+                              <MenuItem value="enterprise">Предприятие</MenuItem>
+                              <MenuItem value="department">Подразделение</MenuItem>
                             </Select>
                           </FormControl>
                         </Grid>
-                      )}
-                      {needsEnt && (
-                        <Grid item xs={12} sm={needsDept ? 3 : 4}>
-                          <FormControl fullWidth size="small" disabled={!scope.organization_id}>
-                            <InputLabel>Предприятие</InputLabel>
-                            <Select
-                              value={scope.enterprise_id || ''}
-                              label="Предприятие"
-                              onChange={(e) => updateScope({ enterprise_id: e.target.value || null, department_id: null })}
-                            >
-                              {enterpriseOptions.map((e) => (
-                                <MenuItem key={e.id} value={e.id}>{e.name}</MenuItem>
-                              ))}
-                            </Select>
-                          </FormControl>
-                        </Grid>
-                      )}
-                      {needsDept && (
-                        <Grid item xs={12} sm={3}>
-                          <FormControl fullWidth size="small" disabled={!scope.enterprise_id}>
-                            <InputLabel>Подразделение</InputLabel>
-                            <Select
-                              value={scope.department_id || ''}
-                              label="Подразделение"
-                              onChange={(e) => updateScope({ department_id: e.target.value || null })}
-                            >
-                              {departmentOptions.map((d) => (
-                                <MenuItem key={d.id} value={d.id}>{d.name}</MenuItem>
-                              ))}
-                            </Select>
-                          </FormControl>
-                        </Grid>
-                      )}
-                    </Grid>
+                        {needsOrg && (
+                          <Grid item xs={12} sm={needsDept ? 3 : needsEnt ? 4 : 6}>
+                            <FormControl fullWidth size="small">
+                              <InputLabel>Организация</InputLabel>
+                              <Select
+                                value={scope.organization_id || ''}
+                                label="Организация"
+                                onChange={(e) =>
+                                  updateScope({ organization_id: e.target.value || null, enterprise_id: null, department_id: null })
+                                }
+                              >
+                                {orgTree.map((o) => (
+                                  <MenuItem key={o.id} value={o.id}>{o.name}</MenuItem>
+                                ))}
+                              </Select>
+                            </FormControl>
+                          </Grid>
+                        )}
+                        {needsEnt && (
+                          <Grid item xs={12} sm={needsDept ? 3 : 4}>
+                            <FormControl fullWidth size="small" disabled={!scope.organization_id}>
+                              <InputLabel>Предприятие</InputLabel>
+                              <Select
+                                value={scope.enterprise_id || ''}
+                                label="Предприятие"
+                                onChange={(e) => updateScope({ enterprise_id: e.target.value || null, department_id: null })}
+                              >
+                                {enterpriseOptions.map((e) => (
+                                  <MenuItem key={e.id} value={e.id}>{e.name}</MenuItem>
+                                ))}
+                              </Select>
+                            </FormControl>
+                          </Grid>
+                        )}
+                        {needsDept && (
+                          <Grid item xs={12} sm={3}>
+                            <FormControl fullWidth size="small" disabled={!scope.enterprise_id}>
+                              <InputLabel>Подразделение</InputLabel>
+                              <Select
+                                value={scope.department_id || ''}
+                                label="Подразделение"
+                                onChange={(e) => updateScope({ department_id: e.target.value || null })}
+                              >
+                                {departmentOptions.map((d) => (
+                                  <MenuItem key={d.id} value={d.id}>{d.name}</MenuItem>
+                                ))}
+                              </Select>
+                            </FormControl>
+                          </Grid>
+                        )}
+                      </Grid>
+                    )}
                   </Box>
                 );
               })}

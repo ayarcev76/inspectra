@@ -7,7 +7,7 @@ import pytest
 from src.core.security import create_access_token, hash_password, password_fingerprint
 from src.models.checklist_type import ChecklistType
 from src.models.inspection import Enterprise, Inspection, InspectionChecklist, SubDepartment
-from src.models.organization import Organization
+from src.models.organization import ContractorOrganization, Organization
 from src.models.user import User, UserRoleEntry
 
 
@@ -29,6 +29,7 @@ async def _create_user(
     enterprise_id=None,
     organization_id=None,
     department_id=None,
+    contractor_organization_id=None,
     scope_level: str = "department",
 ) -> User:
     user = User(
@@ -46,6 +47,7 @@ async def _create_user(
             enterprise_id=enterprise_id,
             organization_id=organization_id,
             department_id=department_id,
+            contractor_organization_id=contractor_organization_id,
             scope_level=scope_level,
         )
     )
@@ -72,11 +74,21 @@ async def world(test_session):
     inspector_b = await _create_user(
         test_session, "inspector_b@test.com", "inspector", enterprise_id=ent_b.id
     )
-    coordinator_a = await _create_user(
-        test_session, "coord_a@test.com", "coordinator",
+    manager_a = await _create_user(
+        test_session, "manager_a@test.com", "manager",
         enterprise_id=ent_a.id, scope_level="enterprise",
     )
-    scheduler = await _create_user(test_session, "scheduler@test.com", "scheduler")
+    manager_empty = await _create_user(
+        test_session, "manager_empty@test.com", "manager", scope_level="department"
+    )
+    contractor_org_a = ContractorOrganization(name="Подрядчик А")
+    test_session.add(contractor_org_a)
+    await test_session.flush()
+    contractor = await _create_user(
+        test_session, "contractor@test.com", "contractor",
+        contractor_organization_id=contractor_org_a.id,
+        scope_level="organization",
+    )
     admin = await _create_user(test_session, "admin@test.com", "admin", scope_level="admin")
     fake_admin = await _create_user(
         test_session, "fake_admin@test.com", "inspector", scope_level="admin"
@@ -84,6 +96,7 @@ async def world(test_session):
 
     ins_a = Inspection(
         enterprise_id=ent_a.id,
+        contractor_organization_id=contractor_org_a.id,
         primary_inspector_id=inspector_a.id,
         inspection_no="INS-A-0001",
         checklist_types=["workspace"],
@@ -119,7 +132,8 @@ async def world(test_session):
     return SimpleNamespace(
         org_a=org_a, org_b=org_b, ent_a=ent_a, ent_b=ent_b,
         inspector_a=inspector_a, inspector_b=inspector_b,
-        coordinator_a=coordinator_a, scheduler=scheduler,
+        manager_a=manager_a, manager_empty=manager_empty,
+        contractor=contractor, contractor_org_a=contractor_org_a,
         admin=admin, fake_admin=fake_admin,
         ins_a=ins_a, ins_b=ins_b, ic_b=ic_b,
     )
@@ -150,17 +164,45 @@ def test_admin_sees_all_inspections(client, world):
     assert {str(world.ins_a.id), str(world.ins_b.id)} <= ids
 
 
-def test_coordinator_sees_only_own_enterprise(client, world):
-    response = client.get("/api/v1/inspections/", headers=_auth(world.coordinator_a))
+def test_manager_sees_only_own_enterprise(client, world):
+    response = client.get("/api/v1/inspections/", headers=_auth(world.manager_a))
     assert response.status_code == 200
     ids = {item["id"] for item in response.json()["items"]}
     assert str(world.ins_a.id) in ids
     assert str(world.ins_b.id) not in ids
 
 
-def test_coordinator_cannot_read_foreign_inspection(client, world):
-    response = client.get(f"/api/v1/inspections/{world.ins_b.id}", headers=_auth(world.coordinator_a))
+def test_manager_cannot_read_foreign_inspection(client, world):
+    response = client.get(f"/api/v1/inspections/{world.ins_b.id}", headers=_auth(world.manager_a))
     assert response.status_code == 403
+
+
+def test_contractor_sees_only_own_contractor_inspections(client, world):
+    response = client.get("/api/v1/inspections/", headers=_auth(world.contractor))
+    assert response.status_code == 200
+    ids = {item["id"] for item in response.json()["items"]}
+    assert str(world.ins_a.id) in ids
+    assert str(world.ins_b.id) not in ids
+
+
+def test_contractor_cannot_read_foreign_inspection(client, world):
+    response = client.get(f"/api/v1/inspections/{world.ins_b.id}", headers=_auth(world.contractor))
+    assert response.status_code == 403
+
+
+def test_contractor_cannot_write(client, world):
+    response = client.patch(
+        f"/api/v1/inspections/{world.ins_a.id}",
+        headers=_auth(world.contractor),
+        json={"workplace": "contractor-write"},
+    )
+    assert response.status_code == 403
+
+
+def test_manager_without_scope_sees_no_inspections(client, world):
+    response = client.get("/api/v1/inspections/", headers=_auth(world.manager_empty))
+    assert response.status_code == 200
+    assert response.json()["items"] == []
 
 
 def test_inspector_cannot_change_status_of_foreign_inspection(client, world):
@@ -180,11 +222,11 @@ def test_inspector_cannot_patch_foreign_inspection(client, world):
     assert response.status_code == 403
 
 
-def test_scheduler_cannot_write(client, world):
+def test_manager_cannot_write(client, world):
     response = client.patch(
         f"/api/v1/inspections/{world.ins_a.id}",
-        headers=_auth(world.scheduler),
-        json={"workplace": "scheduler-write"},
+        headers=_auth(world.manager_a),
+        json={"workplace": "manager-write"},
     )
     assert response.status_code == 403
 
@@ -232,10 +274,10 @@ def test_inspector_cannot_delete_checklist_type(client, world):
     assert response.status_code == 403
 
 
-def test_coordinator_cannot_create_checklist_type(client, world):
+def test_manager_cannot_create_checklist_type(client, world):
     response = client.post(
         "/api/v1/checklist-types/",
-        headers=_auth(world.coordinator_a),
+        headers=_auth(world.manager_a),
         json={"code": "new_type", "name": "New"},
     )
     assert response.status_code == 403
@@ -514,19 +556,19 @@ def test_admin_creates_department_without_enterprise_id_in_body(client, world):
     assert data["enterprise_id"] == str(world.ent_a.id)
 
 
-def test_coordinator_creates_department_in_own_enterprise(client, world):
+def test_manager_cannot_create_department_in_own_enterprise(client, world):
     response = client.post(
         f"/api/v1/organizations/enterprises/{world.ent_a.id}/departments",
-        headers=_auth(world.coordinator_a),
-        json={"name": "Цех координатора"},
+        headers=_auth(world.manager_a),
+        json={"name": "Цех руководителя"},
     )
-    assert response.status_code == 201
+    assert response.status_code == 403
 
 
-def test_coordinator_cannot_create_department_in_foreign_enterprise(client, world):
+def test_manager_cannot_create_department_in_foreign_enterprise(client, world):
     response = client.post(
         f"/api/v1/organizations/enterprises/{world.ent_b.id}/departments",
-        headers=_auth(world.coordinator_a),
+        headers=_auth(world.manager_a),
         json={"name": "Чужой цех"},
     )
     assert response.status_code == 403

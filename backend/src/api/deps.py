@@ -113,6 +113,7 @@ async def get_current_user_with_scope(
     organization_id = None
     enterprise_id = None
     department_id = None
+    contractor_organization_id = None
 
     for role_entry in user.user_roles:
         if role_entry.role == "admin":
@@ -120,7 +121,14 @@ async def get_current_user_with_scope(
             organization_id = None
             enterprise_id = None
             department_id = None
+            contractor_organization_id = None
             break
+        if role_entry.role == "contractor":
+            if role_entry.contractor_organization_id:
+                contractor_organization_id = role_entry.contractor_organization_id
+                if scope_level is None:
+                    scope_level = "organization"
+            continue
         elif role_entry.scope_level == "organization":
             if scope_level not in ("admin", "organization"):
                 scope_level = "organization"
@@ -147,6 +155,7 @@ async def get_current_user_with_scope(
         "organization_id": organization_id,
         "enterprise_id": enterprise_id,
         "department_id": department_id,
+        "contractor_organization_id": contractor_organization_id,
     }
 
 
@@ -192,20 +201,50 @@ def is_full_admin(user: User) -> bool:
     )
 
 
-def _role_field(user: User, field: str) -> Set[UUID]:
-    return {getattr(r, field) for r in (user.user_roles or []) if getattr(r, field)}
-
-
 def user_org_ids(user: User) -> Set[UUID]:
-    return _role_field(user, "organization_id")
+    """Организации из ролей руководителя уровня «Организация»."""
+    return {
+        r.organization_id
+        for r in (user.user_roles or [])
+        if r.organization_id
+        and r.role != "contractor"
+        and r.scope_level == "organization"
+    }
 
 
 def user_enterprise_ids(user: User) -> Set[UUID]:
-    return _role_field(user, "enterprise_id")
+    """Предприятия из ролей уровня «Предприятие»/«Подразделение»."""
+    return {
+        r.enterprise_id
+        for r in (user.user_roles or [])
+        if r.enterprise_id
+        and r.role != "contractor"
+        and r.scope_level in ("enterprise", "department")
+    }
 
 
 def user_department_ids(user: User) -> Set[UUID]:
-    return _role_field(user, "department_id")
+    """Подразделения из ролей уровня «Подразделение»."""
+    return {
+        r.department_id
+        for r in (user.user_roles or [])
+        if r.department_id
+        and r.role != "contractor"
+        and r.scope_level == "department"
+    }
+
+
+def user_contractor_org_ids(user: User) -> Set[UUID]:
+    """Подрядные организации пользователя с ролью «Подрядчик»."""
+    return {
+        r.contractor_organization_id
+        for r in (user.user_roles or [])
+        if r.role == "contractor" and r.contractor_organization_id
+    }
+
+
+def _manager_entries(user: User) -> list[UserRoleEntry]:
+    return [r for r in (user.user_roles or []) if r.role == "manager"]
 
 
 def restricted_department_ids(user: User) -> Set[UUID] | None:
@@ -219,12 +258,19 @@ def restricted_department_ids(user: User) -> Set[UUID] | None:
     if is_admin(user):
         return None
     entries = user.user_roles or []
-    if any(r.scope_level in ("organization", "enterprise") for r in entries):
+    if any(
+        r.role != "contractor" and r.scope_level in ("organization", "enterprise")
+        for r in entries
+    ):
+        return None
+    if any(r.role == "contractor" and r.contractor_organization_id for r in entries):
         return None
     department_ids = {
         r.department_id
         for r in entries
-        if r.scope_level == "department" and r.department_id
+        if r.role != "contractor"
+        and r.scope_level == "department"
+        and r.department_id
     }
     return department_ids or None
 
@@ -264,22 +310,19 @@ async def _enterprise_org_id(db: AsyncSession, enterprise_id: UUID | None) -> UU
     return enterprise.organization_id if enterprise else None
 
 
-async def ensure_org_access(
-    db: AsyncSession, user: User, organization_id: UUID, write: bool = False
-) -> None:
-    """Доступ к организации: чтение — по scope, запись — только admin."""
-    if is_admin(user):
-        return
-    if write:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Изменение организации доступно только администратору",
-        )
-    if organization_id in user_org_ids(user):
-        return
-    if organization_id in await _org_ids_of_user_enterprises(db, user):
-        return
-    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Нет доступа к организации")
+async def _contractor_related_enterprise_ids(db: AsyncSession, user: User) -> Set[UUID]:
+    """Предприятия, по которым у подрядчика есть инспекции."""
+    contractor_ids = user_contractor_org_ids(user)
+    if not contractor_ids:
+        return set()
+    from src.models.inspection import Inspection
+
+    result = await db.execute(
+        select(Inspection.enterprise_id)
+        .where(Inspection.contractor_organization_id.in_(contractor_ids))
+        .distinct()
+    )
+    return {row[0] for row in result.all() if row[0]}
 
 
 async def _org_ids_of_user_enterprises(db: AsyncSession, user: User) -> Set[UUID]:
@@ -297,24 +340,85 @@ async def _org_ids_of_user_enterprises(db: AsyncSession, user: User) -> Set[UUID
     return {row[0] for row in result.all()}
 
 
+async def _enterprise_ids_of_user_orgs(db: AsyncSession, user: User) -> Set[UUID]:
+    org_ids = user_org_ids(user)
+    if not org_ids:
+        return set()
+    from src.models.inspection import Enterprise
+
+    result = await db.execute(
+        select(Enterprise.id).where(Enterprise.organization_id.in_(org_ids))
+    )
+    return {row[0] for row in result.all()}
+
+
+async def ensure_org_access(
+    db: AsyncSession, user: User, organization_id: UUID, write: bool = False
+) -> None:
+    """Доступ к организации: чтение — по scope, запись — только admin."""
+    if is_admin(user):
+        return
+    if write:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Изменение организации доступно только администратору",
+        )
+    if organization_id in user_org_ids(user):
+        return
+    if organization_id in await _org_ids_of_user_enterprises(db, user):
+        return
+    contractor_enterprises = await _contractor_related_enterprise_ids(db, user)
+    if contractor_enterprises:
+        from src.models.inspection import Enterprise
+
+        result = await db.execute(
+            select(Enterprise.organization_id).where(
+                Enterprise.id.in_(contractor_enterprises),
+                Enterprise.organization_id.is_not(None),
+            )
+        )
+        if organization_id in {row[0] for row in result.all()}:
+            return
+    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Нет доступа к организации")
+
+
 async def ensure_enterprise_access(
     db: AsyncSession, user: User, enterprise_id: UUID, write: bool = False
 ) -> None:
-    """Доступ к предприятию: coordinator меняет в своём, остальные читают."""
+    """Доступ к предприятию: чтение — по scope, запись — только admin."""
     if is_admin(user):
         return
-    roles = role_names(user)
-    if write and "coordinator" not in roles:
+    if write:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Изменение предприятия доступно координатору",
+            detail="Изменение предприятия доступно только администратору",
         )
     if enterprise_id in user_enterprise_ids(user):
         return
     org_id = await _enterprise_org_id(db, enterprise_id)
     if org_id and org_id in user_org_ids(user):
         return
+    if enterprise_id in await _contractor_related_enterprise_ids(db, user):
+        return
     raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Нет доступа к предприятию")
+
+
+async def _manager_can_access_inspection(db: AsyncSession, user: User, inspection) -> bool:
+    """Инспекция в зоне видимости руководителя (организация/предприятие/подразделение)."""
+    for role in _manager_entries(user):
+        if role.scope_level == "organization" and role.organization_id:
+            org_id = getattr(inspection, "organization_id", None) or await _enterprise_org_id(
+                db, inspection.enterprise_id
+            )
+            if org_id and org_id == role.organization_id:
+                return True
+        elif role.scope_level == "enterprise" and role.enterprise_id:
+            if inspection.enterprise_id == role.enterprise_id:
+                return True
+        elif role.scope_level == "department" and role.department_id:
+            if inspection.department_id == role.department_id:
+                return True
+    return False
 
 
 async def ensure_inspection_access(
@@ -322,8 +426,9 @@ async def ensure_inspection_access(
 ) -> None:
     """Проверка доступа к инспекции по матрице ролей.
 
-    admin — всё; coordinator — своё предприятие/организация; scheduler — чтение
-    в своём scope; inspector — только свои инспекции (primary/secondary).
+    admin — всё; manager — чтение в зоне видимости (организация/предприятие/
+    подразделение); contractor — чтение инспекций своей подрядной организации;
+    inspector — только свои инспекции (primary/secondary).
     """
     if is_admin(user):
         return
@@ -339,18 +444,22 @@ async def ensure_inspection_access(
     if own:
         return
 
-    if "coordinator" in roles or "scheduler" in roles:
-        if write and "coordinator" not in roles:
+    if "manager" in roles:
+        if write:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Роль не позволяет изменять инспекцию",
+                detail="Роль руководителя не позволяет изменять инспекцию",
             )
-        if inspection.enterprise_id in user_enterprise_ids(user):
+        if await _manager_can_access_inspection(db, user, inspection):
             return
-        org_id = getattr(inspection, "organization_id", None) or await _enterprise_org_id(
-            db, inspection.enterprise_id
-        )
-        if org_id and org_id in user_org_ids(user):
+
+    if "contractor" in roles:
+        if write:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Роль подрядчика не позволяет изменять инспекцию",
+            )
+        if inspection.contractor_organization_id in user_contractor_org_ids(user):
             return
 
     raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Нет доступа к инспекции")
@@ -372,18 +481,28 @@ async def inspection_scope_condition(db: AsyncSession, user: User):
             | (Inspection.secondary_inspector_id == user.id)
         )
 
-    if "coordinator" in roles or "scheduler" in roles:
-        enterprise_ids = user_enterprise_ids(user)
-        if enterprise_ids:
-            clauses.append(Inspection.enterprise_id.in_(enterprise_ids))
-        org_ids = user_org_ids(user)
-        if org_ids:
-            clauses.append(
-                Inspection.enterprise_id.in_(
-                    select(Enterprise.id).where(Enterprise.organization_id.in_(org_ids))
+    if "manager" in roles:
+        for role in _manager_entries(user):
+            if role.scope_level == "organization" and role.organization_id:
+                clauses.append(
+                    sa_or(
+                        Inspection.organization_id == role.organization_id,
+                        Inspection.enterprise_id.in_(
+                            select(Enterprise.id).where(
+                                Enterprise.organization_id == role.organization_id
+                            )
+                        ),
+                    )
                 )
-            )
-            clauses.append(Inspection.organization_id.in_(org_ids))
+            elif role.scope_level == "enterprise" and role.enterprise_id:
+                clauses.append(Inspection.enterprise_id == role.enterprise_id)
+            elif role.scope_level == "department" and role.department_id:
+                clauses.append(Inspection.department_id == role.department_id)
+
+    if "contractor" in roles:
+        contractor_ids = user_contractor_org_ids(user)
+        if contractor_ids:
+            clauses.append(Inspection.contractor_organization_id.in_(contractor_ids))
 
     if not clauses:
         return sa_false()
@@ -395,7 +514,7 @@ async def enterprise_scope_condition(user: User):
     if is_admin(user):
         return None
 
-    from src.models.inspection import Enterprise
+    from src.models.inspection import Enterprise, Inspection
 
     clauses = []
     enterprise_ids = user_enterprise_ids(user)
@@ -404,6 +523,15 @@ async def enterprise_scope_condition(user: User):
     org_ids = user_org_ids(user)
     if org_ids:
         clauses.append(Enterprise.organization_id.in_(org_ids))
+    contractor_ids = user_contractor_org_ids(user)
+    if contractor_ids:
+        clauses.append(
+            Enterprise.id.in_(
+                select(Inspection.enterprise_id).where(
+                    Inspection.contractor_organization_id.in_(contractor_ids)
+                )
+            )
+        )
 
     if not clauses:
         return sa_false()
@@ -414,4 +542,16 @@ async def accessible_organization_ids(db: AsyncSession, user: User) -> Set[UUID]
     """Организации, доступные пользователю; None — все (admin)."""
     if is_admin(user):
         return None
-    return set(user_org_ids(user)) | await _org_ids_of_user_enterprises(db, user)
+    ids = set(user_org_ids(user)) | await _org_ids_of_user_enterprises(db, user)
+    contractor_enterprises = await _contractor_related_enterprise_ids(db, user)
+    if contractor_enterprises:
+        from src.models.inspection import Enterprise
+
+        result = await db.execute(
+            select(Enterprise.organization_id).where(
+                Enterprise.id.in_(contractor_enterprises),
+                Enterprise.organization_id.is_not(None),
+            )
+        )
+        ids |= {row[0] for row in result.all()}
+    return ids
