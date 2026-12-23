@@ -2,7 +2,7 @@
 
 Мобильное приложение инспектора на Flutter (офлайн-первый режим).
 
-**Версия:** `3.0.9+12` (`pubspec.yaml`), платформа: Android (iOS-проект присутствует, биометрия на iOS не реализована).
+**Версия:** `3.1.0+13` (`pubspec.yaml`), платформа: Android (iOS-проект присутствует, биометрия на iOS не реализована).
 
 ## Возможности
 
@@ -64,6 +64,31 @@ flutter build apk --debug \
 ```bash
 adb install -r build/app/outputs/flutter-apk/app-debug.apk
 ```
+
+## Релизная сборка и подпись
+
+Релизный APK подписывается ключом организации через `inspectra_mobile/android/key.properties`
+(в git не хранится, см. `.gitignore`). Файл должен содержать:
+
+```properties
+storePassword=<пароль хранилища>
+keyPassword=<пароль ключа>
+keyAlias=inspectra
+storeFile=../../secrets/inspectra-release.jks
+```
+
+Сборка:
+
+```bash
+flutter build apk --release \
+  --dart-define=FIREBASE_API_KEY=... \
+  --dart-define=FIREBASE_APP_ID=... \
+  --dart-define=FIREBASE_MESSAGING_SENDER_ID=... \
+  --dart-define=FIREBASE_PROJECT_ID=...
+```
+
+Готовый файл: `build/app/outputs/flutter-apk/app-release.apk`. Проверка подписи:
+`apksigner verify --print-certs build/app/outputs/flutter-apk/app-release.apk`.
 
 ## Правила работы
 

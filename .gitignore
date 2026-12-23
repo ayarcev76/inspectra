@@ -35,6 +35,8 @@ response.json
 secrets/
 *service-account*.json
 google-services.json
+*.jks
+inspectra_mobile/android/key.properties
 
 # MinIO data
 /data/

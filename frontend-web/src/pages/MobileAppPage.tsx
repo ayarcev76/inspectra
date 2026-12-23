@@ -21,7 +21,8 @@ import CloudSyncIcon from '@mui/icons-material/CloudSync';
 import InfoIcon from '@mui/icons-material/Info';
 import QRCode from 'qrcode';
 
-const APK_DOWNLOAD_URL = 'https://github.com/ayarcev76/inspectra/releases/download/v3.0.9/inspectra-mobile.apk';
+const APP_VERSION = '3.1.0';
+const APK_DOWNLOAD_URL = `https://github.com/ayarcev76/inspectra/releases/download/v${APP_VERSION}/inspectra-mobile.apk`;
 
 // Feature row component
 function FeatureRow({ icon, title, desc }: { icon: React.ReactNode; title: string; desc: string }) {
@@ -152,7 +153,7 @@ export default function MobileAppPage() {
                       boxShadow: '0 4px 12px rgba(16,185,129,0.3)',
                     }}
                   >
-                    Загрузить APK (v3.0.9)
+                    Загрузить APK (v{APP_VERSION})
                   </Button>
                 </>
               ) : (
@@ -329,8 +330,9 @@ export default function MobileAppPage() {
         }}
       >
         <Typography variant="body2">
-          <strong>Безопасность:</strong> APK-файл подписан отладочным ключом.
-          Для production-сборки используйте релизную версию с подписью вашей организации.
+          <strong>Безопасность:</strong> APK-файл подписан релизным ключом организации Inspectra.
+          Если ранее была установлена версия 3.0.x, удалите её перед установкой 3.1.0 —
+          у версий 3.0.x была другая подпись.
         </Typography>
       </Alert>
     </Box>

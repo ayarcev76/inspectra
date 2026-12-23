@@ -1,4 +1,4 @@
-# Inspectra — контекст для разработчика / ИИ-ассистента
+﻿# Inspectra — контекст для разработчика / ИИ-ассистента
 
 **Обновлено:** 23.12.2026
 
@@ -79,7 +79,7 @@ npm test          # Vitest + Testing Library
 
 ## Mobile (`inspectra_mobile/`)
 
-Flutter (Dart 3.12.2), версия `3.0.9+12`. Стек: Provider, Dio, Drift/SQLite, go_router, camera/geolocator/image, connectivity_plus, local_auth, firebase_messaging.
+Flutter (Dart 3.12.2), версия `3.1.0+13`. Стек: Provider, Dio, Drift/SQLite, go_router, camera/geolocator/image, connectivity_plus, local_auth, firebase_messaging.
 
 ```
 flutter pub get
