@@ -57,7 +57,7 @@ export interface ChecklistDependency {
   checklist_id?: string;
   trigger_item_id: string;
   dependent_item_id: string;
-  trigger_status: 'pass' | 'fail' | 'na' | string;
+  trigger_status: string;
   auto_status: 'pass' | 'fail' | 'na';
   auto_na_subtype: 'not_required' | 'no_data' | 'cannot_check' | null;
 }
@@ -65,7 +65,7 @@ export interface ChecklistDependency {
 export interface ChecklistDependencyCreate {
   trigger_client_item_id: string;
   dependent_client_item_id: string;
-  trigger_status?: 'pass' | 'fail' | 'na';
+  trigger_status?: string;
   auto_status: 'pass' | 'fail' | 'na';
   auto_na_subtype?: 'not_required' | 'no_data' | 'cannot_check' | null;
 }

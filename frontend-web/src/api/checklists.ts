@@ -23,6 +23,11 @@ export async function updateChecklist(id: string, data: Partial<ChecklistCreate>
   return response.data;
 }
 
+export async function activateChecklist(id: string) {
+  const response = await api.post<Checklist>(`/checklists/${id}/activate`);
+  return response.data;
+}
+
 export async function deleteChecklist(id: string) {
   await api.delete(`/checklists/${id}`);
 }

@@ -78,7 +78,14 @@ class ChecklistDependencyOut(BaseModel):
 class ChecklistDependencyCreate(BaseModel):
     trigger_client_item_id: str
     dependent_client_item_id: str
-    trigger_status: Literal["pass", "fail", "na"] = "fail"
+    trigger_status: Literal[
+        "pass",
+        "fail",
+        "na",
+        "na:not_required",
+        "na:no_data",
+        "na:cannot_check",
+    ] = "fail"
     auto_status: Literal["pass", "fail", "na"]
     auto_na_subtype: Optional[Literal["not_required", "no_data", "cannot_check"]] = None
 

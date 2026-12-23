@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  TRIGGER_ANSWER_OPTIONS,
   recomputeAutoAnswers,
   validateTemplateDependencies,
   type DependencyAnswerState,
@@ -76,6 +77,21 @@ describe('recomputeAutoAnswers', () => {
     expect(result.b.status).toBe('na');
     expect(result.b.is_auto).toBe(true);
   });
+
+  it('срабатывает на конкретную причину «Не применимо»', () => {
+    const deps = [dep('a', 'b', { trigger_status: 'na:no_data' })];
+
+    const otherReason = computeAutoAnswers(deps, {
+      a: { status: 'na', na_subtype: 'not_required', is_auto: false },
+    });
+    expect(otherReason.b).toBeUndefined();
+
+    const sameReason = computeAutoAnswers(deps, {
+      a: { status: 'na', na_subtype: 'no_data', is_auto: false },
+    });
+    expect(sameReason.b.status).toBe('na');
+    expect(sameReason.b.is_auto).toBe(true);
+  });
 });
 
 describe('validateTemplateDependencies', () => {
@@ -129,6 +145,90 @@ describe('validateTemplateDependencies', () => {
         },
       ]),
     ).toContain('разные');
+  });
+
+  it('разрешает разные автоответы для разных ответов на один главный вопрос', () => {
+    expect(
+      validateTemplateDependencies([
+        {
+          trigger_item_id: 'main',
+          dependent_item_id: 'dep',
+          trigger_status: 'pass',
+          auto_status: 'fail',
+          auto_na_subtype: null,
+        },
+        {
+          trigger_item_id: 'main',
+          dependent_item_id: 'dep',
+          trigger_status: 'fail',
+          auto_status: 'pass',
+          auto_na_subtype: null,
+        },
+      ]),
+    ).toBeNull();
+
+    expect(
+      validateTemplateDependencies([
+        {
+          trigger_item_id: 'main',
+          dependent_item_id: 'dep',
+          trigger_status: 'na:not_required',
+          auto_status: 'pass',
+          auto_na_subtype: null,
+        },
+        {
+          trigger_item_id: 'main',
+          dependent_item_id: 'dep',
+          trigger_status: 'na:no_data',
+          auto_status: 'fail',
+          auto_na_subtype: null,
+        },
+      ]),
+    ).toBeNull();
+  });
+
+  it('запрещает разные автоответы для пересекающихся триггеров', () => {
+    expect(
+      validateTemplateDependencies([
+        {
+          trigger_item_id: 'main',
+          dependent_item_id: 'dep',
+          trigger_status: 'na',
+          auto_status: 'pass',
+          auto_na_subtype: null,
+        },
+        {
+          trigger_item_id: 'main',
+          dependent_item_id: 'dep',
+          trigger_status: 'na:no_data',
+          auto_status: 'fail',
+          auto_na_subtype: null,
+        },
+      ]),
+    ).toContain('разные');
+  });
+
+  it('предлагает все варианты ответа-триггера', () => {
+    expect(TRIGGER_ANSWER_OPTIONS.map((o) => o.label)).toEqual([
+      'Да',
+      'Нет',
+      'Не применимо — Не требуется',
+      'Не применимо — Нет данных',
+      'Не применимо — Невозможно проверить',
+    ]);
+    for (const option of TRIGGER_ANSWER_OPTIONS) {
+      expect(
+        validateTemplateDependencies([
+          {
+            trigger_item_id: 'a',
+            dependent_item_id: 'b',
+            trigger_status: option.value,
+            auto_status: 'pass',
+            auto_na_subtype: null,
+          },
+        ]),
+      ).toBeNull();
+    }
   });
 
   it('пропускает корректные зависимости', () => {

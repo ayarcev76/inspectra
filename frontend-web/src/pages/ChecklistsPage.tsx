@@ -33,8 +33,9 @@ import {
   Add as AddIcon,
   Delete as DeleteIcon,
   ListAlt as ListAltIcon,
+  CheckCircleOutline as ActivateIcon,
 } from '@mui/icons-material';
-import { getChecklists, deleteChecklist } from '@/api/checklists';
+import { getChecklists, deleteChecklist, activateChecklist } from '@/api/checklists';
 import { getApiErrorMessage } from '@/api/client';
 import type { Checklist } from '@/types/checklist';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
@@ -53,12 +54,13 @@ export default function ChecklistsPage() {
   const [search, setSearch] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<Checklist | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [activatingId, setActivatingId] = useState<string | null>(null);
 
   const loadChecklists = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
-      const data = await getChecklists({ limit: 100, is_active: true });
+      const data = await getChecklists({ limit: 100 });
       setChecklists(data);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Ошибка загрузки чек-листов';
@@ -86,6 +88,19 @@ export default function ChecklistsPage() {
       setError(getApiErrorMessage(err, 'Ошибка удаления шаблона'));
     } finally {
       setDeleting(false);
+    }
+  };
+
+  const handleActivate = async (cl: Checklist) => {
+    setActivatingId(cl.id);
+    setError(null);
+    try {
+      await activateChecklist(cl.id);
+      await loadChecklists();
+    } catch (err: unknown) {
+      setError(getApiErrorMessage(err, 'Ошибка активации шаблона'));
+    } finally {
+      setActivatingId(null);
     }
   };
 
@@ -196,6 +211,20 @@ export default function ChecklistsPage() {
                             <EditIcon fontSize="small" />
                           </IconButton>
                         </Tooltip>
+                        {!cl.is_active && (
+                          <Tooltip title="Сделать активным">
+                            <span>
+                              <IconButton
+                                size="small"
+                                color="success"
+                                disabled={activatingId === cl.id}
+                                onClick={() => handleActivate(cl)}
+                              >
+                                <ActivateIcon fontSize="small" />
+                              </IconButton>
+                            </span>
+                          </Tooltip>
+                        )}
                         <Tooltip title="Удалить">
                           <IconButton
                             size="small"

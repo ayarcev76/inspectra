@@ -13,6 +13,59 @@ VALID_ANSWER_STATUSES = {"pass", "fail", "na"}
 VALID_NA_SUBTYPES = {"not_required", "no_data", "cannot_check"}
 
 
+def parse_trigger_status(value: str):
+    """Разобрать триггер зависимости на (статус, причина Н/П).
+
+    Поддерживает значения `pass`, `fail`, `na` (любая причина Н/П) и
+    `na:<subtype>` для конкретной причины.
+    """
+    if value in ("pass", "fail"):
+        return value, None
+    if value == "na":
+        return "na", None
+    if isinstance(value, str) and value.startswith("na:"):
+        subtype = value[3:]
+        if subtype in VALID_NA_SUBTYPES:
+            return "na", subtype
+    return None, None
+
+
+def _trigger_matches(trigger_status: str, answer: Dict[str, Any]) -> bool:
+    status, na_subtype = parse_trigger_status(trigger_status)
+    if status is None or answer.get("status") != status:
+        return False
+    if status == "na" and na_subtype is not None:
+        return answer.get("na_subtype") == na_subtype
+    return True
+
+
+def _triggers_overlap(
+    trigger_a: Any,
+    status_a: str,
+    trigger_b: Any,
+    status_b: str,
+) -> bool:
+    """Могут ли два триггера сработать одновременно?
+
+    Разные ответы на один и тот же главный вопрос взаимоисключающи, поэтому
+    для них допустимы разные автоматические ответы зависимого пункта.
+    Триггеры на разные вопросы или пересекающиеся причины Н/П
+    (например, `na` и `na:no_data`) могут сработать одновременно.
+    """
+    if trigger_a != trigger_b:
+        return True
+    parsed_a = parse_trigger_status(status_a)
+    parsed_b = parse_trigger_status(status_b)
+    if parsed_a[0] != parsed_b[0]:
+        return False
+    if parsed_a[0] != "na":
+        return True
+    subtype_a, subtype_b = parsed_a[1], parsed_b[1]
+    if subtype_a is None or subtype_b is None:
+        return True
+    return subtype_a == subtype_b
+
+
 class DependencyValidationError(ValueError):
     """Некорректное описание зависимостей в шаблоне."""
 
@@ -36,7 +89,7 @@ def validate_dependencies(dependencies: Iterable[Dict[str, Any]]) -> None:
         deps.append(dep)
 
     seen_pairs = set()
-    auto_by_dependent: Dict[Any, tuple] = {}
+    auto_rules_by_dependent: Dict[Any, List[tuple]] = {}
     edges: Dict[Any, set] = {}
     nodes = set()
 
@@ -47,7 +100,7 @@ def validate_dependencies(dependencies: Iterable[Dict[str, Any]]) -> None:
         auto_status = dep["auto_status"]
         auto_na = dep["auto_na_subtype"]
 
-        if trigger_status not in VALID_ANSWER_STATUSES:
+        if parse_trigger_status(trigger_status)[0] is None:
             raise DependencyValidationError(
                 "Недопустимый ответ-триггер: %s" % trigger_status
             )
@@ -75,11 +128,15 @@ def validate_dependencies(dependencies: Iterable[Dict[str, Any]]) -> None:
         seen_pairs.add(pair_key)
 
         desired = (auto_status, auto_na if auto_status == "na" else None)
-        if dependent in auto_by_dependent and auto_by_dependent[dependent] != desired:
-            raise DependencyValidationError(
-                "Зависимый пункт имеет разные автоматические ответы"
-            )
-        auto_by_dependent[dependent] = desired
+        rules = auto_rules_by_dependent.setdefault(dependent, [])
+        for prev_trigger, prev_status, prev_desired in rules:
+            if prev_desired != desired and _triggers_overlap(
+                trigger, trigger_status, prev_trigger, prev_status
+            ):
+                raise DependencyValidationError(
+                    "Зависимый пункт имеет разные автоматические ответы"
+                )
+        rules.append((trigger, trigger_status, desired))
 
         edges.setdefault(trigger, set()).add(dependent)
         nodes.add(trigger)
@@ -154,9 +211,8 @@ def compute_auto_answers(
         changed = False
         for dep in dep_list:
             trigger_answer = result.get(dep["trigger_item_id"])
-            if (
-                trigger_answer is not None
-                and trigger_answer.get("status") == dep["trigger_status"]
+            if trigger_answer is not None and _trigger_matches(
+                dep["trigger_status"], trigger_answer
             ):
                 desired = {
                     "status": dep["auto_status"],

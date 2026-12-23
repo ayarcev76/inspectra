@@ -39,6 +39,21 @@ void main() {
     expect(cleared.containsKey('b'), isFalse);
   });
 
+  test('срабатывает на конкретную причину «Не применимо»', () {
+    final deps = [dep('a', 'b', triggerStatus: 'na:no_data')];
+
+    final other = computeAutoAnswers(deps, const {
+      'a': DependencyAnswerValue(status: 'na', naSubtype: 'not_required'),
+    });
+    expect(other.containsKey('b'), isFalse);
+
+    final same = computeAutoAnswers(deps, const {
+      'a': DependencyAnswerValue(status: 'na', naSubtype: 'no_data'),
+    });
+    expect(same['b']?.status, 'na');
+    expect(same['b']?.isAuto, isTrue);
+  });
+
   test('поддерживает триггер «Да», цепочки и несколько триггеров', () {
     final deps = [
       dep('a', 'b',

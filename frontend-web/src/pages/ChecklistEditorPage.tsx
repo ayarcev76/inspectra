@@ -48,6 +48,7 @@ import type {
 } from '@/types/checklist';
 import {
   AUTO_ANSWER_OPTIONS,
+  TRIGGER_ANSWER_OPTIONS,
   decodeAutoAnswer,
   encodeAutoAnswer,
   validateTemplateDependencies,
@@ -65,7 +66,7 @@ function newClientId(): string {
 
 interface ItemDependencyData {
   trigger_client_item_id: string;
-  trigger_status: 'pass' | 'fail';
+  trigger_status: string;
   auto_status: 'pass' | 'fail' | 'na';
   auto_na_subtype: 'not_required' | 'no_data' | 'cannot_check' | null;
 }
@@ -296,7 +297,7 @@ export default function ChecklistEditorPage() {
                   ...(item.dependencies || []),
                   {
                     trigger_client_item_id: triggerClient,
-                    trigger_status: dep.trigger_status === 'pass' ? 'pass' : 'fail',
+                    trigger_status: dep.trigger_status || 'fail',
                     auto_status: dep.auto_status,
                     auto_na_subtype: dep.auto_na_subtype ?? null,
                   },
@@ -539,10 +540,7 @@ export default function ChecklistEditorPage() {
                           return { ...dep, trigger_client_item_id: value };
                         }
                         if (field === 'trigger_status') {
-                          return {
-                            ...dep,
-                            trigger_status: value === 'pass' ? 'pass' : 'fail',
-                          };
+                          return { ...dep, trigger_status: value };
                         }
                         const decoded = decodeAutoAnswer(value);
                         return { ...dep, ...decoded };
@@ -720,7 +718,7 @@ export default function ChecklistEditorPage() {
       }
 
       // Reload the list immediately after save
-      await getChecklists({ limit: 100, is_active: true });
+      await getChecklists({ limit: 100 });
       // Navigate after listing is updated
       setTimeout(() => navigate('/checklists'), 500);
     } catch (err: unknown) {
@@ -1133,8 +1131,16 @@ export default function ChecklistEditorPage() {
                                       )
                                     }
                                   >
-                                    <MenuItem value="pass">Да</MenuItem>
-                                    <MenuItem value="fail">Нет</MenuItem>
+                                    {TRIGGER_ANSWER_OPTIONS.map((o) => (
+                                      <MenuItem key={o.value} value={o.value}>
+                                        {o.label}
+                                      </MenuItem>
+                                    ))}
+                                    {dep.trigger_status === 'na' && (
+                                      <MenuItem value="na">
+                                        Не применимо (любая причина)
+                                      </MenuItem>
+                                    )}
                                   </Select>
                                 </FormControl>
                               </Grid>

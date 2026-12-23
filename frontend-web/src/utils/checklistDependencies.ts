@@ -9,6 +9,103 @@ export interface DependencyAnswerState {
 
 export type DependencyAnswersMap = Record<string, DependencyAnswerState>;
 
+export type AnswerStatus = 'pass' | 'fail' | 'na';
+export type AnswerNaSubtype = 'not_required' | 'no_data' | 'cannot_check';
+
+export const NA_SUBTYPES: AnswerNaSubtype[] = [
+  'not_required',
+  'no_data',
+  'cannot_check',
+];
+
+export interface TriggerAnswerOption {
+  value: string;
+  label: string;
+  status: AnswerStatus;
+  na_subtype: AnswerNaSubtype | null;
+}
+
+/** Все варианты ответа, которые можно выбрать в качестве триггера зависимости. */
+export const TRIGGER_ANSWER_OPTIONS: TriggerAnswerOption[] = [
+  { value: 'pass', label: 'Да', status: 'pass', na_subtype: null },
+  { value: 'fail', label: 'Нет', status: 'fail', na_subtype: null },
+  {
+    value: 'na:not_required',
+    label: 'Не применимо — Не требуется',
+    status: 'na',
+    na_subtype: 'not_required',
+  },
+  {
+    value: 'na:no_data',
+    label: 'Не применимо — Нет данных',
+    status: 'na',
+    na_subtype: 'no_data',
+  },
+  {
+    value: 'na:cannot_check',
+    label: 'Не применимо — Невозможно проверить',
+    status: 'na',
+    na_subtype: 'cannot_check',
+  },
+];
+
+/**
+ * Разобрать значение триггера зависимости на статус и причину Н/П.
+ * Поддерживает legacy-значение `na` (любая причина Н/П).
+ */
+export function parseTriggerStatus(value: string): {
+  status: AnswerStatus;
+  na_subtype: AnswerNaSubtype | null;
+  valid: boolean;
+} {
+  if (value === 'pass' || value === 'fail') {
+    return { status: value, na_subtype: null, valid: true };
+  }
+  if (value === 'na') {
+    return { status: 'na', na_subtype: null, valid: true };
+  }
+  if (value.startsWith('na:')) {
+    const subtype = value.slice(3) as AnswerNaSubtype;
+    if (NA_SUBTYPES.includes(subtype)) {
+      return { status: 'na', na_subtype: subtype, valid: true };
+    }
+  }
+  return { status: 'fail', na_subtype: null, valid: false };
+}
+
+function triggerMatches(
+  triggerStatus: string,
+  answer: DependencyAnswerState,
+): boolean {
+  const parsed = parseTriggerStatus(triggerStatus);
+  if (!parsed.valid || answer.status !== parsed.status) return false;
+  if (parsed.status === 'na' && parsed.na_subtype) {
+    return (answer.na_subtype ?? null) === parsed.na_subtype;
+  }
+  return true;
+}
+
+/**
+ * Могут ли два триггера сработать одновременно?
+ *
+ * Разные ответы на один и тот же главный вопрос взаимоисключающи, поэтому
+ * для них допустимы разные автоматические ответы зависимого пункта.
+ * Триггеры на разные вопросы или пересекающиеся причины Н/П
+ * (например, `na` и `na:no_data`) могут сработать одновременно.
+ */
+function triggersOverlap(
+  a: { trigger_item_id: string; trigger_status: string },
+  b: { trigger_item_id: string; trigger_status: string },
+): boolean {
+  if (a.trigger_item_id !== b.trigger_item_id) return true;
+  const parsedA = parseTriggerStatus(a.trigger_status);
+  const parsedB = parseTriggerStatus(b.trigger_status);
+  if (parsedA.status !== parsedB.status) return false;
+  if (parsedA.status !== 'na') return true;
+  if (!parsedA.na_subtype || !parsedB.na_subtype) return true;
+  return parsedA.na_subtype === parsedB.na_subtype;
+}
+
 /**
  * Пересчитать автоответы по зависимостям пунктов.
  *
@@ -46,7 +143,7 @@ export function recomputeAutoAnswers<T extends DependencyAnswersMap>(
     let changed = false;
     for (const dep of dependencies) {
       const trigger = result[dep.trigger_item_id];
-      if (!trigger || trigger.status !== dep.trigger_status) continue;
+      if (!trigger || !triggerMatches(dep.trigger_status, trigger)) continue;
       const desiredNa =
         dep.auto_status === 'na' ? dep.auto_na_subtype ?? null : null;
       const current = result[dep.dependent_item_id];
@@ -86,7 +183,14 @@ export function validateTemplateDependencies(
   }>,
 ): string | null {
   const seen = new Set<string>();
-  const autoByDependent = new Map<string, string>();
+  const autoRulesByDependent = new Map<
+    string,
+    Array<{
+      trigger_item_id: string;
+      trigger_status: string;
+      desired: string;
+    }>
+  >();
   const edges = new Map<string, Set<string>>();
   const nodes = new Set<string>();
 
@@ -97,7 +201,7 @@ export function validateTemplateDependencies(
     if (dep.trigger_item_id === dep.dependent_item_id) {
       return 'Пункт не может зависеть от самого себя';
     }
-    if (!['pass', 'fail', 'na'].includes(dep.trigger_status)) {
+    if (!parseTriggerStatus(dep.trigger_status).valid) {
       return 'Недопустимый ответ-триггер зависимости';
     }
     if (dep.auto_status === 'na') {
@@ -113,12 +217,28 @@ export function validateTemplateDependencies(
     }
     seen.add(key);
 
-    const desired = `${dep.auto_status}:${dep.auto_status === 'na' ? dep.auto_na_subtype : ''}`;
-    const prev = autoByDependent.get(dep.dependent_item_id);
-    if (prev !== undefined && prev !== desired) {
-      return 'Зависимый пункт имеет разные автоматические ответы';
+    const desired = `${dep.auto_status}:${dep.auto_status === 'na' ? dep.auto_na_subtype ?? '' : ''}`;
+    const rules = autoRulesByDependent.get(dep.dependent_item_id) ?? [];
+    for (const prev of rules) {
+      if (
+        prev.desired !== desired &&
+        triggersOverlap(
+          {
+            trigger_item_id: dep.trigger_item_id,
+            trigger_status: dep.trigger_status,
+          },
+          prev,
+        )
+      ) {
+        return 'Зависимый пункт имеет разные автоматические ответы';
+      }
     }
-    autoByDependent.set(dep.dependent_item_id, desired);
+    rules.push({
+      trigger_item_id: dep.trigger_item_id,
+      trigger_status: dep.trigger_status,
+      desired,
+    });
+    autoRulesByDependent.set(dep.dependent_item_id, rules);
 
     if (!edges.has(dep.trigger_item_id)) {
       edges.set(dep.trigger_item_id, new Set());

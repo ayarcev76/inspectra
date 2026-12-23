@@ -126,6 +126,82 @@ def test_compute_applies_clears_chains_and_multiple_triggers():
     assert "b" not in manual
 
 
+def test_validate_allows_different_auto_for_mutually_exclusive_triggers():
+    # Разные ответы на один главный вопрос взаимоисключающи.
+    validate_dependencies([
+        _dep("main", "dep", auto_status="fail", auto_na_subtype=None,
+             trigger_status="pass"),
+        _dep("main", "dep", auto_status="pass", auto_na_subtype=None,
+             trigger_status="fail"),
+    ])
+    validate_dependencies([
+        _dep("main", "dep", auto_status="pass", auto_na_subtype=None,
+             trigger_status="na:not_required"),
+        _dep("main", "dep", auto_status="fail", auto_na_subtype=None,
+             trigger_status="na:no_data"),
+    ])
+
+    # Пересекающиеся триггеры с разными автоответами запрещены.
+    with pytest.raises(DependencyValidationError):
+        validate_dependencies([
+            _dep("main", "dep", auto_status="pass", auto_na_subtype=None,
+                 trigger_status="na"),
+            _dep("main", "dep", auto_status="fail", auto_na_subtype=None,
+                 trigger_status="na:no_data"),
+        ])
+
+
+def test_trigger_na_subtype_matches_only_selected_reason():
+    deps = [_dep("a", "b", trigger_status="na:no_data")]
+
+    # Другая причина Н/П не запускает зависимость.
+    other = compute_auto_answers(
+        deps,
+        {"a": {"status": "na", "na_subtype": "not_required", "is_auto": False}},
+    )
+    assert "b" not in other
+
+    # Выбранная причина Н/П запускает зависимость.
+    same = compute_auto_answers(
+        deps,
+        {"a": {"status": "na", "na_subtype": "no_data", "is_auto": False}},
+    )
+    assert same["b"]["status"] == "na"
+    assert same["b"]["is_auto"] is True
+
+    # Разные ответы на главный вопрос могут давать разные автоответы.
+    conditional = [
+        _dep("a", "b", auto_status="fail", auto_na_subtype=None,
+             trigger_status="pass"),
+        _dep("a", "b", auto_status="pass", auto_na_subtype=None,
+             trigger_status="fail"),
+    ]
+    pass_answer = compute_auto_answers(
+        conditional,
+        {"a": {"status": "pass", "is_auto": False}},
+    )
+    assert pass_answer["b"]["status"] == "fail"
+    fail_answer = compute_auto_answers(
+        conditional,
+        {"a": {"status": "fail", "is_auto": False}},
+    )
+    assert fail_answer["b"]["status"] == "pass"
+
+    # Все варианты ответа допустимы в валидации.
+    for trigger in (
+        "pass",
+        "fail",
+        "na",
+        "na:not_required",
+        "na:no_data",
+        "na:cannot_check",
+    ):
+        validate_dependencies([
+            _dep("a", "b", auto_status="pass", auto_na_subtype=None,
+                 trigger_status=trigger)
+        ])
+
+
 # ── API ────────────────────────────────────────────────────────────────
 
 

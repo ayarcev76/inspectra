@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, delete
+from sqlalchemy import select, func, delete, update
 from typing import List, Optional
 from uuid import UUID
 
@@ -336,9 +336,10 @@ async def list_checklists(
     total = count_result.scalar_one()
 
     # Eager-load all nested relationships with selectinload (no lazy-load, no greenlet)
-    stmt = select(Checklist).where(
-        Checklist.is_active == (is_active if is_active is not None else True)
-    ).options(
+    stmt = select(Checklist)
+    if is_active is not None:
+        stmt = stmt.where(Checklist.is_active == is_active)
+    stmt = stmt.options(
         selectinload(Checklist.sections).selectinload(ChecklistSection.items)
             .selectinload(ChecklistItem.normative_refs),
         selectinload(Checklist.sections).selectinload(ChecklistSection.items)
@@ -512,6 +513,32 @@ async def create_checklist(
     return await _load_full_checklist(db, checklist.id)
 
 
+@router.post("/{checklist_id}/activate", response_model=dict)
+async def activate_checklist(
+    checklist_id: str,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(require_roles("admin")),
+):
+    checklist = await db.get(Checklist, UUID(checklist_id))
+    if not checklist:
+        raise HTTPException(status_code=404, detail="Шаблон чек-листа не найден")
+
+    # Активной может быть только одна версия шаблона данного типа.
+    await db.execute(
+        update(Checklist)
+        .where(
+            Checklist.type_code == checklist.type_code,
+            Checklist.id != checklist.id,
+            Checklist.is_active == True,
+        )
+        .values(is_active=False)
+    )
+    checklist.is_active = True
+    await db.flush()
+    await db.refresh(checklist)
+    return await _load_full_checklist(db, checklist.id)
+
+
 @router.put("/{checklist_id}", response_model=dict)
 async def update_checklist(
     checklist_id: str,
@@ -523,14 +550,9 @@ async def update_checklist(
     if not checklist:
         raise HTTPException(status_code=404, detail="Шаблон чек-листа не найден")
 
-    if not checklist.is_active:
-        raise HTTPException(
-            status_code=409,
-            detail="Редактировать можно только активную версию шаблона",
-        )
-
     # Неизменяемые версии: правка создаёт новую версию, а старая остаётся
-    # доступной для уже созданных инспекций.
+    # доступной для уже созданных инспекций. Редактировать можно и неактивную
+    # версию — например, чтобы вернуть её в работу.
     type_code = body.type_code or checklist.type_code
     max_version = await db.scalar(
         select(func.max(Checklist.version)).where(Checklist.type_code == type_code)
@@ -549,6 +571,17 @@ async def update_checklist(
     await db.flush()
 
     checklist.is_active = False
+    if new_checklist.is_active:
+        # Активной может быть только одна версия шаблона данного типа.
+        await db.execute(
+            update(Checklist)
+            .where(
+                Checklist.type_code == type_code,
+                Checklist.id != new_checklist.id,
+                Checklist.is_active == True,
+            )
+            .values(is_active=False)
+        )
     await db.flush()
 
     # Create new sections/items

@@ -1,5 +1,22 @@
 import '../data/models/checklist_question.dart';
 
+/// Проверить, соответствует ли ответ значению триггера зависимости.
+///
+/// Поддерживает значения `pass`, `fail`, `na` (любая причина Н/П) и
+/// `na:<subtype>` для конкретной причины Н/П.
+bool triggerMatches(String triggerStatus, DependencyAnswerValue answer) {
+  if (triggerStatus == 'pass' ||
+      triggerStatus == 'fail' ||
+      triggerStatus == 'na') {
+    return answer.status == triggerStatus;
+  }
+  if (triggerStatus.startsWith('na:')) {
+    final subtype = triggerStatus.substring(3);
+    return answer.status == 'na' && answer.naSubtype == subtype;
+  }
+  return false;
+}
+
 /// Значение ответа для пересчёта зависимостей.
 class DependencyAnswerValue {
   const DependencyAnswerValue({
@@ -48,7 +65,9 @@ Map<String, DependencyAnswerValue> computeAutoAnswers(
     var changed = false;
     for (final dep in dependencies) {
       final trigger = result[dep.triggerItemId];
-      if (trigger == null || trigger.status != dep.triggerStatus) continue;
+      if (trigger == null || !triggerMatches(dep.triggerStatus, trigger)) {
+        continue;
+      }
       final desiredNa =
           dep.autoStatus == 'na' ? dep.autoNaSubtype : null;
       final desired = DependencyAnswerValue(
