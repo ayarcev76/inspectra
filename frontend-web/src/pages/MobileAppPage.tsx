@@ -21,7 +21,7 @@ import CloudSyncIcon from '@mui/icons-material/CloudSync';
 import InfoIcon from '@mui/icons-material/Info';
 import QRCode from 'qrcode';
 
-const APP_VERSION = '3.1.1';
+const APP_VERSION = '3.2.0';
 const APK_DOWNLOAD_URL = `https://github.com/ayarcev76/inspectra/releases/download/v${APP_VERSION}/inspectra-mobile.apk`;
 
 // Feature row component
@@ -331,7 +331,7 @@ export default function MobileAppPage() {
       >
         <Typography variant="body2">
           <strong>Безопасность:</strong> APK-файл подписан релизным ключом организации Inspectra.
-          Если ранее была установлена версия 3.0.x, удалите её перед установкой 3.1.1 —
+          Если ранее была установлена версия 3.0.x, удалите её перед установкой 3.2.0 —
           у версий 3.0.x была другая подпись.
         </Typography>
       </Alert>
