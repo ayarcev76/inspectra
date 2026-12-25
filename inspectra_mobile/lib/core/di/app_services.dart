@@ -18,6 +18,7 @@ import '../auth/token_storage.dart';
 import '../network/api_client.dart';
 import '../notifications/notifications_controller.dart';
 import '../notifications/push_service.dart';
+import '../update/update_service.dart';
 
 /// Простой контейнер сервисов (ручная инициализация зависимостей).
 ///
@@ -30,6 +31,7 @@ class AppServices {
   late final TokenStorage tokenStorage = TokenStorage();
   late final ApiClient apiClient = ApiClient(tokenStorage: tokenStorage);
   late final PushService pushService = PushService(apiClient);
+  late final AppUpdateService updateService = AppUpdateService();
   late final ConnectivityService connectivity = ConnectivityService();
   late final ServerProbeService serverProbe =
       ServerProbeService(connectivity: connectivity);

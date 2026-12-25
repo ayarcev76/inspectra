@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/auth/auth_provider.dart';
@@ -27,12 +28,16 @@ const Duration _minSplashDuration = kSplashAnimationDuration;
 const Duration _maxSplashDuration = Duration(milliseconds: 7000);
 
 /// Построить конфигурацию маршрутов с защитой по состоянию аутентификации.
-GoRouter buildRouter(AuthProvider auth) {
+GoRouter buildRouter(
+  AuthProvider auth, {
+  GlobalKey<NavigatorState>? navigatorKey,
+}) {
   final splashUntil = DateTime.now().add(_minSplashDuration);
   final splashForceUntil = DateTime.now().add(_maxSplashDuration);
 
   GoRouter? router;
   router = GoRouter(
+    navigatorKey: navigatorKey,
     initialLocation: kHomePath,
     observers: [appRouteObserver],
     refreshListenable: auth,

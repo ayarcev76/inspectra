@@ -8,6 +8,7 @@ import '../../core/network/connectivity_service.dart';
 import '../../data/local/app_database.dart';
 import '../../widgets/app_header.dart';
 import '../auth/auth_provider.dart';
+import '../update/update_dialog.dart';
 
 /// Экран профиля: данные пользователя, уровень доступа, выход.
 class ProfileScreen extends StatelessWidget {
@@ -85,6 +86,8 @@ class ProfileScreen extends StatelessWidget {
                 const Card(child: _SyncStatusTile()),
                 const SizedBox(height: 16),
                 const Card(child: _BiometricSettingTile()),
+                const SizedBox(height: 16),
+                const Card(child: _UpdateTile()),
                 const SizedBox(height: 24),
                 OutlinedButton.icon(
                   onPressed: () async {
@@ -124,6 +127,93 @@ class ProfileScreen extends StatelessWidget {
     if (parts.isEmpty || parts.first.isEmpty) return '?';
     if (parts.length == 1) return parts.first[0].toUpperCase();
     return (parts.first[0] + parts.last[0]).toUpperCase();
+  }
+}
+
+class _UpdateTile extends StatefulWidget {
+  const _UpdateTile();
+
+  @override
+  State<_UpdateTile> createState() => _UpdateTileState();
+}
+
+class _UpdateTileState extends State<_UpdateTile> {
+  bool _checking = false;
+  String? _version;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadVersion();
+  }
+
+  Future<void> _loadVersion() async {
+    try {
+      final version =
+          await AppServices.instance.updateService.getCurrentVersion();
+      if (!mounted) return;
+      setState(() => _version = version);
+    } catch (_) {
+      // Версия не критична для экрана профиля.
+    }
+  }
+
+  Future<void> _checkForUpdates() async {
+    if (_checking) return;
+    setState(() => _checking = true);
+    try {
+      final service = AppServices.instance.updateService;
+      final info = await service.checkForUpdate();
+      if (!mounted) return;
+      if (info == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Установлена последняя версия')),
+        );
+        return;
+      }
+      final currentVersion = _version ?? await service.getCurrentVersion();
+      if (!mounted) return;
+      await showUpdateDialog(
+        context,
+        info: info,
+        service: service,
+        currentVersion: currentVersion,
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Не удалось проверить обновления. Проверьте подключение к интернету.',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      leading: const Icon(Icons.system_update),
+      title: const Text('Обновление приложения'),
+      subtitle: Text(
+        _version == null
+            ? 'Проверить наличие новой версии'
+            : 'Текущая версия $_version',
+      ),
+      trailing: TextButton(
+        onPressed: _checking ? null : _checkForUpdates,
+        child: _checking
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Text('Проверить'),
+      ),
+    );
   }
 }
 
