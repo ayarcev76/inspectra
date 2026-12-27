@@ -21,7 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from ..core.scoring import calculate_score, effective_outcome
+from ..core.scoring import calculate_score, effective_outcome, is_violation_status
 from ..models.checklist import (
     Checklist,
     ChecklistItem,
@@ -239,6 +239,7 @@ async def build_inspection_report_data(db: AsyncSession, inspection_id: UUID) ->
 
     total_answers = 0
     passed_count = 0
+    scoring_failed_count = 0
     violations_count = 0
     na_count = 0
     violations: list[dict] = []
@@ -304,12 +305,17 @@ async def build_inspection_report_data(db: AsyncSession, inspection_id: UUID) ->
             if outcome == "pass":
                 passed_count += 1
             elif outcome == "fail":
-                violations_count += 1
+                # Для оценки «Не применимо — Нет данных» считается как «Нет».
+                scoring_failed_count += 1
             if status_value == "na":
                 na_count += 1
 
-            if outcome != "fail":
+            # В список нарушений попадает только ответ «Нет»: «Не применимо —
+            # Нет данных» учитывается в оценке, но нарушением не выводится.
+            if not is_violation_status(status_value):
                 continue
+
+            violations_count += 1
 
             info = item_info.get(answer.checklist_item_id, {})
             photos = [
@@ -344,7 +350,7 @@ async def build_inspection_report_data(db: AsyncSession, inspection_id: UUID) ->
 
     score = inspection.score
     if score is None:
-        score = calculate_score(passed_count, violations_count)
+        score = calculate_score(passed_count, scoring_failed_count)
 
     work_permits = []
     for wp in sorted(

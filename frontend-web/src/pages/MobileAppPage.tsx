@@ -100,7 +100,7 @@ export default function MobileAppPage() {
             <PhoneAndroidIcon sx={{ fontSize: 32, color: 'white' }} />
           </Box>
           <Box>
-            <Typography variant="h4" sx={{ fontWeight: 800, color: '#fff', fontFamily: "'Manrope', sans-serif" }}>
+            <Typography variant="h5" sx={{ fontWeight: 700, color: '#fff' }}>
               Мобильное приложение
             </Typography>
             <Typography variant="body2" sx={{ color: 'rgba(255,255,255,0.85)', mt: 0.25 }}>

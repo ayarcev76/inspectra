@@ -110,3 +110,7 @@ inspectra_mobile/devtools_options.yaml
 mobile-*.png
 inspect_mobile_db.py
 rukovodstvo-polzovatelya-inspectra.*
+
+# Local-only infrastructure and assistant notes
+AGENTS.md
+INFRASTRUCTURE.md

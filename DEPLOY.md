@@ -1,6 +1,6 @@
 # Inspectra — развёртывание на VDS Ubuntu
 
-**Обновлено:** 23.12.2026
+**Обновлено:** 27.12.2026
 
 Цель: развернуть Inspectra на сервере Ubuntu 22.04 LTS (2 CPU / 4 GB RAM / 40 GB SSD) через Docker Compose с HTTPS.
 

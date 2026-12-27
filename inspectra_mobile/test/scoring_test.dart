@@ -57,7 +57,8 @@ void main() {
       );
       expect(result.passed, 3);
       expect(result.failed, 1);
-      expect(result.violations, 1);
+      // «Н/П — Нет данных» учитывается в оценке, но не является нарушением.
+      expect(result.violations, 0);
       expect(result.score, 75);
     });
 
@@ -86,6 +87,7 @@ void main() {
       );
       expect(result.passed, 0);
       expect(result.failed, 2);
+      expect(result.violations, 0);
       expect(result.score, 0);
     });
   });

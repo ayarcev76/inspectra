@@ -3,10 +3,13 @@
 // Совпадает с backend (`src/core/scoring.py`) и веб-клиентом:
 // - «Не применимо — Не требуется» и «Не применимо — Невозможно проверить»
 //   считаются как «Да»;
-// - «Не применимо — Нет данных» считается как «Нет»;
+// - «Не применимо — Нет данных» считается как «Нет» для оценки;
 // - если в разделе чек-листа есть хотя бы один «Нет» (в том числе полученный
 //   из «Не применимо — Нет данных»), все отвеченные вопросы раздела считаются
 //   «Нет» для расчёта оценки.
+//
+// Нарушения считаются отдельно от оценки: только ответы «Нет» (status == 'fail').
+// «Не применимо — Нет данных» в список нарушений и их счётчик не входит.
 //
 // score = pass / (pass + fail) * 100.
 
@@ -56,7 +59,8 @@ ScoringOutcome calculateChecklistOutcome({
   answers.forEach((itemId, answer) {
     final outcome = effectiveOutcome(answer.status, answer.naSubtype);
     if (outcome == null) return;
-    if (outcome == 'fail') violations++;
+    // Нарушение — только ответ «Нет»; «Н/П — Нет данных» влияет лишь на оценку.
+    if (answer.status == 'fail') violations++;
     final sectionId = itemSection[itemId];
     final key = sectionId != null ? 'section:$sectionId' : 'item:$itemId';
     grouped.putIfAbsent(key, () => []).add(outcome);

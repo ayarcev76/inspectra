@@ -190,15 +190,13 @@ export default function InspectionDetailPage() {
     0
   );
 
-  // Нарушения: ответ «Нет» и «Не применимо — Нет данных» (считается как «Нет»).
+  // Нарушения: только ответ «Нет». «Не применимо — Нет данных» учитывается
+  // в оценке как «Нет», но в список нарушений не выводится.
   // Комментарий к ответу — описание нарушения,
   // нормативная ссылка пункта чек-листа — что именно нарушено.
   const violations = checklists.flatMap((icl: any) =>
     (icl.answers || [])
-      .filter(
-        (a: any) =>
-          a.status === 'fail' || (a.status === 'na' && a.na_subtype === 'no_data')
-      )
+      .filter((a: any) => a.status === 'fail')
       .map((a: any) => ({
         id: a.id,
         status: a.status,
@@ -858,14 +856,6 @@ export default function InspectionDetailPage() {
                         )}
                         {v.flags?.gross_violation && (
                           <Chip label="Грубое нарушение" size="small" color="error" variant="outlined" />
-                        )}
-                        {v.status === 'na' && v.na_subtype === 'no_data' && (
-                          <Chip
-                            label="Не применимо — Нет данных"
-                            size="small"
-                            color="error"
-                            variant="outlined"
-                          />
                         )}
                         {v.checklist_name && (
                           <Chip label={v.checklist_name} size="small" variant="outlined" />

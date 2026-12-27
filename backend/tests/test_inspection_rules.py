@@ -231,12 +231,13 @@ def test_na_subtypes_count_as_pass_or_fail(client, env):
     ])
     assert saved.status_code == 200, saved.text
     assert saved.json()["score"] == 75
-    assert saved.json()["violations_count"] == 1
+    # «Н/П — Нет данных» влияет на оценку, но не считается нарушением.
+    assert saved.json()["violations_count"] == 0
 
     completed = client.post(f"/api/v1/inspections/{ins_id}/complete", headers=_auth(env.admin))
     assert completed.status_code == 200, completed.text
     assert completed.json()["score"] == 75
-    assert completed.json()["violations_count"] == 1
+    assert completed.json()["violations_count"] == 0
 
 
 def test_fail_in_section_marks_all_section_questions_failed(client, env):
@@ -284,7 +285,8 @@ def test_no_data_na_triggers_section_fail_rule(client, env):
     ])
     assert saved.status_code == 200, saved.text
     assert saved.json()["score"] == 0
-    assert saved.json()["violations_count"] == 1
+    # Оценка как «Нет», но нарушением «Н/П — Нет данных» не считается.
+    assert saved.json()["violations_count"] == 0
 
 
 async def test_photo_required_blocks_completion(client, env, test_session):

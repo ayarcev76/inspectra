@@ -59,6 +59,8 @@ pytest                                      # тесты (отдельная Б�
 Бизнес-правила, которые нельзя ломать:
 - Ответы/фото доступны только в статусе инспекции `in_progress`; иначе 409.
 - Завершение инспекции требует всех ответов, комментариев у нарушений и обязательных фото.
+- Нарушение — только ответ «Нет» (`status = fail`). «Не применимо — Нет данных» учитывается в расчёте оценки как «Нет» (`core/scoring.py::effective_outcome`), но не является нарушением (`is_violation`): не входит в `violations_count`, списки нарушений (веб/мобильный), отчёты и акты.
+- Ответ «Не применимо» выбирается из меню, раскрывающегося из самой кнопки (веб — `Menu`, мобильный — `showMenu` в `AnswerTile`), выбранная причина отображается на кнопке.
 - Зависимости пунктов: валидация без циклов/дублей; автоответы с `is_auto=true`.
 - Офлайн-синхронизация: `client_uuid`, `client_answer_id`, `SyncTombstone`, 409 `ANSWER_CONFLICT`.
 
@@ -92,7 +94,7 @@ flutter build apk --debug
 Структура `lib/`: `core/` (config, network, auth, di, router, theme, notifications), `data/` (models, remote, repositories, local/Drift), `features/` (splash, auth, home, inspections, checklists, photos, sync, notifications, profile), `widgets/`.
 
 - Офлайн-первый режим: bootstrap после входа, локальная БД, очередь синхронизации, delta-sync/tombstones.
-- Адрес сервера: `allowedServerUrls` (`http://10.0.2.2:8000/api/v1`), прозвон, сканирование подсети /24, индикатор доступности. Для устройства по USB: `adb reverse tcp:8000 tcp:8000`.
+- Адрес сервера: `allowedServerUrls` — первым production `https://inspectra.tech/api/v1`, резервный `http://10.0.2.2:8000/api/v1`; прозвон, сканирование подсети /24, индикатор доступности. Для устройства по USB: `adb reverse tcp:8000 tcp:8000`.
 - Биометрия: Android Keystore + ECDSA P-256; iOS не поддержан.
 - Правила заполнения: ответы/фото только в `in_progress`; для `draft`/`completed` — чтение; бэкенд отклоняет 409.
 - Фото: сразу в `LocalPhotos`, загрузка через очередь; дубли локальных/серверных не показываются.

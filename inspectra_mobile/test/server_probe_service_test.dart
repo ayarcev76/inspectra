@@ -60,7 +60,15 @@ void main() {
 
   setUp(() async {
     FlutterSecureStorage.setMockInitialValues({});
-    AppConfig.baseUrl.value = AppConfig.allowedServerUrls.first;
+    AppConfig.baseUrl.value = knownUrls.first;
+  });
+
+  test('production-сервер указан первым в списке разрешённых', () {
+    expect(AppConfig.allowedServerUrls.first, 'https://inspectra.tech/api/v1');
+    expect(
+      AppConfig.isAllowedServerUrl('https://inspectra.tech/api/v1'),
+      isTrue,
+    );
   });
 
   test(

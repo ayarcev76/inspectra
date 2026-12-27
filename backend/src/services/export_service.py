@@ -9,6 +9,7 @@ from ..models.inspection import (
     ChecklistItem, ChecklistNormativeRef,
 )
 from ..core.constants import AnswerStatus
+from ..core.scoring import is_violation
 
 
 class ExportService:
@@ -45,7 +46,7 @@ class ExportService:
             answer_list = answers.scalars().all()
 
             for answer in answer_list:
-                if answer.status == AnswerStatus.FAIL.value or answer.na_subtype == "no_data":
+                if is_violation(answer):
                     # Получаем пункт
                     item = await self.db.get(ChecklistItem, answer.checklist_item_id)
                     if not item:

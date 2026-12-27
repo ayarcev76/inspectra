@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { render } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 vi.mock('@/components/PhotoUploader', () => ({
   default: ({ required }: { required?: boolean }) => (
@@ -65,5 +67,52 @@ describe('AnswerRow — обязательность фото по флагам 
       photo_required_no: true,
     });
     expect(getByTestId('photo-uploader')).toHaveAttribute('data-required', 'true');
+  });
+});
+
+type AnswerValue = {
+  status: 'pass' | 'fail' | 'na' | null;
+  na_subtype?: string | null;
+  comment?: string | null;
+};
+
+function AnswerRowHarness({ flags }: { flags: ChecklistQuestion['flags'] }) {
+  const [value, setValue] = useState<AnswerValue>({
+    status: null,
+    na_subtype: null,
+    comment: null,
+  });
+  return (
+    <AnswerRow
+      question={{ ...baseQuestion, flags }}
+      answerValue={value}
+      onChange={(field, next) =>
+        setValue((prev) => ({ ...prev, [field]: next }) as AnswerValue)
+      }
+      isDirty={false}
+      inspectionStatus="in_progress"
+    />
+  );
+}
+
+describe('AnswerRow — выбор причины «Не применимо»', () => {
+  it('кнопка раскрывает список причин и сохраняет выбранную', async () => {
+    const user = userEvent.setup();
+    render(
+      <AnswerRowHarness
+        flags={{ ...baseQuestion.flags!, allow_na: true }}
+      />,
+    );
+
+    await user.click(screen.getByText('Не применимо'));
+    expect(screen.getByText('Не требуется')).toBeInTheDocument();
+    expect(screen.getByText('Нет данных')).toBeInTheDocument();
+    expect(screen.getByText('Невозможно проверить')).toBeInTheDocument();
+
+    await user.click(screen.getByText('Нет данных'));
+    expect(
+      await screen.findByText('Не применимо — Нет данных'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Причина Н/П')).not.toBeInTheDocument();
   });
 });

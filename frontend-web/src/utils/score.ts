@@ -1,13 +1,17 @@
 /**
  * Единая формула оценки инспекции (совпадает с backend `src/core/scoring.py`).
  *
- * Правила:
+ * Правила оценки:
  * - «Не применимо — Не требуется» и «Не применимо — Невозможно проверить»
  *   считаются как «Да».
  * - «Не применимо — Нет данных» считается как «Нет».
  * - Если в разделе чек-листа есть хотя бы один «Нет» (в том числе полученный
  *   из «Не применимо — Нет данных»), все отвеченные вопросы раздела считаются
  *   «Нет» для расчёта оценки.
+ *
+ * Правила нарушений (отдельно от оценки):
+ * - Нарушение — только ответ «Нет» (status === 'fail'); «Не применимо — Нет
+ *   данных» участвует в оценке как «Нет», но нарушением не считается.
  *
  * score = pass / (pass + fail) * 100.
  */
@@ -73,7 +77,8 @@ export function calculateChecklistStats(
     if (!answer || answer.status == null) continue;
     const outcome = effectiveOutcome(answer.status, answer.na_subtype);
     if (!outcome) continue;
-    if (outcome === 'fail') violations += 1;
+    // Нарушение — только ответ «Нет», без «Не применимо — Нет данных».
+    if (answer.status === 'fail') violations += 1;
     const sectionId = itemSection.get(itemId);
     const key = sectionId ? `section:${sectionId}` : `item:${itemId}`;
     const list = grouped.get(key) ?? [];

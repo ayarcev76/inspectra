@@ -3,19 +3,23 @@ import {
   Box,
   Typography,
   Paper,
-  FormControl,
-  InputLabel,
-  Select,
+  Menu,
   MenuItem,
   TextField,
   Chip,
 } from '@mui/material';
 import {
   Cancel as CancelIcon,
+  Check as CheckIcon,
 } from '@mui/icons-material';
 import type { ChecklistQuestion } from '@/types/inspection';
-import { naSubtypeLabel } from '@/utils/score';
+import { NA_SUBTYPE_LABELS, naSubtypeLabel } from '@/utils/score';
 import PhotoUploader from './PhotoUploader';
+
+const NA_OPTIONS = Object.entries(NA_SUBTYPE_LABELS).map(([value, label]) => ({
+  value,
+  label,
+}));
 
 interface AnswerRowProps {
   question: ChecklistQuestion;
@@ -39,7 +43,7 @@ interface AnswerButtonProps {
   color: string;
   selected: boolean;
   disabled?: boolean;
-  onClick: () => void;
+  onClick: (event: React.MouseEvent<HTMLDivElement>) => void;
 }
 
 function AnswerButton({ label, color, selected, disabled = false, onClick }: AnswerButtonProps) {
@@ -94,6 +98,8 @@ export default function AnswerRow({
 
   // Track if user is actively editing to prevent auto-save on undo
   const [isEditing, setIsEditing] = useState(false);
+  // Якорь меню выбора причины для кнопки «Не применимо».
+  const [naMenuAnchor, setNaMenuAnchor] = useState<HTMLElement | null>(null);
   const isCompleted = inspectionStatus === 'completed' || inspectionStatus === 'archived';
   const isLocked = readOnly || isCompleted || isAuto;
 
@@ -106,9 +112,23 @@ export default function AnswerRow({
       ? `Не применимо — ${naSubtypeLabel(answerValue.na_subtype)}`
       : '—';
 
-  const handleSelect = useCallback((status: 'pass' | 'fail' | 'na') => {
+  const handleSelect = useCallback((status: 'pass' | 'fail') => {
     onChange('status', status);
     setIsEditing(true);
+  }, [onChange]);
+
+  const handleNaClick = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
+    if (isLocked) return;
+    setNaMenuAnchor(event.currentTarget);
+  }, [isLocked]);
+
+  const handleNaClose = useCallback(() => setNaMenuAnchor(null), []);
+
+  const handleNaSelect = useCallback((subtype: string) => {
+    onChange('status', 'na');
+    onChange('na_subtype', subtype);
+    setIsEditing(true);
+    setNaMenuAnchor(null);
   }, [onChange]);
 
   const handleUndo = useCallback(() => {
@@ -224,7 +244,7 @@ export default function AnswerRow({
               color="#757575"
               selected={false}
               disabled={isLocked}
-              onClick={() => handleSelect('na')}
+              onClick={handleNaClick}
             />
           )}
         </Box>
@@ -245,10 +265,14 @@ export default function AnswerRow({
           />
           {(allowNa || isAuto) && (
             <AnswerButton
-              label="Не применимо"
+              label={
+                isSelected('na') && answerValue.na_subtype
+                  ? `Не применимо — ${naSubtypeLabel(answerValue.na_subtype)}`
+                  : 'Не применимо'
+              }
               color="#757575"
               selected={isSelected('na')}
-              onClick={() => {}}
+              onClick={isSelected('na') ? handleNaClick : () => {}}
             />
           )}
           {!isLocked && (
@@ -337,45 +361,31 @@ export default function AnswerRow({
         )
       )}
 
-      {/* NA subtype */}
-      {answerValue.status === 'na' && (allowNa || isAuto) && (
-        isLocked ? (
-          <Box
-            sx={{
-              mt: 1,
-              mb: 1,
-              p: 1.5,
-              borderRadius: 1,
-              bgcolor: 'background.paper',
-              border: '1px solid',
-              borderColor: 'divider',
-            }}
-          >
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
-              Причина Н/П
-            </Typography>
-            <Typography variant="body2" sx={{ color: 'text.primary' }}>
-              {naSubtypeLabel(answerValue.na_subtype)}
-            </Typography>
-          </Box>
-        ) : (
-          <FormControl fullWidth size="small" sx={{ mt: 1, mb: 1 }}>
-            <InputLabel>Причина Н/П</InputLabel>
-            <Select
-              value={answerValue.na_subtype || ''}
-              label="Причина Н/П"
-              onChange={(e) => onChange('na_subtype', e.target.value)}
-              sx={{
-                '& .MuiOutlinedInput-notchedOutline': { borderColor: 'divider' },
-              }}
+      {/* Меню причины Н/П открывается прямо из кнопки «Не применимо». */}
+      <Menu
+        anchorEl={naMenuAnchor}
+        open={Boolean(naMenuAnchor)}
+        onClose={handleNaClose}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
+        transformOrigin={{ vertical: 'top', horizontal: 'left' }}
+      >
+        {NA_OPTIONS.map((option) => {
+          const selected = answerValue.na_subtype === option.value;
+          return (
+            <MenuItem
+              key={option.value}
+              selected={selected}
+              onClick={() => handleNaSelect(option.value)}
             >
-              <MenuItem value="not_required">Не требуется</MenuItem>
-              <MenuItem value="no_data">Нет данных</MenuItem>
-              <MenuItem value="cannot_check">Невозможно проверить</MenuItem>
-            </Select>
-          </FormControl>
-        )
-      )}
+              <CheckIcon
+                fontSize="small"
+                sx={{ mr: 1, visibility: selected ? 'visible' : 'hidden' }}
+              />
+              {option.label}
+            </MenuItem>
+          );
+        })}
+      </Menu>
 
       {/* Photos: обязательны только по флагам пункта для «Да» или «Нет» */}
       {answerValue.status && (

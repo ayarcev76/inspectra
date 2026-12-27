@@ -44,6 +44,7 @@ class AnswerTile extends StatelessWidget {
     required this.onUndo,
     this.controller,
     this.onCommentChanged,
+    this.onNaSelected,
     required this.onNaSubtypeChanged,
     this.photoSection,
     this.readOnly = false,
@@ -58,6 +59,10 @@ class AnswerTile extends StatelessWidget {
   /// Контроллер создаётся один раз в родителе и переиспользуется.
   final TextEditingController? controller;
   final ValueChanged<String>? onCommentChanged;
+
+  /// Выбор причины «Не применимо» одним действием: устанавливает status='na'
+  /// и причину. Если не задан, используется пара onStatusChanged/onNaSubtypeChanged.
+  final ValueChanged<String>? onNaSelected;
 
   final ValueChanged<String> onNaSubtypeChanged;
   final Widget? photoSection;
@@ -84,6 +89,55 @@ class AnswerTile extends StatelessWidget {
       return 'Не применимо — ${AppConstants.naSubtypeLabels[state.naSubtype] ?? '—'}';
     }
     return '—';
+  }
+
+  void _handleNaSelected(String subtype) {
+    final onSelected = onNaSelected;
+    if (onSelected != null) {
+      onSelected(subtype);
+    } else {
+      onNaSubtypeChanged(subtype);
+      onStatusChanged('na');
+    }
+  }
+
+  /// Открывает список причин «Не применимо» прямо под нажатой кнопкой.
+  Future<void> _showNaMenu(BuildContext buttonContext) async {
+    final box = buttonContext.findRenderObject() as RenderBox?;
+    final overlay =
+        Overlay.of(buttonContext).context.findRenderObject() as RenderBox?;
+    if (box == null || overlay == null) return;
+    final position = RelativeRect.fromRect(
+      Rect.fromPoints(
+        box.localToGlobal(Offset.zero, ancestor: overlay),
+        box.localToGlobal(box.size.bottomRight(Offset.zero), ancestor: overlay),
+      ),
+      Offset.zero & overlay.size,
+    );
+    final selected = await showMenu<String>(
+      context: buttonContext,
+      position: position,
+      items: AppConstants.naSubtypeLabels.entries.map((e) {
+        final isSelected = state.naSubtype == e.key;
+        return PopupMenuItem<String>(
+          value: e.key,
+          child: Row(
+            children: [
+              Icon(
+                isSelected ? Icons.check_circle : Icons.radio_button_unchecked,
+                size: 18,
+                color: isSelected ? const Color(0xFF757575) : null,
+              ),
+              const SizedBox(width: 8),
+              Flexible(child: Text(e.value)),
+            ],
+          ),
+        );
+      }).toList(),
+    );
+    if (selected != null) {
+      _handleNaSelected(selected);
+    }
   }
 
   @override
@@ -215,29 +269,27 @@ class AnswerTile extends StatelessWidget {
                 ],
               ),
           ],
-          if (_isNa && !_isAuto && (flags?.allowNa ?? false)) ...[
-            const SizedBox(height: 10),
-            if (readOnly)
-              _readOnlyValue(
-                theme,
-                'Причина Н/П',
-                AppConstants.naSubtypeLabels[state.naSubtype] ?? '—',
-              )
-            else
-              DropdownButtonFormField<String>(
-                initialValue: state.naSubtype,
-                decoration: const InputDecoration(
-                  labelText: 'Причина Н/П',
-                  isDense: true,
+          if (_isNa && !_isAuto && state.naSubtype != null) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Icon(
+                  Icons.check_circle_outline,
+                  size: 16,
+                  color: theme.colorScheme.onSurfaceVariant,
                 ),
-                items: AppConstants.naSubtypeLabels.entries
-                    .map((e) => DropdownMenuItem(
-                          value: e.key,
-                          child: Text(e.value),
-                        ))
-                    .toList(),
-                onChanged: (v) => v == null ? null : onNaSubtypeChanged(v),
-              ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Причина Н/П: '
+                    '${AppConstants.naSubtypeLabels[state.naSubtype] ?? '—'}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ],
           if (photoSection != null && !_isAuto) ...[
             const SizedBox(height: 10),
@@ -296,12 +348,18 @@ class AnswerTile extends StatelessWidget {
           if (allowNa) ...[
             const SizedBox(width: 8),
             Expanded(
-              child: _button(
-                context,
-                'Не применимо',
-                const Color(0xFF757575),
-                state.status == 'na',
-                locked ? null : () => onStatusChanged('na'),
+              child: Builder(
+                builder: (buttonContext) {
+                  final canChooseNa =
+                      !readOnly && !_isAuto && (!state.answered || _isNa);
+                  return _button(
+                    context,
+                    'Не применимо',
+                    const Color(0xFF757575),
+                    state.status == 'na',
+                    canChooseNa ? () => _showNaMenu(buttonContext) : null,
+                  );
+                },
               ),
             ),
           ],

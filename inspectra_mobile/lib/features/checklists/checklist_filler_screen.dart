@@ -823,6 +823,10 @@ class _ChecklistFillerScreenState extends State<ChecklistFillerScreen>
                           _commentTouched.add(q.itemId);
                           _update(q.itemId, (s) => s.comment = comment);
                         },
+                        onNaSelected: (subtype) => _update(q.itemId, (s) {
+                          s.status = 'na';
+                          s.naSubtype = subtype;
+                        }),
                         onNaSubtypeChanged: (subtype) =>
                             _update(q.itemId, (s) => s.naSubtype = subtype),
                         photoSection: _buildPhotoSection(q),
