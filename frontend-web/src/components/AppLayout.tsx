@@ -125,7 +125,14 @@ export default function AppLayout({ children }: AppLayoutProps) {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const { user, logout } = authStore();
-  const { sidebarCollapsed, toggleSidebar } = uiStore();
+  const { sidebarCollapsed, mobileNavOpen, toggleSidebar, setMobileNavOpen } = uiStore();
+  // На мобильных меню выдвижное и всегда с подписями; свёрнутый вид — только для десктопа.
+  const navCollapsed = !isMobile && sidebarCollapsed;
+  const drawerWidth = isMobile
+    ? DRAWER_WIDTH
+    : sidebarCollapsed
+      ? DRAWER_WIDTH_COLLAPSED
+      : DRAWER_WIDTH;
   const userRoles = user?.roles || [];
   const visibleItems = getVisibleNavItems(userRoles);
 
@@ -179,9 +186,25 @@ export default function AppLayout({ children }: AppLayoutProps) {
   const handleNavClick = useCallback((path: string) => {
     navigate(path);
     if (isMobile) {
-      uiStore.getState().setSidebarCollapsed(true);
+      setMobileNavOpen(false);
     }
-  }, [navigate, isMobile]);
+  }, [navigate, isMobile, setMobileNavOpen]);
+
+  const handleToggleNav = useCallback(() => {
+    if (isMobile) {
+      setMobileNavOpen(!mobileNavOpen);
+    } else {
+      toggleSidebar();
+    }
+  }, [isMobile, mobileNavOpen, setMobileNavOpen, toggleSidebar]);
+
+  const handleCloseNav = useCallback(() => {
+    if (isMobile) {
+      setMobileNavOpen(false);
+    }
+  }, [isMobile, setMobileNavOpen]);
+
+  const isNavOpen = isMobile ? mobileNavOpen : !sidebarCollapsed;
 
   const handleProfileToggle = (event: React.MouseEvent<HTMLElement>) => {
     event.stopPropagation();
@@ -203,7 +226,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
                 onClick={() => handleNavClick(item.path)}
                 sx={{
                   minHeight: 44,
-                  justifyContent: sidebarCollapsed ? 'center' : 'initial',
+                  justifyContent: navCollapsed ? 'center' : 'initial',
                   px: 1.75,
                   borderRadius: 1.5,
                   '&.Mui-selected': {
@@ -217,7 +240,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
                 <ListItemIcon
                   sx={{
                     minWidth: 0,
-                    mr: sidebarCollapsed ? 'auto' : 1.5,
+                    mr: navCollapsed ? 'auto' : 1.5,
                     justifyContent: 'center',
                     color: active ? theme.palette.primary.main : 'text.secondary',
                     fontSize: '1.25rem',
@@ -232,7 +255,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
                     fontWeight: active ? 600 : 500,
                     letterSpacing: '0.01em',
                   }}
-                  sx={{ opacity: sidebarCollapsed ? 0 : 1 }}
+                  sx={{ opacity: navCollapsed ? 0 : 1 }}
                 />
               </ListItemButton>
             </ListItem>
@@ -246,7 +269,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
             <ListItemIcon sx={{ minWidth: 0, mr: 'auto', justifyContent: 'center' }}>
               <LogoutIcon sx={{ fontSize: '1.25rem' }} />
             </ListItemIcon>
-            {!sidebarCollapsed && <ListItemText primary="Выход" />}
+            {!navCollapsed && <ListItemText primary="Выход" />}
           </ListItemButton>
         </ListItem>
       </List>
@@ -276,7 +299,8 @@ export default function AppLayout({ children }: AppLayoutProps) {
           {/* Left: Burger + Logo */}
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexShrink: 0 }}>
             <IconButton
-              onClick={toggleSidebar}
+              onClick={handleToggleNav}
+              aria-label={isNavOpen ? 'Скрыть меню' : 'Открыть меню'}
               sx={{
                 width: 36,
                 height: 36,
@@ -285,7 +309,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
                 '&:hover': { backgroundColor: alpha('#0f172a', 0.04) },
               }}
             >
-              {sidebarCollapsed ? <MenuIcon sx={{ fontSize: 20 }} /> : <ChevronLeftIcon sx={{ fontSize: 20 }} />}
+              {isNavOpen ? <ChevronLeftIcon sx={{ fontSize: 20 }} /> : <MenuIcon sx={{ fontSize: 20 }} />}
             </IconButton>
 
             {/* Логотип */}
@@ -587,13 +611,14 @@ export default function AppLayout({ children }: AppLayoutProps) {
       {/* Drawer */}
       <Drawer
         variant={isMobile ? 'temporary' : 'permanent'}
-        open={!isMobile && !sidebarCollapsed}
-        onClose={toggleSidebar}
+        open={isNavOpen}
+        onClose={handleCloseNav}
+        ModalProps={{ keepMounted: false }}
         sx={{
-          width: sidebarCollapsed ? DRAWER_WIDTH_COLLAPSED : DRAWER_WIDTH,
+          width: drawerWidth,
           flexShrink: 0,
           '& .MuiDrawer-paper': {
-            width: sidebarCollapsed ? DRAWER_WIDTH_COLLAPSED : DRAWER_WIDTH,
+            width: drawerWidth,
             boxSizing: 'border-box',
             pt: 7,
             background: 'white',
